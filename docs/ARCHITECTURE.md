@@ -1,5 +1,7 @@
 # How PitGlyph works
 
+For developers. If you want to know what the numbers mean, see [results.md](results.md).
+
 ## Reaching the drive
 
 Windows tools send commands to a drive through ASPI, or through SPTI, which
@@ -55,7 +57,8 @@ is installed, and says that it did.
 | `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
 | `src/pitglyph/report.py` | Saves and loads results, and draws the web pages |
 | `src/pitglyph/cli.py` | The commands |
-| `app/` | The Mac app, in SwiftUI |
+| `app/Sources/` | The Mac app, in SwiftUI |
+| `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
 
 ### The app
 
@@ -64,9 +67,9 @@ Python files inside it, runs a command with `--events` for each test, and draws
 what comes back. A saved result is opened the same way, with `show`, so it looks
 exactly as it did live. Stop sends SIGINT.
 
-It uses the Python 3 that comes with Apple's Command Line Tools, or one from
-Homebrew, MacPorts or python.org. Results are kept in
-`~/Library/Application Support/PitGlyph/Scans`.
+The downloaded app carries its own Python. One built with `make app` uses the Python 3
+that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
+python.org. Results are kept in `~/Library/Application Support/PitGlyph/Scans`.
 
 `make app-test` starts the app with `PITGLYPH_TOUR` set. It then runs every test
 on the simulated drive, stops one halfway, opens a saved result, takes a picture
@@ -95,29 +98,9 @@ counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs. The command only
 reads, but some drives that do not support it may hang until they are unplugged.
 PitGlyph says so if the drive never answers.
 
-These drives have no command for PO failures (DVD) or CU errors (CD) that anyone
-has published. PitGlyph marks places the drive could not read at all instead.
-
 The command format was learned from QPxTool's Lite-On plug-in. The code here was
 written separately. QPxTool is GPL and this project is Apache-2.0, so its code
 must not be copied in.
-
-### USB drives
-
-USB does not rule this out. MyCE's review of the Lite-On eTAU108, a USB slim
-drive, says it reports PI errors, PI failures and jitter to DiscSpeed and Opti
-Drive Control. QPxTool's notes list a Samsung USB drive, the SE-506CB, as
-working with the command above.
-
-The ASUS SDRW-08D2S-U has USB ID `1c6b:a223`, which the public USB ID list
-assigns to the Lite-On eUAU108. Whether its firmware answers this command has
-not been tested.
-
-### Jitter
-
-Lite-On drives can measure jitter, but nobody seems to have published the
-command. Finding it would take real reverse engineering: capturing USB traffic
-while DiscSpeed runs in a Windows virtual machine with the drive passed through.
 
 ### Other chipsets
 
@@ -130,49 +113,15 @@ QPxTool has working plug-ins that show which commands to look at:
 | Pioneer | `3B` and `3C` (WRITE BUFFER and READ BUFFER) |
 | Plextor | `EA` |
 
-## Grades
+## The simulated drive
 
-The limits are the usual guidelines. How the space under them is divided is
-PitGlyph's own choice, not a standard.
+`tests/fake_drive.c` stands in for IOKit and answers like a Lite-On-built USB writer.
+It follows the same rules as Apple's plug-in about which interfaces exist, and it can
+be scratched, slow, stuck, mounted, silent or empty. `make test` links it with the real
+`macscsi.c`, which covers everything from the command line to the report.
 
-| | DVD PI errors | DVD PI failures | CD C1 | CD C2 | Blu-ray LDC | Blu-ray BIS |
-|---|---|---|---|---|---|---|
-| Judged by | worst 8 ECC blocks | worst ECC block | worst second | worst second | average | worst cluster |
-| Excellent | 70 | 2 | 55 | 0 | 3.25 | 7 |
-| Good | 140 | 3 | 110 | 0 | 6.5 | 11 |
-| Acceptable | 280 | 4 | 220 | 0 | 13 | 15 |
-| Poor | more | more | more | more | more | more |
-
-A disc gets the best grade for which both of its numbers qualify. A disc the
-drive could not read somewhere is graded Bad whatever its counts.
-
-## What has been tested
-
-The simulated drive in `tests/fake_drive.c` stands in for IOKit and answers like
-a Lite-On-built USB writer. It follows the same rules as Apple's plug-in about
-which interfaces exist, and it can be scratched, stuck, mounted or empty.
-`make test` links it with the real `macscsi.c`, which covers everything from the
-command line to the report. It cannot prove that a real drive behaves the same
-way.
-
-**R** has worked on a real drive, **S** only on the simulated one.
-
-| | CD | DVD | Blu-ray |
-|---|---|---|---|
-| Disc details | S | S | S |
-| Transfer rate and surface, by SCSI commands | S | S | S |
-| Transfer rate and surface, by `/dev/rdisk` | - | R | - |
-| Seek, burst, spindle | S | S | S |
-| Error counts | S | S | S |
-| Erase | S | R | - |
-| Burn | R | R | - |
-
-| Drive | Firmware | Connection | Error counts | Everything else |
-|---|---|---|---|---|
-| ASUS SDRW-08D2S-U | not recorded | USB | not tried yet | Version 0.1: transfer rate by `/dev/rdisk`, erase, burn |
-
-To add a drive, run `pitglyph quality --probe-only` with a disc in it and open an
-issue with what it prints and the first line of `pitglyph info`.
+It cannot prove that a real drive behaves the same way. What has been tried on real
+ones is in [drives.md](drives.md).
 
 ## Events
 
@@ -201,22 +150,3 @@ the end. `lost` is the columns with a place that could not be read. `rings` is a
 list of `[ring, class]` for the disc map, from the hub outwards.
 
 SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`.
-
-## What DiscSpeed and KProbe do, and what PitGlyph does
-
-| Feature | Here |
-|---|---|
-| Drive and disc details, with features, book type and manufacturer code | `info` |
-| Transfer rate with minimum, maximum, average and CPU load | `benchmark`, `transfer` |
-| Seek time: random, one third, full | `benchmark`, `seek` |
-| Burst rate and cache | `benchmark`, `burst` |
-| Spin-up and spin-down | `benchmark`, `spin`, `info --timing` |
-| Surface scan, with slow retries of bad areas | `surface` |
-| Checking a disc against its image | `surface --iso` |
-| PIE/PIF, C1/C2, LDC/BIS | `quality`, on Lite-On and MediaTek drives |
-| Speed and CLV/CAV for scans | `--speed`, `--cav` |
-| Disc quality grade | `quality` |
-| Comparing scans | `compare` |
-| Quick and full erase | `erase` |
-| Write speed test | `writetest`, as a simulated write |
-| Jitter, beta, PO failures, CU errors | not possible yet, see above |

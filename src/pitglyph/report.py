@@ -14,8 +14,7 @@ from . import VERSION, bench, mmc
 from .drive import DriveError
 from .info import layer_break
 from .picture import CLASSES, COLUMNS, RINGS, SHAPES, STATES, ScanPicture, TransferPicture
-from .scan import KINDS, Scan, trouble_patches, trouble_spots
-
+from .scan import KINDS, Scan, trouble_patches, trouble_spots, worst_sector
 
 # --------------------------------------------------------------------------
 # files
@@ -136,41 +135,101 @@ def load(path):
 # page
 
 STYLE = """
-:root{color-scheme:light dark;--page:#fff;--ink:#191919;--soft:#666;--line:#e4e4e4;--track:#ececec;
---first:#6a4ce2;--second:#f47230;--speed:#00b894;--g1:#d9d1fa;--g2:#a08cf0;--g3:#4b32b5;--over:#dc3c3d;--lost:#191919}
-@media(prefers-color-scheme:dark){:root{--page:#191919;--ink:#efefef;--soft:#9c9c9c;--line:#333;--track:#2c2c2c;
---first:#9887ef;--second:#e76624;--speed:#00a888;--g1:#41376f;--g2:#7a68cf;--g3:#c9bffa;--over:#eb6263;--lost:#efefef}}
-*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
-main{max-width:1120px;margin:0 auto;padding:36px 28px 56px}h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
-h2{font-size:16px;margin:0}p{margin:0}.soft{color:var(--soft)}.lead{max-width:62ch;margin:0 0 28px}
-.cols{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:40px;align-items:start}
-@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
-.chart{margin:0 0 26px;position:relative}.chart header{display:flex;justify-content:space-between;gap:16px;align-items:baseline;margin-bottom:6px}
-svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--soft);font-size:11px;font-variant-numeric:tabular-nums}
-.grid{stroke:var(--line)}.limit{stroke:var(--soft);stroke-width:1.5;stroke-dasharray:6 4}.hair{stroke:var(--ink);opacity:0}
-.tip{position:absolute;pointer-events:none;background:var(--page);border:1px solid var(--line);border-radius:6px;padding:6px 9px;
-font-size:13px;line-height:1.35;opacity:0;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.12)}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;font-weight:400}
-th{color:var(--soft)}section{margin-top:34px}.wide{overflow-x:auto}.pairs th{width:230px}section h2{margin-bottom:10px}
-.key{display:grid;grid-template-columns:14px 1fr;gap:5px 9px;font-size:13px;margin-top:16px;align-items:center}.key i{width:14px;height:14px;border-radius:3px}
-.notice{border-left:3px solid var(--second);padding:2px 0 2px 12px;margin:0 0 24px}
-.names{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 22px;font-size:14px}.names i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:8px;vertical-align:middle}
+:root {
+  color-scheme: light dark;
+  --page: #fff; --ink: #191919; --soft: #666; --line: #e4e4e4; --track: #ececec;
+  --first: #6a4ce2; --second: #f47230; --speed: #00b894;
+  --g1: #d9d1fa; --g2: #a08cf0; --g3: #4b32b5; --over: #dc3c3d; --lost: #191919;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #191919; --ink: #efefef; --soft: #9c9c9c; --line: #333; --track: #2c2c2c;
+    --first: #9887ef; --second: #e76624; --speed: #00a888;
+    --g1: #41376f; --g2: #7a68cf; --g3: #c9bffa; --over: #eb6263; --lost: #efefef;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 -apple-system, system-ui, sans-serif }
+main { max-width: 1120px; margin: 0 auto; padding: 36px 28px 56px }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -.01em }
+h2 { font-size: 16px; margin: 0 }
+p { margin: 0 }
+section { margin-top: 34px }
+section h2 { margin-bottom: 10px }
+.soft { color: var(--soft) }
+.lead { max-width: 62ch; margin: 0 0 28px }
+.notice { border-left: 3px solid var(--second); padding: 2px 0 2px 12px; margin: 0 0 24px }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 40px; align-items: start }
+@media (max-width: 820px) { .cols { grid-template-columns: minmax(0, 1fr) } }
+.chart { margin: 0 0 26px; position: relative }
+.chart header { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; margin-bottom: 6px }
+svg { display: block; width: 100%; height: auto; overflow: visible }
+svg text { fill: var(--soft); font-size: 11px; font-variant-numeric: tabular-nums }
+.grid { stroke: var(--line) }
+.limit { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4 }
+.hair { stroke: var(--ink); opacity: 0 }
+.tip {
+  position: absolute; pointer-events: none; opacity: 0; white-space: nowrap; font-size: 13px; line-height: 1.35;
+  background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+}
+.wide { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+td, th {
+  text-align: left; vertical-align: top; font-weight: 400;
+  padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line);
+}
+th { color: var(--soft) }
+.pairs th { width: 230px }
+.key { display: grid; grid-template-columns: 14px 1fr; gap: 5px 9px; align-items: center }
+.key { font-size: 13px; margin-top: 16px }
+.key i { width: 14px; height: 14px; border-radius: 3px }
+.names { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0 0 22px; font-size: 14px }
+.names i { display: inline-block; vertical-align: middle; margin-right: 8px }
+.names i { width: 18px; height: 3px; border-radius: 2px }
 """
 
 SCRIPT = """
-document.querySelectorAll('.chart[data-at]').forEach(c=>{
-const at=JSON.parse(c.dataset.at),text=JSON.parse(c.dataset.text),s=c.querySelector('svg'),
-h=c.querySelector('.hair'),t=c.querySelector('.tip'),[x0,x1]=[+s.dataset.x0,+s.dataset.x1],w=s.viewBox.baseVal.width;
-let i=-1;const show=n=>{i=Math.max(0,Math.min(at.length-1,n));const x=x0+at[i]*(x1-x0);
-h.setAttribute('x1',x);h.setAttribute('x2',x);h.style.opacity=.5;t.textContent='';
-text[i].forEach((v,k)=>{const d=document.createElement('div');d.textContent=v;if(k)d.className='soft';else d.style.fontWeight=600;t.append(d)});
-const px=x/w*s.clientWidth;t.style.left=(px>s.clientWidth/2?px-t.offsetWidth-12:px+12)+'px';t.style.top='34px';t.style.opacity=1};
-const hide=()=>{h.style.opacity=0;t.style.opacity=0};
-const near=e=>{const r=s.getBoundingClientRect(),f=((e.clientX-r.left)/r.width*w-x0)/(x1-x0);
-let b=0;at.forEach((v,k)=>{if(Math.abs(v-f)<Math.abs(at[b]-f))b=k});show(b)};
-s.addEventListener('pointermove',near);s.addEventListener('pointerleave',hide);
-c.tabIndex=0;c.addEventListener('blur',hide);c.addEventListener('keydown',e=>{
-if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(i+(e.key==='ArrowRight'?1:-1))}})});
+for (const chart of document.querySelectorAll('.chart[data-at]')) {
+  const at = JSON.parse(chart.dataset.at), text = JSON.parse(chart.dataset.text);
+  const svg = chart.querySelector('svg'), hair = chart.querySelector('.hair'), tip = chart.querySelector('.tip');
+  const left = +svg.dataset.x0, right = +svg.dataset.x1, width = svg.viewBox.baseVal.width;
+  let shown = -1;
+  const show = n => {
+    shown = Math.max(0, Math.min(at.length - 1, n));
+    const x = left + at[shown] * (right - left);
+    hair.setAttribute('x1', x);
+    hair.setAttribute('x2', x);
+    hair.style.opacity = .5;
+    tip.textContent = '';
+    text[shown].forEach((line, i) => {
+      const div = document.createElement('div');
+      div.textContent = line;
+      if (i) div.className = 'soft'; else div.style.fontWeight = 600;
+      tip.append(div);
+    });
+    const px = x / width * svg.clientWidth;
+    tip.style.left = (px > svg.clientWidth / 2 ? px - tip.offsetWidth - 12 : px + 12) + 'px';
+    tip.style.top = '34px';
+    tip.style.opacity = 1;
+  };
+  const hide = () => { hair.style.opacity = tip.style.opacity = 0 };
+  svg.addEventListener('pointermove', e => {
+    const box = svg.getBoundingClientRect();
+    const share = ((e.clientX - box.left) / box.width * width - left) / (right - left);
+    let near = 0;
+    at.forEach((v, i) => { if (Math.abs(v - share) < Math.abs(at[near] - share)) near = i });
+    show(near);
+  });
+  svg.addEventListener('pointerleave', hide);
+  chart.tabIndex = 0;
+  chart.addEventListener('blur', hide);
+  chart.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    show(shown + (e.key === 'ArrowRight' ? 1 : -1));
+  });
+}
 """
 
 
@@ -339,9 +398,10 @@ def quality_page(record, scan):
     tip.update((c, ["Unreadable", _where(c, end)]) for c in picture.lost)
     averaged = kind.first_uses == "avg"
     charts = (
-        chart(kind.first, f"{'average' if averaged else 'worst'} "
-                          f"{num(first['average' if averaged else 'max'])} {kind.first_unit}, limit {kind.first_limit:g}",
-              end, bars=("var(--first)", firsts), limit=kind.first_limit, floor=10, tip=tip, lost=picture.lost) +
+        chart(kind.first, f"{'average' if averaged else 'worst'} {num(first['average' if averaged else 'max'])} "
+                          f"{kind.first_unit}, limit {kind.first_limit:g}",
+              end, bars=("var(--first)", firsts), limit=kind.first_limit, floor=10, tip=tip,
+              lost=picture.lost) +
         chart(kind.second, f"worst {second['max']:,} {kind.second_unit}, limit {kind.second_limit:g}",
               end, bars=("var(--second)", seconds), limit=kind.second_limit or None,
               floor=kind.second_limit + 1, height=110, tip=tip, lost=picture.lost) +
@@ -370,7 +430,8 @@ def quality_page(record, scan):
             f'<section><h2>Totals</h2>{numbers}</section>{spot_table}'
             f'<section><h2>Details</h2>{_table(_about(record))}</section>'
             '<section class="soft"><p style="max-width:70ch">The counts come from the drive\'s own error correction. '
-            'They vary with the drive and the read speed, so compare discs on the same drive at the same speed.</p></section>')
+            'They vary with the drive and the read speed, so compare discs on the same drive at the same speed.'
+            '</p></section>')
     pressed = record["disc"].get("profile") in (0x08, 0x10, 0x40)
     return _page("Damaged disc" if grade["grade"] == "Bad" else
                  f"{grade['grade']} {'disc' if pressed else 'burn'}",
@@ -411,7 +472,8 @@ def benchmark_page(record, steps, seeks):
         picture.add(steps)
         line = picture.rate
         x1 = KINDS.get((record.get("disc") or {}).get("kind") or "dvd", KINDS["dvd"]).sectors_1x * mmc.SECTOR / 1e6
-        parts.append(chart("Transfer rate", f"average {transfer['average']['mb_s']:g} MB/s ({transfer['average']['x']:g}x)",
+        average = transfer["average"]
+        parts.append(chart("Transfer rate", f"average {average['mb_s']:g} MB/s ({average['x']:g}x)",
                            end, lines=[("var(--speed)", line)], unit=" (MB/s)", height=200,
                            tip={c: [f"{v:.2f} MB/s ({v / x1:.1f}x)", _where(c, end)] for c, v in line.items()}))
         if record["test"] == "surface" or any(s[3] != "good" for s in steps):
@@ -421,24 +483,27 @@ def benchmark_page(record, steps, seeks):
               for name in ("average", "start", "end", "min", "max")),
             ("CPU load", f"{transfer['cpu_pct']:g}%" if transfer["cpu_pct"] is not None else None),
             ("Unreadable blocks", f"{transfer['unreadable_blocks']:,}"),
-            ("Blocks that needed a retry", f"{transfer['recovered_blocks']:,}" if transfer["recovered_blocks"] else None),
+            ("Blocks that needed a retry",
+             f"{transfer['recovered_blocks']:,}" if transfer["recovered_blocks"] else None),
             ("Image check", record.get("image_check"))])))
     if seeks:
         colours = ("var(--first)", "var(--second)", "var(--speed)")
-        names = "".join(f'<span><i style="background:{c};height:8px;width:8px;border-radius:50%"></i>{bench.SEEKS[n]}</span>'
+        dot = "height:8px;width:8px;border-radius:50%"
+        names = "".join(f'<span><i style="background:{c};{dot}"></i>{bench.SEEKS[n]}</span>'
                         for n, c in zip(bench.SEEKS, colours) if seeks.get(n))
         dots = [(c, [(abs(b - a) / end, ms) for a, b, ms in seeks.get(n, ())]) for n, c in zip(bench.SEEKS, colours)]
         parts.append(chart("Seek time", "each dot is one seek", end, dots=dots, height=200, unit=" (ms)",
-                           ticks=[(0, "no distance"), (.25, "a quarter"), (.5, "half"), (.75, "three quarters"), (1, "whole disc")]) +
+                           ticks=[(0, "no distance"), (.25, "a quarter"), (.5, "half"), (.75, "three quarters"),
+                                  (1, "whole disc")]) +
                      f'<div class="names">{names}</div>')
         tables.append(("Seek time", _grid_table(["Distance", "Average", "Median", "Longest", "Seeks"], (
             (bench.SEEKS[n], f"{v['average_ms']:g} ms", f"{v['median_ms']:g} ms", f"{v['max_ms']:g} ms", v["samples"])
             for n, v in record["seek"].items()))))
     burst, spin = record.get("burst"), record.get("spin")
     if burst:
+        size = f"{burst['cache_repeats_kb']:,} KB" if burst["cache_repeats_kb"] else None
         tables.append(("Burst rate", _table([("From the drive's cache", f"{burst['burst_mb_s']:g} MB/s"),
-                                             ("Largest repeat served from cache",
-                                              f"{burst['cache_repeats_kb']:,} KB" if burst["cache_repeats_kb"] else None)])))
+                                             ("Largest repeat served from cache", size)])))
     if spin:
         tables.append(("Spindle", _table([("Spin up and read", f"{spin['spin_up_s']:g} s"),
                                           ("Spin down", f"{spin['spin_down_s']:g} s")])))
@@ -475,7 +540,8 @@ def compare_page(loaded):
     plots = {kind.first: [coarse(p.first) for p in pictures],
              kind.second: [coarse(p.second) for p in pictures],
              "Read speed": [coarse(p.speed) for p in pictures]}
-    limits = {kind.first: kind.first_limit if kind.first_uses == "max" else None, kind.second: kind.second_limit or None}
+    limits = {kind.first: kind.first_limit if kind.first_uses == "max" else None,
+              kind.second: kind.second_limit or None}
     charts = ""
     for title, series in plots.items():
         columns = sorted(set().union(*series))
@@ -487,16 +553,18 @@ def compare_page(loaded):
     rows = [("Grade", *(r["grade"]["grade"] for _n, r, _s in loaded))]
     for part in ("first", "second"):
         s0 = loaded[0][1]["stats"][part]
-        for key, label in (("total", "total"), ("average", "average"), ("max", "worst"), ("over_limit", "over the limit")):
+        for key, label in (("total", "total"), ("average", "average"), ("max", "worst"),
+                           ("over_limit", "over the limit")):
             values = [r["stats"][part][key] for _n, r, _s in loaded]
             rows.append((f"{s0['name']}, {label}", num(values[0]),
                          *(num(v) + (f" ({'+' if v > values[0] else ''}{num(v - values[0])})" if v != values[0] else "")
                            for v in values[1:])))
     rows += [("Unreadable places", *(len(s.unreadable) for _n, _r, s in loaded)),
-             ("Worst place", *(f"sector {(trouble_spots(s) or [{'sector': max(s.samples, key=lambda x: (x[2], x[1]))[0]}])[0]['sector']:,}"
-                               for _n, _r, s in loaded)),
-             ("Disc", *(f"{r['disc']['type']}, {r['disc'].get('manufacturer_code') or 'no code'}" for _n, r, _s in loaded)),
-             ("Drive", *(r["drive"] for _n, r, _s in loaded)), ("Speed", *(r["speed"]["text"] for _n, r, _s in loaded)),
+             ("Worst place", *(f"sector {worst_sector(s):,}" for _n, _r, s in loaded)),
+             ("Disc", *(f"{r['disc']['type']}, {r['disc'].get('manufacturer_code') or 'no code'}"
+                        for _n, r, _s in loaded)),
+             ("Drive", *(r["drive"] for _n, r, _s in loaded)),
+             ("Speed", *(r["speed"]["text"] for _n, r, _s in loaded)),
              ("Date", *(r["date"].replace("T", " ") for _n, r, _s in loaded))]
     same = len({(r["drive"], r["speed"]["requested_x"], r["speed"]["mode"]) for _n, r, _s in loaded}) == 1
     lead = "Differences are measured from the first scan." + (

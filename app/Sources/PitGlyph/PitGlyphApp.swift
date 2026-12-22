@@ -20,6 +20,15 @@ struct PitGlyphApp: App {
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About PitGlyph") { Help.about() }
+                Button("Check for Updates…") { Updates.check() }
+            }
+            CommandGroup(replacing: .help) {
+                Button("PitGlyph Help") { NSWorkspace.shared.open(Help.home) }
+                Button("Report This Drive…") { Help.reportDrive() }
+                Button("Report a Problem…") { Help.reportProblem() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open Result…") { model.chooseFile() }
                     .keyboardShortcut("o")

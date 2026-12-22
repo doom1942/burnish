@@ -1,0 +1,3 @@
+# Lays out the disk image. After a change, run:
+#   uv pip compile --universal --generate-hashes app/requirements.in -o app/requirements.txt
+dmgbuild

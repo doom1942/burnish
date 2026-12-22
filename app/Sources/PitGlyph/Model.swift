@@ -40,11 +40,13 @@ enum Tab: String, CaseIterable, Identifiable {
 struct Drive: Identifiable, Hashable {
     let id: String
     let name: String
+    let connection: String
     let disc: String?
 
     init(_ json: JSON) {
         id = json.selector.string ?? ""
         name = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        connection = json.connection.string ?? ""
         let hasDisc = !(json.bsd.string ?? "").isEmpty
         let type = json.disc_type.string ?? ""
         disc = hasDisc ? (type.isEmpty ? "disc" : type) : nil

@@ -1,0 +1,16 @@
+# Settings for the linters. PitGlyph is not a Python package: see README.md.
+[tool.ruff]
+line-length = 120
+target-version = "py39"     # what comes with Apple's Command Line Tools
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "PIE", "RET", "SIM", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",   # look-alike characters
+    "SIM108",                       # a long conditional expression is harder to read
+    "UP007", "UP045",               # Optional[x]: the shorter form needs a newer Python
+]
+
+[tool.codespell]
+skip = "*.svg,*.html,*.icns,*.png,requirements*.txt,./app/.build,./build,./.git,./.venv"
+ignore-words-list = "inout"

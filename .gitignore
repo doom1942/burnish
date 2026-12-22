@@ -12,3 +12,4 @@ discspeed-*.json
 discspeed-*.html
 *.csv
 !examples/*.csv
+.venv/

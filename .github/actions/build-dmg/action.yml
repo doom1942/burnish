@@ -1,0 +1,12 @@
+name: Build and check the disk image
+description: Builds build/PitGlyph.dmg and runs every test on the app inside it
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        python3 -m venv .venv
+        .venv/bin/pip install --quiet --require-hashes -r app/requirements.txt
+        make dmg PY=.venv/bin/python3
+    - shell: bash
+      run: make dmg-test

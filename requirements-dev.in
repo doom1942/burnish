@@ -1,0 +1,7 @@
+# The linters behind "make lint". After a change, run:
+#   uv pip compile --universal --generate-hashes requirements-dev.in -o requirements-dev.txt
+actionlint-py
+codespell
+ruff
+shellcheck-py
+zizmor

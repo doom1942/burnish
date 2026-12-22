@@ -1,0 +1,15 @@
+name: Idea
+description: Something PitGlyph should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The job, rather than the button. If another program does it well, say which.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could PitGlyph help?

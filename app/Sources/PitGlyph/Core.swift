@@ -44,10 +44,12 @@ enum Core {
         return folder
     }()
 
-    /// /usr/bin/python3 is left out on purpose: without Apple's tools installed,
-    /// running it only opens a dialogue.
+    /// The downloaded app carries its own Python. One built with "make app" uses
+    /// whichever is on this Mac. /usr/bin/python3 is left out on purpose: without
+    /// Apple's tools installed, running it only opens a dialogue.
     static let python: String? = [
         ProcessInfo.processInfo.environment["PITGLYPH_PYTHON"],
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/python/bin/python3").path,
         "/Library/Developer/CommandLineTools/usr/bin/python3",
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
         "/opt/homebrew/bin/python3",
@@ -59,7 +61,6 @@ enum Core {
     static let environment: [String: String] = {
         var all = ProcessInfo.processInfo.environment
         all["MACSCSI"] = all["MACSCSI"] ?? helper.path
-        all["PYTHONDONTWRITEBYTECODE"] = "1"        // the app's own folder must not change
         all["PATH"] = (all["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
             + ":/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
         return all
@@ -82,7 +83,8 @@ final class Run {
         guard let python = Core.python else { throw Core.NoPython() }
         let output = Pipe(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = [Core.script.path] + arguments + ["--events"]
+        // Apart from other Pythons on this Mac (-E -s), and without writing into the signed app (-B)
+        process.arguments = ["-E", "-s", "-B", Core.script.path] + arguments + ["--events"]
         process.environment = Core.environment
         process.currentDirectoryURL = Core.folder
         process.standardInput = FileHandle.nullDevice

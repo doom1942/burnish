@@ -1,145 +1,79 @@
-# PitGlyph
+<p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
+<h1 align="center">PitGlyph</h1>
+<p align="center">Test optical drives and discs on a Mac.</p>
+<p align="center">
+<a href="https://github.com/doom1942/pitglyph/releases/latest"><img src="https://img.shields.io/github/v/release/doom1942/pitglyph?label=release" alt="Latest release"></a>
+<a href="https://github.com/doom1942/pitglyph/actions/workflows/ci.yml"><img src="https://github.com/doom1942/pitglyph/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/doom1942/pitglyph" alt="Licence: Apache-2.0"></a>
+</p>
 
-A Mac app for testing optical drives and discs, in the spirit of Nero DiscSpeed
-and Lite-On KProbe: read speed, seek times, surface scans, disc details, and
-error counts from drives that report them.
+PitGlyph shows how well a CD, DVD or Blu-ray disc was burned and how healthy your
+drive is, with live graphs. If you used Nero DiscSpeed or KProbe on Windows, this
+is that kind of tool for macOS.
 
-> Not affiliated with Nero AG or Lite-On. "DiscSpeed" and "KProbe" are
-> trademarks of their respective owners. This project is an independent
-> reimplementation of the *workflow* for macOS.
+![The Disc quality screen: graphs of PI errors, PI failures and read speed, a map of the disc, and a grade](docs/images/disc-quality.png)
 
-![The disc quality screen: graphs of PI errors, PI failures and read speed, with a map of the disc and a grade](docs/disc-quality.png)
+## Download
 
-*The pictures here show made-up discs in a simulated drive.*
+**[Download PitGlyph](https://github.com/doom1942/pitglyph/releases/latest/download/PitGlyph.dmg)**
+for macOS 13 or later, on Intel and Apple Silicon.
 
-## Why this exists
+Open it and drag PitGlyph into Applications. The first time you open the app, macOS
+says that Apple could not verify it, because PitGlyph is not signed with a paid Apple
+certificate. To allow it:
 
-On Windows, DiscSpeed and KProbe send commands straight to the drive through
-ASPI or SPTI. macOS has its own way to do that, Apple's public
-`SCSITaskLib`, and PitGlyph is built on it. Nothing had to be reverse
-engineered to reach the drive.
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it works.
+1. Click **Done**, not Move to Trash.
+2. Open System Settings, choose Privacy & Security, scroll down and click
+   **Open Anyway**.
 
-## Getting started
+You only do this once.
 
-You need Apple's Command Line Tools: `xcode-select --install`. Keep this folder
-outside Desktop, Documents and Downloads, because macOS restricts drive access
-for programs run from there.
+You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
+question.
 
-```sh
-git clone https://github.com/doom1942/pitglyph.git
-cd pitglyph
-make app
-open build/PitGlyph.app
-```
-
-Drag the app to Applications to keep it. It needs macOS 13 or later.
-
-Everything also works from the command line, without the app:
-
-```sh
-make
-python3 src/pitglyph.py list
-python3 src/pitglyph.py quality --unmount --probe-only
-```
+> **PitGlyph is new.** Error counts have only been tested on a simulated drive so
+> far. The tests in the app only read, so they cannot harm a disc. If you try it,
+> please say how it went with **Help > Report This Drive**.
 
 ## What it does
 
-| Test | In the app | Command | Needs |
-|---|---|---|---|
-| Read speed, seek times, burst rate, spin-up, CPU load | Benchmark | `benchmark` | any drive |
-| Error counts with a grade: PIE/PIF, C1/C2, LDC/BIS | Disc quality | `quality` | a drive that answers the Lite-On/MediaTek command |
-| Slow and unreadable areas, with a check against an image | Surface | `surface` | any drive |
-| Drive and disc details | Disc info | `info` | any drive |
-| Compare two to four scans | Saved | `compare` | saved scans |
-| Erase, burn, simulated writes | | `erase`, `burn`, `writetest` | `cdrecord` |
+- **Disc quality** counts the errors your drive corrects while it reads, grades the
+  disc, and shows where the weak spots are. Your drive has to report these counts,
+  and [not all do](docs/drives.md).
+- **Benchmark** measures read speed across the disc, seek times, burst rate,
+  spin-up and CPU load.
+- **Surface** finds slow and unreadable areas, and can check every byte against the
+  image you burned.
+- **Disc info** shows what the disc and the drive say about themselves, including
+  who made the disc.
+- **Saved** keeps every result, and puts up to four scans on one graph.
 
-**Error counts have only been tested on a simulated drive so far.** Whether a
-particular drive reports them takes a few seconds to find out: press Start on
-Disc quality, or run `quality --probe-only`. The
-[support matrix](docs/ARCHITECTURE.md#what-has-been-tested) lists what has been
-tried on real hardware.
+Every test also runs from the [command line](docs/command-line.md), which can erase
+and burn discs too.
 
-Tests unmount the disc first. It stays in the drive, and macOS usually mounts it
-again afterwards.
+<img src="docs/images/benchmark.png" width="49%" alt="The Benchmark screen: read speed across the disc and a plot of seek times"> <img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
 
-![The benchmark screen: read speed across the disc and a plot of seek times](docs/benchmark.png)
+*The pictures show made-up discs in a simulated drive.*
 
-![The surface screen: the disc as a grid of blocks, with slow and unreadable ones marked](docs/surface.png)
+## Learn more
 
-## The command line
+- [What the results mean](docs/results.md), and how discs are graded
+- [Drives](docs/drives.md) that are known to work
+- [Troubleshooting](docs/troubleshooting.md)
+- [How it works](docs/ARCHITECTURE.md), for developers
+- [What changed](CHANGELOG.md) in each version
 
-If one drive is connected you never have to name it. With more, add the disc's
-name, such as `disk5`. PitGlyph refuses to guess.
+## Taking part
 
-```sh
-# The drive, its features, and everything the disc says about itself
-python3 src/pitglyph.py info --unmount --timing
+A report about your drive is the most useful thing you can send, and takes a
+minute: **Help > Report This Drive**. Code is welcome too. See
+[CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for anything
+that should stay private.
 
-# Error counts across the whole disc, with graphs, a disc map and a grade
-python3 src/pitglyph.py quality --unmount
-python3 src/pitglyph.py quality --unmount --speed 8 --mb 500
+## Licence
 
-# Transfer rate, 1,400 seeks, burst rate, spin-up and CPU load
-python3 src/pitglyph.py benchmark --unmount
+[Apache-2.0](LICENSE). The download also contains Python, under
+[its own licences](THIRD_PARTY_NOTICES.md).
 
-# Slow and unreadable areas. Bad ones are read again slowly. The image check
-# compares every byte with the file you burned
-python3 src/pitglyph.py surface --unmount --iso disc.iso
-
-# Two scans on one graph, with the differences
-python3 src/pitglyph.py compare first.json second.json
-
-# These change the disc, so they need --yes, and cdrecord (brew install cdrtools)
-python3 src/pitglyph.py erase --type quick --yes
-python3 src/pitglyph.py burn disc.iso --speed 4 --yes
-```
-
-Tests save a web page with graphs, the readings as CSV, and a summary as JSON.
-`--out-dir` says where. Ctrl-C stops a test and saves what there is so far.
-`python3 src/pitglyph.py <command> --help` lists every option. Only Python's
-standard library is needed.
-
-Erasing and burning refuse to run while a second drive is connected, because
-`cdrecord` has no reliable way to say which drive is meant.
-
-The helper sends any MMC command:
-
-```sh
-build/macscsi --list
-build/macscsi --device disk5 --cdb 000000000000 --dir none     # TEST UNIT READY
-build/macscsi --device disk5 --cdb 120000002400 --alloc 36     # INQUIRY
-```
-
-## Reading the error counts
-
-- **PI errors** (DVD) are errors the first stage of correction fixed. The usual
-  guideline is at most 280 in 8 ECC blocks.
-- **PI failures** (DVD) are rows that stage could not fix. The usual guideline is
-  at most 4 in one ECC block.
-- **C1 and C2** (CD) are the same idea. The guideline is at most 220 C1 errors a
-  second, and no C2 errors.
-
-The counts depend on the drive and the read speed as well as the disc, so
-compare discs on the same drive at the same speed. The
-[grades](docs/ARCHITECTURE.md#grades) are PitGlyph's own.
-
-[QPxTool](https://github.com/speed47/qpxtool) covers more chipsets and also has
-macOS builds, which its maintainer marks as untested. It is a useful
-cross-check.
-
-## Examples
-
-[`examples/sample-transfer-report.html`](examples/sample-transfer-report.html)
-is a real scan of a freshly burned DVD-RW, made with version 0.1.
-
-## Development
-
-No hardware is needed. `make test` runs the tools against a simulated drive, and
-`make app-test` does the same with the app, saving a picture of every screen to
-`build/tour`. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and
-[NOTICE](NOTICE). Contributions are accepted under the same terms.
+PitGlyph is an independent project. It is not affiliated with Nero AG or Lite-On.
+DiscSpeed and KProbe are trademarks of their owners.

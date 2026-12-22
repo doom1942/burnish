@@ -9,8 +9,7 @@ import subprocess
 import time
 
 from . import info, mmc
-from .drive import (DriveError, Session, _diskutil, list_drives, mount_points, pick_drive,
-                    release_from_macos)
+from .drive import DriveError, Session, _diskutil, list_drives, mount_points, pick_drive, release_from_macos
 
 ERASE_TYPES = {"quick": "fast", "fast": "fast", "full": "all", "all": "all"}
 

@@ -119,6 +119,12 @@ def _speed_text(requested, cav, accepted, measured=None):
     return text
 
 
+def _measures(kind):
+    """What a scan counts, for whoever draws it."""
+    return {"first": {"name": kind.first, "unit": kind.first_unit, "limit": kind.first_limit, "uses": kind.first_uses},
+            "second": {"name": kind.second, "unit": kind.second_unit, "limit": kind.second_limit}}
+
+
 def _finish(out, record, paths):
     out.end_progress()
     out.event("done", record=record, paths={k: os.path.abspath(p) for k, p in paths.items()})
@@ -223,9 +229,7 @@ def cmd_quality(args, out):
         record = _record("quality", drive.name, disc, end, driver=driver.name)
         out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
                   speed_accepted=accepted, requested_x=x,
-                  first={"name": kind.first, "unit": kind.first_unit, "limit": kind.first_limit,
-                         "uses": kind.first_uses},
-                  second={"name": kind.second, "unit": kind.second_unit, "limit": kind.second_limit})
+                  **_measures(kind))
         picture = ScanPicture(kind, end, info.layer_break(disc)) if args.events else None
 
         def show(running, new):
@@ -417,7 +421,8 @@ def _run_seeks(b, args, out):
         new = [[round(abs(t - f) / b.end, 4), round(ms, 2), n]
                for n, rows in results.items() for f, t, ms in rows[sent[n]:]]
         sent.update((n, len(rows)) for n, rows in results.items())
-        out.progress(min(1.0, done / total), f"{bench.SEEKS[name]}: {results[name][-1][2] if results[name] else 0:.0f} ms",
+        latest = results[name][-1][2] if results[name] else 0
+        out.progress(min(1.0, done / total), f"{bench.SEEKS[name]}: {latest:.0f} ms",
                      category=name, seeks=new)
     seeks = bench.seek_test(b.reader, b.end, args.samples, args.strokes, on_batch=show)
     out.end_progress()
@@ -482,7 +487,8 @@ def cmd_benchmark(args, out):
         if b.session:
             record["spin"] = bench.spin_test(b.session)
             out.event("spin", result=record["spin"])
-            out.say(f"Spin up and read: {record['spin']['spin_up_s']:g} s. Spin down: {record['spin']['spin_down_s']:g} s")
+            out.say(f"Spin up and read: {record['spin']['spin_up_s']:g} s. "
+                    f"Spin down: {record['spin']['spin_down_s']:g} s")
         record["burst"] = bench.burst_test(b.reader, b.end)
         out.event("burst", result=record["burst"])
         _say_burst(out, record["burst"])
@@ -543,8 +549,7 @@ def cmd_show(args, out):
         picture = ScanPicture(kind, record["end"], info.layer_break(record["disc"]))
         changes = picture.add(data.samples, data.unreadable)
         out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
-                  first={"name": kind.first, "unit": kind.first_unit, "limit": kind.first_limit, "uses": kind.first_uses},
-                  second={"name": kind.second, "unit": kind.second_unit, "limit": kind.second_limit})
+                  **_measures(kind))
         out.event("progress", share=1, **changes)
         out.hint(f"{record['date']}  {record['drive']}\n{record['grade']['grade']}. {record['grade']['reason']}")
     else:
