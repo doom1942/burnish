@@ -168,6 +168,14 @@ struct SavedResult: Identifiable {
     }
 }
 
+extension String {
+    /// The tool writes its messages to follow "error:". This makes one stand alone.
+    var sentence: String {
+        let start = hasPrefix("macOS") ? self : prefix(1).uppercased() + dropFirst()
+        return start.hasSuffix(".") || start.hasSuffix(")") ? start : start + "."
+    }
+}
+
 struct LogLine: Identifiable {
     let id: Int
     let time: String
@@ -285,7 +293,7 @@ final class AppModel: ObservableObject {
         results[tab] = shown
         switch event.event.string {
         case "log": say(event.text.string ?? "")
-        case "error", "unsupported": say(event.message.string ?? "")
+        case "error", "unsupported": say(event.message.string?.sentence ?? "")
         default: break
         }
     }
@@ -359,7 +367,7 @@ final class AppModel: ObservableObject {
             if let target {
                 self.take(event, in: target)
             } else if event.event.string == "error" {
-                self.say(event.message.string ?? "")
+                self.say(event.message.string?.sentence ?? "")
             }
         }
     }
@@ -404,7 +412,7 @@ final class AppModel: ObservableObject {
     func compare() {
         quietly(["compare"] + comparable + ["--out-dir", FileManager.default.temporaryDirectory.path]) { [weak self] event in
             if let page = event.paths.html.string { NSWorkspace.shared.open(URL(fileURLWithPath: page)) }
-            if event.event.string == "error" { self?.say(event.message.string ?? "") }
+            if event.event.string == "error" { self?.say(event.message.string?.sentence ?? "") }
         }
     }
 

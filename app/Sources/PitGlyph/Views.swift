@@ -181,7 +181,7 @@ struct Headline: View {
                 Text(progress(shown)).foregroundStyle(.secondary).monospacedDigit()
             } else if let problem = shown.problem {
                 Text("Could not finish").font(.system(size: 22, weight: .semibold))
-                Text(problem).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(problem.sentence).foregroundStyle(.secondary).textSelection(.enabled)
             } else if let title {
                 Text(title).font(.system(size: 30, weight: .semibold))
                 Text(detail ?? "").foregroundStyle(.secondary).textSelection(.enabled)
@@ -511,7 +511,7 @@ struct InfoView: View {
                     ProgressView()
                     Text("Reading the disc").foregroundStyle(.secondary)
                 } else {
-                    Text(shown.problem ?? "Press Start to read what the disc and the drive say about themselves.")
+                    Text(shown.problem?.sentence ?? "Press Start to read what the disc and the drive say about themselves.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)
