@@ -118,6 +118,26 @@ class ScanPicture:
         }
 
 
+def jitter_lines(samples, end):
+    """Jitter and beta by column, for a chart."""
+    return {name: [[column_of(s[0], end), round(s[at], 2)] for s in samples]
+            for name, at in (("jitter", 1), ("beta", 2))}
+
+
+def jitter_spread(histogram):
+    """How often each value of jitter came up, as {column: places} and labels at
+    [(share across, percent), ...]."""
+    counts, step = histogram["counts"], histogram["width"]
+    slots = max(len(counts), 12)        # so that a few values do not become a few huge bars
+    width, first = COLUMNS // slots, (slots - len(counts)) // 2
+    bars = {(first + i) * width + column: n for i, n in enumerate(counts) if n
+            for column in range(1, max(2, width - 1))}
+    every = math.ceil(len(counts) / 8)
+    ticks = [(round((first + i + 0.5) * width / COLUMNS, 4), f"{histogram['from'] + i * step:.3g}%")
+             for i in range(0, len(counts), every)]
+    return bars, ticks
+
+
 class TransferPicture:
     """rate is {column: MB/s}. state is {column: index into STATES}."""
 

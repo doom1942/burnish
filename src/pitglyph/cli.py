@@ -17,7 +17,16 @@ import time
 
 from . import VERSION, bench, burn, check, drivers, info, mmc, report, scan
 from .drive import DriveError, Session, disc_sectors, list_drives, mount_points, pick_drive, release_from_macos
-from .picture import CLASSES, COLUMNS, RINGS, STATES, ScanPicture, TransferPicture
+from .picture import (
+    CLASSES,
+    COLUMNS,
+    RINGS,
+    STATES,
+    ScanPicture,
+    TransferPicture,
+    jitter_lines,
+    jitter_spread,
+)
 
 
 class Output:
@@ -277,6 +286,8 @@ def cmd_quality(args, out):
                          sector=at, speed_x=round(pace / kind.sectors_1x, 2),
                          remaining_s=round(left) if left is not None else None, **changes)
         result = scan.run_scan(session, driver, end, on_batch=show)
+        if driver.jitter_sectors and not result.stopped:
+            _measure_jitter(session, driver, end, result, out)
         out.saving = True
     out.end_progress()
     if len(result.samples) < 2:
@@ -289,18 +300,48 @@ def cmd_quality(args, out):
     record.update(stats=stats, grade=grade, speed={
         "requested_x": x, "mode": "CAV" if args.cav else "CLV", "accepted": accepted,
         "text": _speed_text(x, args.cav, accepted, stats["speed_x"])})
+    if result.jitter:
+        record["jitter"] = scan.jitter_stats(result.jitter)
     paths = report.save_scan(report.base_name(args.out_dir, "quality"), record, result)
     if result.stopped:
         out.say(f"Partial scan: {result.stopped}")
+    if result.skipped > 1:
+        out.say(f"The drive gave no usable count in {result.skipped:,} places. They may be bad ones.")
     for part in ("first", "second"):
         s = stats[part]
         out.say(f"{s['name']}: total {s['total']:,}, average {s['average']:g}, worst {s['max']:,} "
                 f"{s['unit']} (limit {s['limit']:g})")
+    if result.jitter:
+        jitter = record["jitter"]["jitter"]
+        out.say(f"Jitter: average {jitter['average']:g}%, worst {jitter['max']:g}%. "
+                f"Beta: average {record['jitter']['beta']['average']:g}%")
     out.say(f"Speed: {record['speed']['text']}")
     out.say(f"Grade: {grade['grade']}. {grade['reason']}"
             + (f" Covers {grade['covers']}." if grade.get("covers") else ""))
     _finish(out, record, paths)
     return 0
+
+
+def _measure_jitter(session, driver, end, result, out):
+    """The second part of a quality scan, on drives that can do it."""
+    out.end_progress()
+    out.say("Measuring jitter")
+    out.event("stage", stage="jitter")
+
+    def show(new, share):
+        out.progress(share, f"{new[-1][1]:.1f}% jitter" if new else "", **jitter_lines(new, end))
+    try:
+        driver.stop(session)
+        result.jitter = scan.run_jitter(session, driver, end, on_batch=show)
+        if result.jitter:
+            out.event("progress", share=1, spread=_spread(result.jitter))
+    except DriveError as e:
+        out.say(f"Jitter could not be measured: {e}")
+
+
+def _spread(samples):
+    bars, ticks = jitter_spread(scan.jitter_stats(samples)["histogram"])
+    return {"bars": sorted(bars.items()), "ticks": ticks}
 
 
 # --------------------------------------------------------------------------
@@ -588,6 +629,8 @@ def cmd_show(args, out):
         out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
                   **_measures(kind))
         out.event("progress", share=1, **changes)
+        if data.jitter:
+            out.event("progress", share=1, **jitter_lines(data.jitter, record["end"]), spread=_spread(data.jitter))
         out.hint(f"{record['date']}  {record['drive']}\n{record['grade']['grade']}. {record['grade']['reason']}")
     else:
         steps, seeks = data

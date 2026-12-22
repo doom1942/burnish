@@ -178,6 +178,17 @@ static void copy_property(io_service_t service, CFStringRef key, char *out, size
     if (value) CFRelease(value);
 }
 
+/* Reads a number from whatever the drive is plugged in through. 0 if there is none. */
+static int parent_number(io_service_t service, CFStringRef key) {
+    SInt32 number = 0;
+    CFTypeRef value = IORegistryEntrySearchCFProperty(service, kIOServicePlane, key,
+        kCFAllocatorDefault, kIORegistryIterateRecursively | kIORegistryIterateParents);
+    if (value && CFGetTypeID(value) == CFNumberGetTypeID())
+        CFNumberGetValue((CFNumberRef)value, kCFNumberSInt32Type, &number);
+    if (value) CFRelease(value);
+    return number;
+}
+
 static int list_drives(void) {
     static const char *const names[] = { "Vendor Name", "Product Name", "Product Revision Level" };
     io_iterator_t it = IO_OBJECT_NULL;
@@ -218,7 +229,11 @@ static int list_drives(void) {
         copy_text(usable ? CFDictionaryGetValue((CFDictionaryRef)info, CFSTR("Physical Interconnect"))
                          : NULL, text, sizeof text);
         if (info) CFRelease(info);
-        printf("\t%s\n", text);
+        printf("\t%s", text);
+        /* The USB number tells who really made a drive. The same model can come from two. */
+        int maker = parent_number(service, CFSTR("idVendor"));
+        if (maker) printf(" %04x:%04x", (unsigned)maker, (unsigned)parent_number(service, CFSTR("idProduct")));
+        printf("\n");
         IOObjectRelease(service);
     }
     IOObjectRelease(it);

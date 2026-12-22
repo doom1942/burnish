@@ -585,7 +585,11 @@ io_object_t IOIteratorNext(io_iterator_t it) {
 kern_return_t IOObjectRelease(io_object_t object) { (void)object; return KERN_SUCCESS; }
 CFTypeRef IORegistryEntrySearchCFProperty(io_registry_entry_t entry, const io_name_t plane, CFStringRef key,
                                           CFAllocatorRef allocator, IOOptionBits options) {
-    (void)plane; (void)allocator; (void)options;
+    (void)plane;
+    if (options & kIORegistryIterateParents) {
+        SInt32 number = CFEqual(key, CFSTR("idVendor")) ? 0x1C6B : CFEqual(key, CFSTR("idProduct")) ? 0xA223 : 0;
+        return number ? CFNumberCreate(allocator, kCFNumberSInt32Type, &number) : NULL;
+    }
     if (fault("empty")) return NULL;
     if (CFEqual(key, CFSTR(kIOBSDNameKey))) return CFRetain(entry == DRIVE ? CFSTR("disk5") : CFSTR("disk6"));
     if (CFEqual(key, CFSTR("Type")))

@@ -362,6 +362,7 @@ class TestDrives(Simulated):
 
     def test_list(self):
         self.assertIn("DVD-RW in disk5", self.cli("list")[1])
+        self.assertEqual(json.loads(self.cli("list", "--json")[1])[0]["connection"], "USB 1c6b:a223")
         self.use(FAKE_DRIVE="empty")
         self.assertIn("no disc", self.cli("list")[1])
 
@@ -443,6 +444,23 @@ class TestQuality(Simulated):
         code, out, _err = self.cli("quality", "--probe-only")
         self.assertEqual(code, 0)
         self.assertIn("Error counts: supported", out)
+
+    def test_jitter_is_measured_if_the_drive_can(self):
+        for disc, blocks in (("dvd", self.BLOCKS), ("cd", 36000)):
+            self.use(FAKE_MAKER="plextor", FAKE_DISC=disc, FAKE_BLOCKS=blocks)
+            with self.subTest(disc):
+                out = self.saving("quality")[1]
+                self.assertRegex(out, r"Jitter: average 9\.0\d?%, worst 10\.3")
+                record, loaded = report.load(self.paths(".html")[-1])
+                self.assertEqual(scan.jitter_stats(loaded.jitter)["histogram"], record["jitter"]["histogram"])
+                self.assertEqual(sum(record["jitter"]["histogram"]["counts"]), len(loaded.jitter))
+                self.assertGreater(record["jitter"]["beta"]["max"], 3)
+                self.assertLess(record["jitter"]["beta"]["min"], -1)
+                self.assertIn("Spread of jitter", self.saved(".html"))
+        self.use()
+        self.saving("quality")
+        self.assertNotIn("jitter", self.saved(".json"))
+        self.assertNotIn("itter", self.saved(".html").replace("--jitter", ""))
 
     def test_unsupported_drive_is_not_graded(self):
         self.use(FAKE_DRIVE="plain")
@@ -982,6 +1000,18 @@ class TestEvents(Simulated):
         shown = self.events("show", done["paths"]["json"])
         self.assertEqual([e["event"] for e in shown], ["start", "progress", "done"])
         self.assertEqual(shown[2]["record"]["grade"], done["record"]["grade"])
+
+    def test_jitter_arrives_after_the_scan(self):
+        self.use(FAKE_MAKER="plextor", FAKE_PACE=400)
+        done = self.events("quality", "--out-dir", self.folder)
+        stage = next(i for i, e in enumerate(done) if e["event"] == "stage")
+        self.assertFalse([e for e in done[:stage] if "jitter" in e])
+        live = [e for e in done[stage:] if e["event"] == "progress"]
+        shown = [e for e in self.events("show", done[-1]["paths"]["json"]) if "jitter" in e]
+        for name in ("jitter", "beta"):
+            self.assertEqual([c for e in live for c in e.get(name, ())], shown[0][name])
+        self.assertEqual(live[-1]["spread"], shown[0]["spread"])
+        self.assertEqual({len(live[-1]["spread"]["bars"][0]), len(live[-1]["spread"]["ticks"][0])}, {2})
 
     def test_unreadable_places_are_marked_where_they_are(self):
         self.use(FAKE_DRIVE="scratch")

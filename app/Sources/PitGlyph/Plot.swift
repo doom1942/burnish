@@ -15,6 +15,7 @@ enum Ink {
     static let first = colour(0x9887EF)
     static let second = colour(0xE76624)
     static let speed = colour(0x00A888)
+    static let jitter = colour(0xC03A94)
     // The disc map, in the order of the tool's classes: three grades, poor, unreadable
     static let rings = [colour(0x41376F), colour(0x7A68CF), colour(0xC9BFFA), colour(0xEB6263), colour(0xEFEFEF)]
     static let good = colour(0x0C8F75)

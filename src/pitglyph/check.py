@@ -121,10 +121,11 @@ class Check:
         def average(place, part):
             return statistics.fmean(r[part] for r in place["readings"]) * (kind.group if part == 1 else 1)
 
-        def spread(part):
+        def spread(part, digits):
             values = [average(p, part) for p in good]
-            return f"{min(values):.3g} to {max(values):.3g}"
-        text = f"{self.driver.name}. {kind.first} {spread(1)}, {kind.second} {spread(2)} on average across the disc"
+            return f"{min(values):.{digits}g} to {max(values):.{digits}g}"
+        text = (f"{self.driver.name}. {kind.first} {spread(1, 3)}, {kind.second} {spread(2, 2)} on average, "
+                "depending on the place")
         twice = [average(p, 1) for p in good if p["place"].startswith("halfway")]
         if len(twice) == 2:
             text += f". The same place read twice gave {twice[0]:.3g} and {twice[1]:.3g}"
@@ -244,8 +245,8 @@ def run(session, drive, begin, tell, untested=False):
     log, check, rows, stopped = Log(session), Check(session, drive), [], None
 
     def row(name, works, detail):
-        rows.append([name, works, detail])
-        tell(name, works, detail)
+        rows.append([name, works, detail[:1].upper() + detail[1:]])
+        tell(*rows[-1])
     try:
         row("Direct connection", True, f"PitGlyph talks to the drive itself, on {computer()}")
         for done, (name, step) in enumerate(steps):

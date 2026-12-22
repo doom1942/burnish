@@ -44,7 +44,7 @@ enum Tour {
             model.results = [:]
         }
 
-        for (number, tab) in [Tab.info, .quality, .benchmark, .surface].enumerated() {
+        for (number, tab) in [Tab.info, .check, .quality, .benchmark, .surface].enumerated() {
             let name = "\(number + 1) \(tab.rawValue.lowercased())"
             model.tab = tab
             model.start()
@@ -71,25 +71,25 @@ enum Tour {
         model.stop()
         _ = await wait(seconds: 30) { model.running == nil }
         if model.results[.quality]?.record.stopped.string == nil { failures.append("a stopped scan was not saved") }
-        await picture("5 stopped early", folder)
+        await picture("6 stopped early", folder)
 
         model.tab = .saved
-        await picture("6 saved", folder)
+        await picture("7 saved", folder)
         // What the Help menu would send, in the log for a person to look over
         print("Drive report: \(Help.driveReport()?.absoluteString ?? "nothing")")
         if Help.driveReport() == nil { failures.append("there was no drive report") }
 
         let made = model.saved.count - given.count
-        if made != 4 { failures.append("\(made) results were saved instead of 4") }
+        if made != 5 { failures.append("\(made) results were saved instead of 5") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {
             model.open(scan.id)
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)
         pointAtGraph()
-        await picture("7 opened again, dark", folder)
+        await picture("8 opened again, dark", folder)
         if model.tab != .quality { failures.append("a saved scan did not open") }
-        try? AppModel.picture()?.write(to: folder.appendingPathComponent("8 as a saved picture.png"))
+        try? AppModel.picture()?.write(to: folder.appendingPathComponent("9 as a saved picture.png"))
         return failures
     }
 

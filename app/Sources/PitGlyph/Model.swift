@@ -12,6 +12,7 @@ enum Tab: String, CaseIterable, Identifiable {
     case quality = "Disc quality"
     case surface = "Surface"
     case info = "Disc info"
+    case check = "Drive check"
     case saved = "Saved"
 
     var id: Self { self }
@@ -23,6 +24,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .quality: return "quality"
         case .surface: return "surface"
         case .info: return "info"
+        case .check: return "check"
         case .saved: return "show"
         }
     }
@@ -32,6 +34,7 @@ enum Tab: String, CaseIterable, Identifiable {
         switch test {
         case "quality": self = .quality
         case "surface": self = .surface
+        case "check": self = .check
         default: self = .benchmark
         }
     }
@@ -81,6 +84,11 @@ struct Results {
     var transfer = JSON(nil)
     var burst = JSON(nil)
     var spin = JSON(nil)
+    var jitter: [Int: Double] = [:]
+    var beta: [Int: Double] = [:]
+    var spread: [Int: Double] = [:]     // how often each value of jitter came up, as bars
+    var spreadTicks: [(share: Double, text: String)] = []
+    var checks: [JSON] = []             // [name, whether it works, details]
     var info = JSON(nil)
     var panel = JSON(nil)
     var report: String?
@@ -107,6 +115,13 @@ struct Results {
             Self.merge(event["second"], into: &second)
             Self.merge(event["speed"], into: &speed)
             Self.merge(event["rate"], into: &rate)
+            Self.merge(event["jitter"], into: &jitter)
+            Self.merge(event["beta"], into: &beta)
+            if event.spread.exists {
+                spread = [:]
+                Self.merge(event.spread.bars, into: &spread)
+                spreadTicks = event.spread.ticks.array.map { ($0[0].double ?? 0, $0[1].string ?? "") }
+            }
             for item in event.state.array { if let column = item[0].int { state[column] = item[1].int } }
             lost.formUnion(event.lost.array.compactMap(\.int))
             for item in event.rings.array { if let ring = item[0].int { rings[ring] = item[1].int } }
@@ -119,6 +134,8 @@ struct Results {
             burst = event.result
         case "spin":
             spin = event.result
+        case "check":
+            checks.append(event.row)
         case "info":
             info = event.info
             panel = event.panel
@@ -168,7 +185,7 @@ struct SavedResult: Identifiable {
 
     var testName: String {
         ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark",
-         "transfer": "Read speed", "seek": "Seek time"][test] ?? test
+         "transfer": "Read speed", "seek": "Seek time", "check": "Drive check"][test] ?? test
     }
 }
 
@@ -428,7 +445,7 @@ final class AppModel: ObservableObject {
     func trash(_ paths: some Sequence<String>) {
         for path in paths {
             let base = String(path.dropLast(".json".count))
-            for ending in [".json", ".html", ".csv", "-spots.csv", "-seeks.csv"] {
+            for ending in [".json", ".html", ".csv", "-spots.csv", "-seeks.csv", "-jitter.csv"] {
                 let url = URL(fileURLWithPath: base + ending)
                 if FileManager.default.fileExists(atPath: url.path) {
                     try? FileManager.default.trashItem(at: url, resultingItemURL: nil)

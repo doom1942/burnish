@@ -49,7 +49,8 @@ KINDS = {
 # scanning
 
 class Scan:
-    """Readings so far. Each sample is (sector, first, second, seconds)."""
+    """Readings so far. Each sample is (sector, first, second, seconds). `jitter` is
+    what run_jitter() returned, on drives that can measure it."""
 
     def __init__(self, kind):
         self.kind = kind
@@ -57,6 +58,7 @@ class Scan:
         self.unreadable = []    # [first sector, next sector that could be read]
         self.stopped = None     # why it ended early, if it did
         self.skipped = 0        # answers that made no sense
+        self.jitter = []
 
     @classmethod
     def load(cls, kind, samples, unreadable=(), stopped=None):
@@ -135,23 +137,27 @@ def run_scan(session, driver, end, on_batch=None, stall_seconds=15, start=0):
 
 def run_jitter(session, driver, end, places=400, on_batch=None):
     """Measure jitter and beta at places spread evenly over the disc, with a driver
-    that can. Returns [(sector, jitter, beta, the drive's own number), ...].
-    on_batch(samples, share) is called about ten times a second."""
-    samples, reported = [], time.monotonic()
+    that can. Returns [(sector, jitter, beta, the drive's own number), ...], which is
+    shorter if it was stopped. on_batch(new samples, share) is called about ten times
+    a second."""
+    samples, sent, reported = [], 0, time.monotonic()
     apart = max(driver.jitter_sectors, end // places)
-    driver.start_jitter(session)
-    for sector in range(0, end - driver.jitter_sectors + 1, apart):
-        try:
-            samples.append((sector, *driver.read_jitter(session, sector)))
-        except NoReading as e:
-            if not e.damage:
-                raise
-        now = time.monotonic()
-        if on_batch and now - reported > 0.1:
-            on_batch(samples, sector / end)
-            reported = now
+    try:
+        driver.start_jitter(session)
+        for sector in range(0, end - driver.jitter_sectors + 1, apart):
+            try:
+                samples.append((sector, *driver.read_jitter(session, sector)))
+            except NoReading as e:
+                if not e.damage:
+                    raise
+            now = time.monotonic()
+            if on_batch and now - reported > 0.1:
+                on_batch(samples[sent:], sector / end)
+                sent, reported = len(samples), now
+    except KeyboardInterrupt:
+        pass
     if on_batch:
-        on_batch(samples, 1)
+        on_batch(samples[sent:], 1)
     return samples
 
 
