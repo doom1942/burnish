@@ -105,7 +105,7 @@ probe framework**:
 
 If a future drive + bridge combo answers vendor CDBs, the extension
 point is one file: add a chipset driver under `CHIPSETS` in
-`src/discspeed.py` that issues its commands through the same `macscsi`
+`src/pitglyph.py` that issues its commands through the same `macscsi`
 helper and returns per-sector PIE/PIF series for plotting. The transport
 needs no changes — that is the point of building on `SCSITask`.
 
@@ -119,7 +119,7 @@ disc looks readable. In practice:
 - bulk scans: unmount, scan the raw device, done. macOS may auto-remount
   afterwards when it sees a finished filesystem — harmless.
 
-## Feature mapping (DiscSpeed/KProbe → discspeed-mac)
+## Feature mapping (DiscSpeed/KProbe → PitGlyph)
 
 | DiscSpeed / KProbe feature | Status here |
 |---|---|

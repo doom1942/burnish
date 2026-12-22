@@ -1,6 +1,7 @@
-# discspeed-mac
+# PitGlyph
 
-Nero DiscSpeed / Lite-On KProbe-style optical drive diagnostics for macOS:
+Nero DiscSpeed / Lite-On KProbe-style optical drive diagnostics for macOS —
+read the glyphs in the pits, and judge the burn:
 drive & media information, transfer-rate graphs, surface/read-error scans,
 seek tests, erase/burn — through macOS's native SCSI task transport.
 
@@ -47,31 +48,31 @@ service selector (`IODVDServices/0`). Raw scans need the BSD name.
 
 ```sh
 # What drives/discs are attached?
-python3 src/discspeed.py list
+python3 src/pitglyph.py list
 
 # Drive + media info panel (INQUIRY, profiles, disc info, DVD book type
 # & manufacturer ID, format capacities, track info, capacity)
-python3 src/discspeed.py info disk5 --unmount
+python3 src/pitglyph.py info disk5 --unmount
 
 # Chipset detection + quality-scan capability probe
-python3 src/discspeed.py quality IODVDServices/0
+python3 src/pitglyph.py quality IODVDServices/0
 
 # DiscSpeed-style transfer-rate test + surface scan in one pass,
 # verifying against the ISO you burned (hash compare included).
 # Produces an HTML report with the speed curve and error map, plus CSV/JSON.
-python3 src/discspeed.py surface /dev/rdisk5 --unmount \
+python3 src/pitglyph.py surface /dev/rdisk5 --unmount \
     --iso "/Volumes/Game Drive/DVD Work/THE_GREATEST_SHOWMAN_PAL_DVD.iso" \
     --out-dir .
 
 # Access-time / seek test
-python3 src/discspeed.py seek /dev/rdisk5 --unmount
+python3 src/pitglyph.py seek /dev/rdisk5 --unmount
 
 # Erase / burn (destructive; --yes required)
-python3 src/discspeed.py erase disk5 --type fast --yes
-python3 src/discspeed.py burn disk5 disc.iso --speed 4 --yes
+python3 src/pitglyph.py erase disk5 --type fast --yes
+python3 src/pitglyph.py burn disk5 disc.iso --speed 4 --yes
 
 # Regenerate a report from a previous scan CSV
-python3 src/discspeed.py report discspeed-20261221-123800.csv --out report.html
+python3 src/pitglyph.py report pitglyph-20261221-123800.csv --out report.html
 ```
 
 Notes:
@@ -102,7 +103,7 @@ outer-edge CAV speeds, zero read errors).
 
 Those numbers are not standard MMC: Lite-On, Pioneer and BenQ drives
 expose them through proprietary vendor commands, usually only on specific
-internal ATAPI models, and USB bridges frequently block them. `discspeed
+internal ATAPI models, and USB bridges frequently block them. `pitglyph
 quality` detects the chipset family and probes the transport; where a
 drive/bridge does answer vendor commands, the extension point is a
 per-chipset driver issuing CDBs through the same `macscsi` helper.
@@ -120,4 +121,6 @@ media/burner health metrics available on macOS. Details in
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Licensed under the Apache License, Version 2.0 — see [LICENSE](LICENSE)
+and [NOTICE](NOTICE). Contributions are accepted under the same terms;
+see [CONTRIBUTING.md](CONTRIBUTING.md).

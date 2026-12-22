@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
+# PitGlyph tests.
+#
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
 import os
 import struct
 import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-import discspeed as ds  # noqa: E402
+import pitglyph as ds  # noqa: E402
 
 
 class TestDeviceNames(unittest.TestCase):
