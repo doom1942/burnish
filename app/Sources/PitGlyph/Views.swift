@@ -62,12 +62,16 @@ struct RootView: View {
 
 /// Graphs on the left, numbers on the right.
 struct Bench<Graphs: View, Side: View>: View {
+    let about: JSON
     @ViewBuilder let graphs: Graphs
     @ViewBuilder let side: Side
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
-            VStack(spacing: 10) { graphs }
+            VStack(alignment: .leading, spacing: 10) {
+                if about.exists { Caption(record: about) }
+                graphs
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) { side }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,6 +80,26 @@ struct Bench<Graphs: View, Side: View>: View {
             .frame(width: 250)
         }
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 18))
+    }
+}
+
+/// Which disc and drive a result is about. A saved one may be from another drive.
+struct Caption: View {
+    let record: JSON
+
+    var body: some View {
+        let disc = record.disc
+        let size = disc.blocks.double.map { "\(($0 * 2048 / 1e9).formatted(.number.precision(.fractionLength(2)))) GB" }
+        HStack(spacing: 20) {
+            Text([disc.type.string, disc.manufacturer_code.string, size].compactMap { $0 }.joined(separator: ", "))
+                .foregroundColor(.primary)
+            Text(record.drive.string ?? "")
+            Text(record.date.string?.replacingOccurrences(of: "T", with: " ").dropLast(3) ?? "")
+        }
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundColor(.secondary)
+        .lineLimit(1)
+        .textSelection(.enabled)
     }
 }
 
@@ -154,14 +178,17 @@ struct Headline: View {
     }
 }
 
-struct ReportButton: View {
+struct ReportButtons: View {
     let path: String?
 
     var body: some View {
         if let path {
-            HStack {
-                Button("Open report") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-                Button("Show files") { AppModel.shared.reveal([path]) }
+            VStack(alignment: .leading, spacing: 8) {
+                Button("Save picture…") { AppModel.shared.savePicture() }
+                HStack {
+                    Button("Open report") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                    Button("Show files") { AppModel.shared.reveal([path]) }
+                }
             }
         }
     }
@@ -174,7 +201,7 @@ struct QualityView: View {
 
     var body: some View {
         let shown = model.results[.quality] ?? Results()
-        Bench {
+        Bench(about: shown.record) {
             if let reason = shown.unsupported {
                 Unsupported(reason: reason)
             } else {
@@ -186,7 +213,7 @@ struct QualityView: View {
             DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
             numbers(shown)
             options
-            ReportButton(path: shown.report)
+            ReportButtons(path: shown.report)
         }
     }
 
@@ -325,7 +352,7 @@ struct BenchmarkView: View {
 
     var body: some View {
         let shown = model.results[.benchmark] ?? Results()
-        Bench {
+        Bench(about: shown.record) {
             SpeedPlot(shown: shown)
             seekPlot(shown).frame(maxHeight: 220)
         } side: {
@@ -350,7 +377,7 @@ struct BenchmarkView: View {
                 Row("Spin up", shown.spin.spin_up_s.double.map { "\($0.short) s" })
                 Row("Spin down", shown.spin.spin_down_s.double.map { "\($0.short) s" })
             }
-            ReportButton(path: shown.report)
+            ReportButtons(path: shown.report)
         }
     }
 
@@ -375,7 +402,7 @@ struct SurfaceView: View {
 
     var body: some View {
         let shown = model.results[.surface] ?? Results()
-        Bench {
+        Bench(about: shown.record) {
             BlockMap(state: shown.state, sectors: shown.end, names: Self.states.map(\.name))
             SpeedPlot(shown: shown).frame(maxHeight: 210)
         } side: {
@@ -396,7 +423,7 @@ struct SurfaceView: View {
                 Row("Start", speedText(shown.transfer.start))
                 Row("End", speedText(shown.transfer.end))
             }
-            ReportButton(path: shown.report)
+            ReportButtons(path: shown.report)
         }
     }
 

@@ -77,6 +77,7 @@ enum Tour {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         await picture("7 opened again, dark", folder)
         if model.tab != .quality { failures.append("a saved scan did not open") }
+        try? AppModel.picture()?.write(to: folder.appendingPathComponent("8 as a saved picture.png"))
         return failures
     }
 
@@ -101,11 +102,7 @@ enum Tour {
         capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
         try? capture.run()
         capture.waitUntilExit()
-        if FileManager.default.fileExists(atPath: file.path) { return }
         // Without permission to record the screen, draw the window again instead
-        guard let view = window.contentView?.superview,
-              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: image)
-        try? image.representation(using: .png, properties: [:])?.write(to: file)
+        if !FileManager.default.fileExists(atPath: file.path) { try? AppModel.picture()?.write(to: file) }
     }
 }

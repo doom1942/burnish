@@ -262,7 +262,7 @@ struct DiscMap: View {
                 }
                 pen.stroke(circle(17), Ink.grid, width: 1)
             }
-            .frame(width: 204, height: 204)
+            .frame(width: 184, height: 184)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Map of the disc, ring by ring")
 

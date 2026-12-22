@@ -5,6 +5,7 @@
 import AppKit
 import DiskArbitration
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum Tab: String, CaseIterable, Identifiable {
     case benchmark = "Benchmark"
@@ -367,6 +368,24 @@ final class AppModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.message = "Choose the image this disc was burned from"
         if panel.runModal() == .OK { image = panel.url }
+    }
+
+    /// The window as a picture, to post or to send to someone.
+    func savePicture() {
+        let picture = Self.picture()        // before the panel covers it
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "PitGlyph \(tab.rawValue.lowercased()).png"
+        if panel.runModal() == .OK, let url = panel.url { try? picture?.write(to: url) }
+    }
+
+    /// Draws the window again, which needs no permission to record the screen.
+    static func picture() -> Data? {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
+              let view = window.contentView?.superview,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: image)
+        return image.representation(using: .png, properties: [:])
     }
 
     /// The scans that can be put on one graph: two to four of the chosen ones.

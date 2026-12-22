@@ -193,10 +193,13 @@ def _rescue(reader, result, step, block, set_speed, attempts):
     return b"".join(pieces[at] for at in sorted(pieces))
 
 
-def mark_slow(result, factor=2.5, window=15):
+def mark_slow(result, factor=2.5):
     """Mark steps that took far longer than their neighbours. A drive slows down
-    or re-reads where a disc is hard to read, so these are the weak spots."""
+    or re-reads where a disc is hard to read, so these are the weak spots. A
+    twentieth of the disc is compared at a time, so a long bad stretch stands out
+    and the normal rise in speed towards the edge does not."""
     rates = [s[1] / s[2] for s in result.steps]
+    window = max(15, len(rates) // 40)
     for i, step in enumerate(result.steps):
         around = rates[max(0, i - window):i + window + 1]
         if step[3] == "good" and rates[i] * factor < statistics.median(around):

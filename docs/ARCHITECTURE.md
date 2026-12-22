@@ -55,6 +55,22 @@ is installed, and says that it did.
 | `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
 | `src/pitglyph/report.py` | Saves and loads results, and draws the web pages |
 | `src/pitglyph/cli.py` | The commands |
+| `app/` | The Mac app, in SwiftUI |
+
+### The app
+
+The app holds no measuring or judging of its own. It carries `macscsi` and the
+Python files inside it, runs a command with `--events` for each test, and draws
+what comes back. A saved result is opened the same way, with `show`, so it looks
+exactly as it did live. Stop sends SIGINT.
+
+It uses the Python 3 that comes with Apple's Command Line Tools, or one from
+Homebrew, MacPorts or python.org. Results are kept in
+`~/Library/Application Support/PitGlyph/Scans`.
+
+`make app-test` starts the app with `PITGLYPH_TOUR` set. It then runs every test
+on the simulated drive, stops one halfway, opens a saved result, takes a picture
+of each screen, and fails if anything went wrong.
 
 ## Error counts
 
@@ -166,12 +182,13 @@ analysis of its own. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives` |
-| `info` | `info` | `info`, the same as `info --json` |
+| `info` | `info` | `info`, the same as `info --json`, and `panel`, the rows to show |
 | `opening` | the drive is open | `drive` |
+| `log` | something worth telling a person happens | `text` |
 | `unsupported` | the drive does not report error counts | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
-| `start` | a test begins | `record`, `columns`, and the names and limits of what is measured |
-| `stage` | `benchmark` moves on | `stage`: `seek` or `transfer` |
+| `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x` |
+| `stage` | `benchmark` moves on | `stage`: `transfer`, then `seek` |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
 | `done` | the end | `record`, and `paths` of the saved files |

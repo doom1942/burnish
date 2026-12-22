@@ -28,11 +28,12 @@ jobs:
                  echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END" ;;
             esac
           done
-      - name: Build with the Command Line Tools alone
+      - name: Opened from the Finder
         run: |
-          sudo xcode-select -s /Library/Developer/CommandLineTools
-          xcode-select -p; swift --version 2>&1 | head -2
-          rm -rf app/.build build/PitGlyph.app
-          (make app 2>&1 | tail -40) || true
-          ls -la build/PitGlyph.app/Contents/MacOS || true
-          codesign --verify --deep --strict --verbose=2 build/PitGlyph.app 2>&1 || true
+          (open -W -n --env MACSCSI=$PWD/build/macscsi-fake --env FAKE_PACE=60 --env PITGLYPH_TOUR=$PWD/build/finder \
+            --stdout $PWD/out.txt --stderr $PWD/err.txt build/PitGlyph.app; tail -5 out.txt err.txt) || true
+          cd build/finder || exit 0
+          for f in "0 before a test.png" "2 disc quality, running.png"; do
+            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            echo "PICTURE finder $f"; base64 -b 4000 -i picture.jpg; echo "END"
+          done

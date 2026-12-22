@@ -205,6 +205,10 @@ class TestStatistics(unittest.TestCase):
         result.steps = [[i * 512, 512, 0.5 if i == 40 else 0.1, "good"] for i in range(80)]
         bench.mark_slow(result)
         self.assertEqual([i for i, s in enumerate(result.steps) if s[3] == "slow"], [40])
+        # A long slow stretch, on a disc that speeds up from 3.3x to 8x as they do
+        result.steps = [[i * 512, 512, (1 if 900 <= i < 940 else .3) / (3.3 + 4.7 * i / 2000), "good"] for i in range(2000)]
+        bench.mark_slow(result)
+        self.assertEqual([i for i, s in enumerate(result.steps) if s[3] == "slow"], list(range(900, 940)))
 
 
 class TestMounting(unittest.TestCase):
