@@ -51,6 +51,14 @@ class TestRepository(unittest.TestCase):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertEqual(re.search(r"^## (\S+)", changelog, re.M).group(1), VERSION)
 
+    def test_release_notes_have_no_line_breaks_inside_a_sentence(self):
+        out = subprocess.run([sys.executable, ROOT / ".github/release-notes.py", VERSION], stdout=subprocess.PIPE,
+                             text=True, check=True).stdout
+        self.assertIn("Installing", out)
+        for line in out.splitlines():
+            with self.subTest(line=line):
+                self.assertRegex(line, r"^$|^(## |- |[A-Z*])")
+
     def test_source_files_have_the_licence_header(self):
         for file in (f for f in FILES if f.suffix in (".py", ".c", ".swift", ".sh")):
             with self.subTest(file.name):

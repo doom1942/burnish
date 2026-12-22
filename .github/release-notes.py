@@ -14,17 +14,23 @@ INSTALL = """
 Download **PitGlyph.dmg**, open it, and drag PitGlyph into Applications. It needs macOS 13
 or later and runs on Intel and Apple Silicon.
 
-The first time you open it, macOS says it cannot check it. Open System Settings, choose
-Privacy & Security, scroll down and click **Open Anyway**.
+The first time you open it, macOS says that Apple could not verify it. Click **Done**. Then
+open System Settings, choose Privacy & Security, scroll down and click **Open Anyway**.
 [More help](https://github.com/doom1942/pitglyph/blob/main/docs/troubleshooting.md)
 """
+
+
+def unwrap(text):
+    """Put each paragraph and list item on one line. GitHub keeps every line break
+    in a release, unlike in a file."""
+    return re.sub(r"(?<=\S)\n *(?![-#\s]|\d+\. )", " ", text)
 
 
 def notes(changelog, version):
     found = re.search(rf"^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)", changelog, re.S | re.M)
     if not found:
         sys.exit(f"CHANGELOG.md has nothing about {version}")
-    return found.group(1).strip() + "\n" + INSTALL
+    return unwrap(found.group(1).strip() + "\n" + INSTALL.rstrip()) + "\n"
 
 
 if __name__ == "__main__":

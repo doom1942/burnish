@@ -15,7 +15,7 @@ then choose **Help > Report This Drive**.
 
 | Drive | Firmware | Connection | Error counts | Other tests | PitGlyph |
 |---|---|---|---|---|---|
-| ASUS SDRW-08D2S-U | not recorded | USB | not tried | Read speed and surface by `/dev/rdisk`, erase and burn work | 0.1.0 |
+| ASUS SDRW-08D2S-U | not recorded | USB | not tried | [Read speed and surface](../examples/sample-transfer-report.html) by `/dev/rdisk`, erase and burn work | 0.1.0 |
 
 ### Each kind of disc
 
