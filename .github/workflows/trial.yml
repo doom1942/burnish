@@ -28,12 +28,5 @@ jobs:
                  echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END" ;;
             esac
           done
-      - name: Opened from the Finder
-        run: |
-          (open -W -n --env MACSCSI=$PWD/build/macscsi-fake --env FAKE_PACE=60 --env PITGLYPH_TOUR=$PWD/build/finder \
-            --stdout $PWD/out.txt --stderr $PWD/err.txt build/PitGlyph.app; tail -5 out.txt err.txt) || true
-          cd build/finder || exit 0
-          for f in "0 before a test.png" "2 disc quality, running.png"; do
-            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
-            echo "PICTURE finder $f"; base64 -b 4000 -i picture.jpg; echo "END"
-          done
+      - name: The real check
+        run: (make app-test 2>&1 | tail -12) || true

@@ -53,9 +53,35 @@ struct RootView: View {
                 .help("Stop and keep what has been read so far")
         } else {
             Button { model.start() } label: { Text("Start").frame(minWidth: 52) }
-                .buttonStyle(.borderedProminent)
+                .modifier(Prominent())
                 .disabled(!model.canStart)
                 .help(model.drives.isEmpty ? "Connect a drive first" : "Start this test")
+        }
+    }
+}
+
+/// The one button that matters. Toolbars before macOS 26 ignore the system's own
+/// prominent style, so there it is drawn here.
+private struct Prominent: ViewModifier {
+    private struct Filled: ButtonStyle {
+        @Environment(\.isEnabled) private var enabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .fontWeight(.medium)
+                .foregroundColor(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Ink.accent.opacity(!enabled ? 0.35 : configuration.isPressed ? 0.8 : 1),
+                            in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(Filled())
         }
     }
 }
@@ -89,7 +115,10 @@ struct Caption: View {
 
     var body: some View {
         let disc = record.disc
-        let size = disc.blocks.double.map { "\(($0 * 2048 / 1e9).formatted(.number.precision(.fractionLength(2)))) GB" }
+        let size = disc.blocks.double.map { sectors -> String in
+            let bytes = sectors * 2048
+            return bytes >= 1e9 ? "\((bytes / 1e9).short) GB" : "\(Int((bytes / 1e6).rounded())) MB"
+        }
         HStack(spacing: 20) {
             Text([disc.type.string, disc.manufacturer_code.string, size].compactMap { $0 }.joined(separator: ", "))
                 .foregroundColor(.primary)

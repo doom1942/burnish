@@ -14,7 +14,12 @@ enum Tour {
             let failures = await walk(URL(fileURLWithPath: folder, isDirectory: true))
             for failure in failures { print("FAILED: \(failure)") }
             print(failures.isEmpty ? "The tour finished without problems." : "The tour found problems.")
-            exit(failures.isEmpty ? 0 : 1)
+            fflush(stdout)
+            if !failures.isEmpty { exit(1) }
+            // Quitting has to save a running scan too. "make app-test" checks that it did
+            AppModel.shared.start()
+            _ = await wait(seconds: 60) { (AppModel.shared.results[.quality]?.share ?? 0) > 0.1 }
+            NSApp.terminate(nil)
         }
     }
 
