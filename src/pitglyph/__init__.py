@@ -3,4 +3,4 @@
 # SPDX-License-Identifier: Apache-2.0
 """PitGlyph: optical drive and disc diagnostics for macOS."""
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"

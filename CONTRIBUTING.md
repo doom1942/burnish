@@ -30,7 +30,8 @@ open build/PitGlyph.app
 | `make lint` | Style checks. First run `python3 -m pip install -r requirements-dev.txt` |
 
 No drive is needed. The tests use a simulated one, which can also be scratched, empty
-or unplugged: see the top of `tests/fake_drive.c`.
+or unplugged: see the top of `tests/fake_drive.c`. With `brew install cdrtools`, they
+burn and erase simulated discs as well.
 
 [How it works](docs/ARCHITECTURE.md) explains the parts.
 

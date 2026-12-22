@@ -19,6 +19,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import signal
 import stat
 import struct
@@ -32,7 +33,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "src")
 sys.path.insert(0, SRC)
-from pitglyph import bench, burn, cli, drive, info, mmc, report, scan  # noqa: E402
+from pitglyph import bench, burn, cli, drive, drivers, info, mmc, report, scan  # noqa: E402
 from pitglyph.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
 
 FAKE = os.environ.get("MACSCSI_FAKE", os.path.join(HERE, "..", "build", "macscsi-fake"))
@@ -427,7 +428,7 @@ class TestQuality(Simulated):
     def test_a_drive_that_hangs_ends_the_scan_and_saves_it(self):
         with connect() as session:
             session.wait_ready()
-            driver = scan.find_driver(session, DVD)[0]
+            driver = drivers.MediaTek(DVD, self.BLOCKS)
             real = session.execute
 
             def hangs(cdb, **kw):
@@ -437,7 +438,7 @@ class TestQuality(Simulated):
                 return real(cdb, **kw)
             sent = []
             with mock.patch.object(session, "execute", hangs):
-                result = scan.run_scan(session, driver, DVD, self.BLOCKS)
+                result = scan.run_scan(session, driver, self.BLOCKS)
         self.assertIn("took too long to answer", result.stopped)
         self.assertEqual(len(result.samples), 9)
 
@@ -445,8 +446,8 @@ class TestQuality(Simulated):
         self.use(FAKE_DRIVE="stuck")
         with connect() as session:
             session.wait_ready()
-            driver = scan.find_driver(session, DVD)[0]
-            result = scan.run_scan(session, driver, DVD, self.BLOCKS, stall_seconds=0.2)
+            driver = drivers.MediaTek(DVD, self.BLOCKS)
+            result = scan.run_scan(session, driver, self.BLOCKS, stall_seconds=0.2)
         self.assertIn("stopped moving", result.stopped)
         self.assertEqual(result.samples[-1][0], self.BLOCKS // 2)
 
@@ -457,11 +458,135 @@ class TestQuality(Simulated):
             self.assertEqual(code, 1)
             self.assertIn(message, err)
 
-    def test_nonsense_positions_are_refused(self):
-        with self.assertRaises(scan.NotSupported):
-            scan.MediaTek().decode(CD, bytes([0, 1, 75, 0, 0, 0, 0, 0]))
-        with self.assertRaises(scan.NotSupported):
-            scan.MediaTek().decode(DVD, b"\x00\x00")
+    def test_a_disc_may_end_part_way_through_a_reading(self):
+        self.use(FAKE_DISC="cd", FAKE_BLOCKS=9040)
+        self.saving("quality")
+        record = self.saved(".json")
+        self.assertEqual((record["stopped"], record["unreadable"], record["grade"].get("covers")), (None, [], None))
+
+
+class Recorder:
+    """Stands in for a drive. Notes each command, and answers from a list of
+    (start of the command in hex, reply in hex, or a sense buffer if it is refused)."""
+
+    def __init__(self, *answers):
+        self.answers, self.sent = answers, []
+
+    def execute(self, cdb, alloc=0, direction="in", data=b"", **_kw):
+        self.sent.append(cdb.hex() + (" " + data.hex() if data else ""))
+        for start, reply in self.answers:
+            if cdb.hex().startswith(start):
+                if isinstance(reply, bytes):
+                    return drive.Reply(2, reply, b"")
+                return drive.Reply(0, bytes(18), bytes.fromhex(reply).ljust(alloc, b"\0"))
+        return drive.Reply(0, bytes(18), bytes(alloc))
+
+    def do(self, cdb, _what, **kw):
+        return self.execute(cdb, **kw)
+
+
+def sense(key, asc, ascq=0):
+    return bytes([0x70, 0, key, 0, 0, 0, 0, 10, 0, 0, 0, 0, asc, ascq, 0, 0, 0, 0])
+
+
+class TestDrivers(Simulated):
+    MAKERS = ("", "nec", "asus", "plextor", "benq", "lg")
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(drivers.LG, "settle", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_each_family_finds_the_same_errors(self):
+        for disc, blocks in (("dvd", 8192), ("cd", 9000)):
+            for fault in ("", "scratch"):
+                found = {}
+                for maker in self.MAKERS:
+                    self.use(FAKE_DISC=disc, FAKE_BLOCKS=blocks, FAKE_DRIVE=fault, FAKE_MAKER=maker)
+                    self.assertEqual(self.saving("quality")[0], 0)
+                    record = self.saved(".json")
+                    del record["stats"]["elapsed_s"], record["stats"]["speed_x"]
+                    found[record["driver"]] = [record[k] for k in ("stats", "unreadable", "stopped", "grade")]
+                with self.subTest(disc=disc, fault=fault):
+                    self.assertEqual(len(found), len(self.MAKERS))
+                    first = found["Lite-On / MediaTek"]
+                    self.assertEqual({k: v for k, v in found.items() if v != first}, {})
+
+    def test_test_modes_are_left(self):
+        for maker, disc, cdb, size in (("lg", "bd", "f30e00000000000000000000", 16),
+                                       ("nec", "dvd", "f30300000000000000000000", 8),
+                                       ("asus", "cd", "5a003841531000000000", 8),
+                                       ("plextor", "dvd", "ea1700000000000000000000", 0),
+                                       ("benq", "cd", "f80000000000000002000000", 2)):
+            self.use(FAKE_MAKER=maker, FAKE_DISC=disc, FAKE_BLOCKS=4500)
+            with self.subTest(maker), connect() as session:
+                session.wait_ready()
+                driver, _reading = drivers.find_driver(session, scan.KINDS[disc], drive.pick_drive(None).vendor, 4500)
+                only_in_test_mode = {"cdb": bytes.fromhex(cdb), "alloc": size, "direction": "in" if size else "none"}
+                self.assertIsNone(scan.run_scan(session, driver, 4500).stopped)
+                driver.move(session, 0)
+                self.assertTrue(session.execute(**only_in_test_mode).ok)
+                if maker == "plextor":          # that was its command to leave
+                    driver.start(session)
+                session.before_closing(session)
+                self.assertFalse(session.execute(**only_in_test_mode).ok)
+
+    def test_commands(self):
+        """Byte for byte, against what QPxTool sends."""
+        for family, kind, expected in (
+                (drivers.MediaTek, DVD, ["2b000000000000000000", "f30e00000000000010000000"]),
+                (drivers.MediaTek, CD, ["2b000000000000000000", "f30e00000000000000000000"]),
+                (drivers.LG, BD, ["2b000000000000000000", "f30e00000000000000000000", "2b000000000000000000",
+                                  "f30e00000000000000000000"]),
+                (drivers.NEC, DVD, ["2b000000000000000000", "f30100000000000000000000", "f30200000000000001000000",
+                                    "f30300000000000000000000", "f30f00000000000000000000"]),
+                (drivers.NEC, CD, ["2b000000000000000000", "f30100000000000000000000", "f3020000000000004b000000",
+                                   "f30300000000000000000000", "f30f00000000000000000000"]),
+                (drivers.Asus, CD, ["5a003841531000000004", "5a003841531000000001", "2b000000000000000000",
+                                    "5a003841531000000000", "5a003841531000000002"]),
+                (drivers.Plextor, DVD, ["ea1500010000000001120000", "28000000000000001000",
+                                        "ea1600000000000000003400", "ea1700000000000000000000"]),
+                (drivers.Plextor, CD, ["ea1500010000000000020000",
+                                       *(f"be00000000{at:02x}00000ff80000" for at in range(0, 75, 15)),
+                                       "ea1601000000000000001a00", "ea1700000000000000000000"]),
+                (drivers.BenQ, DVD, ["fdf142454e51000000000000",
+                                     "f90000000000000004000000 d20a0e00", "f80000000000000002000000",
+                                     "f9000000000000000a000000 c8997900000000000000", "f80000000000000002000000",
+                                     "f90000000000000006000000 d49103000000", "f80000000000000002000000",
+                                     "f90000000000000004000000 c19a0000", "f80000000000000102000000",
+                                     "f90000000000000006000000 d49103000000", "f80000000000000002000000",
+                                     "fdf242454e51000000000000"])):
+            session = Recorder(("5a003841531000000004", b"ASUS".hex()), ("f800000000000001", "00647664000000030000"))
+            driver = family(kind, 1000)
+            driver.start(session)
+            driver.read(session, 0)
+            driver.stop(session)
+            with self.subTest(family=family.name, kind=kind.key):
+                self.assertEqual(session.sent, expected)
+
+    def test_a_makers_commands_only_go_to_its_own_drives(self):
+        session = Recorder(("f3", sense(5, 0x20)))
+        with self.assertRaises(drivers.NotSupported):
+            drivers.find_driver(session, DVD, "SONY", 1000)
+        self.assertEqual(session.sent, ["2b000000000000000000", "f30e00000000000010000000"])
+
+    def test_damage_at_the_start_does_not_mean_unsupported(self):
+        driver, reading = drivers.find_driver(Recorder(("f3", sense(3, 0x11))), DVD, "", 1000)
+        self.assertEqual((driver.name, reading), ("Lite-On / MediaTek", None))
+
+    def test_nonsense_is_refused(self):
+        for kind, reply in ((CD, "00014b00" "00000000"), (DVD, "0000")):
+            session = Recorder(("f3", reply))
+            session.execute = lambda *a, r=reply, **k: drive.Reply(0, bytes(18), bytes.fromhex(r))
+            with self.subTest(kind.key), self.assertRaises(drivers.NoReading):
+                drivers.MediaTek(kind, 1000).read(session, 0)
+
+    def test_a_benq_drive_is_asked_for_a_speed_it_has(self):
+        for x, code in ((1, "0c"), (5, "0e"), (8, "05"), (99, "0a")):
+            session = Recorder()
+            self.assertTrue(drivers.BenQ(DVD, 1000).set_speed(session, x))
+            self.assertEqual(session.sent[0], f"f90000000000000004000000 d20a{code}00")
 
 
 class TestTimed(Simulated):
@@ -714,7 +839,7 @@ class TestEvents(Simulated):
 FAKE_CDRECORD = """#!/bin/sh
 echo "$@" >> "$FAKE_LOG"
 case "$*" in
-*blank=*) : > "$FAKE_BLANK_FILE" ;;
+*blank=*) rm -f "$FAKE_DISC_FILE" ;;
 *-dummy*)
     cat > /dev/null
     for a in "$@"; do case "$a" in speed=*) s=${a#speed=} ;; esac; done
@@ -736,11 +861,14 @@ class TestWriting(Simulated):
             f.write(FAKE_CDRECORD)
         os.chmod(tool, os.stat(tool).st_mode | stat.S_IXUSR)
         self.log = os.path.join(self.folder, "log")
+        self.disc = os.path.join(self.folder, "disc")
+        with open(self.disc, "wb") as f:
+            f.write(b"something")
         self.tools()
 
     def tools(self, **env):
         self.use(PATH=self.folder + os.pathsep + os.environ["PATH"], FAKE_LOG=self.log,
-                 FAKE_BLANK_FILE=os.path.join(self.folder, "blanked"), **env)
+                 FAKE_DISC_FILE=self.disc, **env)
 
     def erase(self, how="quick", **kw):
         said = []
@@ -808,6 +936,42 @@ class TestWriting(Simulated):
 
     def test_write_test_needs_a_blank_disc(self):
         self.assertIn("needs a blank disc", self.cli("writetest")[2])
+
+
+@unittest.skipUnless(shutil.which("cdrecord"), "cdrecord is not installed")
+class TestRealCdrecord(Simulated):
+    """Burning and erasing with the cdrecord people use, on the simulated drive."""
+
+    def setUp(self):
+        super().setUp()
+        self.disc, self.image = (os.path.join(self.folder, n) for n in ("disc", "image.iso"))
+        with open(self.image, "wb") as f:
+            f.write(os.urandom(1 << 20))
+
+    def run_tool(self, *args, disc="dvd"):
+        env = {**os.environ, "FAKE_DISC": disc, "FAKE_DISC_FILE": self.disc, "RSH": os.path.join(HERE, "rscsi.py")}
+        return subprocess.run([sys.executable, os.path.join(SRC, "pitglyph.py"), *args,
+                               "--cdrecord-dev", "REMOTE:here:0,0,0"], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120, check=False)
+
+    def test_burn_then_erase(self):
+        for disc in ("dvd", "cdrw"):
+            with self.subTest(disc):
+                burned = self.run_tool("burn", self.image, "--speed", "4", "--yes", disc=disc)
+                self.assertEqual(burned.returncode, 0, burned.stdout)
+                with open(self.disc, "rb") as a, open(self.image, "rb") as b:
+                    self.assertTrue(a.read() == b.read())
+                erased = self.run_tool("erase", "--yes", disc=disc)
+                self.assertIn("The drive confirms the disc is blank", erased.stdout)
+                self.assertFalse(os.path.exists(self.disc))
+
+    def test_a_write_test_writes_nothing(self):
+        for disc in ("dvd", "cdrw"):
+            with self.subTest(disc):
+                tested = self.run_tool("writetest", "--speeds", "2,6", "--mb", "2", disc=disc)
+                self.assertEqual(tested.returncode, 0, tested.stdout)
+                self.assertIn("Simulating 2 MB at 6x", tested.stdout)
+                self.assertFalse(os.path.exists(self.disc))
 
 
 if __name__ == "__main__":

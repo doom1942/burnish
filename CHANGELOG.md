@@ -3,6 +3,18 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.5.0 (22 December 2026)
+
+- **Disc quality on more drives.** Until now it only knew the command that Lite-On
+  uses. It now also knows those of LG, Plextor, BenQ, NEC, Optiarc and ASUS. None of
+  them has been tried on a real drive yet, so please report how yours does.
+- Plextor and BenQ drives also say where errors could not be corrected. Those places
+  are marked as unreadable.
+- Write tests start faster, and find the speed in the output of every `cdrecord`.
+- Fixed: a scan of a whole CD could be called a partial one.
+- Fixed: damage at the very start of a disc made it look as if the drive did not
+  report error counts.
+
 ## 0.4.0 (22 December 2026)
 
 The first version you can download.

@@ -58,7 +58,7 @@ and burn discs too.
 ## Learn more
 
 - [What the results mean](docs/results.md), and how discs are graded
-- [Drives](docs/drives.md) that are known to work
+- [Drives](docs/drives.md) that should work, and what has been tried
 - [Troubleshooting](docs/troubleshooting.md)
 - [How it works](docs/ARCHITECTURE.md), for developers
 - [What changed](CHANGELOG.md) in each version

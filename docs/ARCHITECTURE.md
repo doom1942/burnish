@@ -51,7 +51,8 @@ is installed, and says that it did.
 | `src/pitglyph/mmc.py` | Builds commands and decodes replies. No I/O |
 | `src/pitglyph/drive.py` | Chooses a drive, unmounts, and holds the connection |
 | `src/pitglyph/info.py` | Drive and disc details |
-| `src/pitglyph/scan.py` | Error counts: vendor drivers, the scan, and grades |
+| `src/pitglyph/drivers.py` | Getting error counts from each family of drives |
+| `src/pitglyph/scan.py` | Reading error counts across a disc, and grading it |
 | `src/pitglyph/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
 | `src/pitglyph/burn.py` | Erasing, burning and simulated writes through `cdrecord` |
 | `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
@@ -77,13 +78,33 @@ of each screen, and fails if anything went wrong.
 
 ## Error counts
 
-MMC has no command for these, so each chipset family has its own. In
-`scan.py`, a family is a `Driver`: which discs it handles, the command for one
-reading, and how to decode the reply. A quality scan asks each driver to take
-one reading and uses the first that works. If none does, the scan says that the
-drive does not report error counts and gives no grade.
+MMC has no command for these, so each maker added its own. In `drivers.py` a family of
+drives is a `Driver`. It says which discs it handles and whose drives it is for, and
+knows how to start, take one reading, go past a damaged place, and put the drive back
+to normal. A scan uses the first family the drive answers. If there is none, it says
+that the drive does not report error counts, and gives no grade.
 
-### Lite-On and other MediaTek-based drives
+| Family | Tried on drives named | Commands | What moves the laser |
+|---|---|---|---|
+| Plextor | `PLEXTOR` | `EA 15`, `EA 16`, `EA 17`, around ordinary reads | The computer |
+| BenQ | `BENQ` | `FD F1`, `F9`, `F8`, `FD F2` | The drive |
+| NEC / Optiarc | `NEC`, `_NEC`, `Optiarc` | `F3 01`, `F3 02`, `F3 03`, `F3 0F` | The drive |
+| ASUS | `ASUS` | `5A`, with the letters `AS` in it | The drive on CDs, the computer on DVDs |
+| LG | `HL-DT-ST` | `F3 0E`, after `F8 0F` if needed | The drive |
+| Lite-On / MediaTek | anything, last of all | `F3 0E` | The drive |
+
+A maker's own commands only go to its own drives. `F3 0E` goes to any drive. It only
+reads, but some drives that do not know it may hang until they are unplugged. PitGlyph
+says so if the drive never answers.
+
+The formats were learned from QPxTool's plug-ins. The code here was written separately.
+QPxTool is GPL and this project is Apache-2.0, so its code must not be copied in.
+
+QPxTool also has a plug-in for Pioneer drives (`3B` and `3C`, WRITE BUFFER and READ
+BUFFER). It scales what they return by rough factors, so PitGlyph would not know what
+it is showing, and leaves them out.
+
+### The Lite-On command
 
 | | |
 |---|---|
@@ -94,33 +115,28 @@ drive does not report error counts and gives no grade.
 | Reply 6-7 | PI failures, C2 or BIS |
 
 Seek to the start, then repeat. Each call reads the next stretch and returns its
-counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs. The command only
-reads, but some drives that do not support it may hang until they are unplugged.
-PitGlyph says so if the drive never answers.
+counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs.
 
-The command format was learned from QPxTool's Lite-On plug-in. The code here was
-written separately. QPxTool is GPL and this project is Apache-2.0, so its code
-must not be copied in.
+### Adding a family
 
-### Other chipsets
-
-QPxTool has working plug-ins that show which commands to look at:
-
-| Family | Commands |
-|---|---|
-| BenQ, Philips | `F8`, `F9`, `FD` |
-| NEC, Optiarc | `F3` with sub-commands `01`, `02`, `03` |
-| Pioneer | `3B` and `3C` (WRITE BUFFER and READ BUFFER) |
-| Plextor | `EA` |
+1. Write a `Driver` in `drivers.py` and add it to `DRIVERS`.
+2. Teach `tests/fake_drive.c` its commands, under a new `FAKE_MAKER`.
+3. Add it to `TestDrivers.MAKERS`. The tests then check that it finds the same errors as
+   every other family, and that it leaves the drive as it was.
 
 ## The simulated drive
 
-`tests/fake_drive.c` stands in for IOKit and answers like a Lite-On-built USB writer.
-It follows the same rules as Apple's plug-in about which interfaces exist, and it can
-be scratched, slow, stuck, mounted, silent or empty. `make test` links it with the real
-`macscsi.c`, which covers everything from the command line to the report.
+`tests/fake_drive.c` stands in for IOKit and answers like a USB writer, made by Lite-On
+unless told otherwise. It follows the same rules as Apple's plug-in about which
+interfaces exist, and it can be scratched, slow, stuck, mounted, silent or empty.
+`make test` links it with the real `macscsi.c`, which covers everything from the
+command line to the report.
 
-It cannot prove that a real drive behaves the same way. What has been tried on real
+Burning and erasing are tested with the real `cdrecord` if it is installed. It believes
+the simulated drive is in another computer, and `tests/rscsi.py` plays the program it
+expects to find there.
+
+None of this proves that a real drive behaves the same way. What has been tried on real
 ones is in [drives.md](drives.md).
 
 ## Events

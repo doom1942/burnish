@@ -33,7 +33,8 @@ guide rather than a measurement.
 The Acceptable row is the usual guideline for each kind of disc. The steps below it
 are PitGlyph's own. A disc gets the best grade for which both of its numbers qualify.
 
-**Bad** means the drive could not read the disc somewhere, whatever the counts are.
+**Bad** means the drive could not read or correct the disc somewhere, whatever the
+counts are.
 
 ## Benchmark
 

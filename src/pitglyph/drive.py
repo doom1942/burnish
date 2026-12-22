@@ -173,6 +173,8 @@ class Session:
     between commands.
     """
 
+    before_closing = None       # called with the session, such as to leave a test mode
+
     def __init__(self, selector):
         # A separate process group, so Ctrl-C reaches only this program. That
         # leaves time to save a partial scan and release the drive.
@@ -192,6 +194,10 @@ class Session:
         self.close()
 
     def close(self):
+        if self.before_closing:
+            with contextlib.suppress(DriveError):
+                self.before_closing(self)
+            self.before_closing = None
         if not self._proc.stdin.closed:
             with contextlib.suppress(OSError):
                 self._proc.stdin.close()

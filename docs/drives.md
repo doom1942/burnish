@@ -1,12 +1,34 @@
 # Drives
 
 Every test except Disc quality uses standard commands that any CD, DVD or Blu-ray
-writer understands. Error counts are different. There is no standard command for
-them, so each chip maker added its own, and many drives have none.
+writer understands. Error counts are different. There is no standard command for them,
+so each maker added its own, and many drives have none.
 
-PitGlyph knows the command used by **Lite-On** and by many other drives built on
-**MediaTek** chips. To find out whether your drive answers it, press Start on the Disc
-quality screen. It takes a few seconds.
+To find out whether your drive reports them, press Start on the Disc quality screen. It
+takes a few seconds.
+
+## Drives that should report error counts
+
+| Made by | Models | Discs |
+|---|---|---|
+| Lite-On, also under other names, and many others with MediaTek chips | Most | CD, DVD, Blu-ray |
+| LG (`HL-DT-ST`) | Some, such as the BU40N. Newer firmware may refuse | CD, DVD, Blu-ray |
+| Plextor | Premium, PX-708A2, PX-712A, PX-714A, PX-716A | CD, DVD |
+| BenQ | DW1620, DW1625, DW1640, DW1650, DW1655 | CD, DVD |
+| NEC and Optiarc | ND-3520 to ND-4650, AD-717x, AD-7260 | CD, DVD |
+| ASUS | DRW-1612, DRW-1814, DRW-2014 | CD, DVD |
+
+Drives that Nero DiscSpeed, KProbe or Opti Drive Control could scan are worth trying
+too. USB is not a problem in itself.
+
+These will not work:
+
+- **Plextor PX-755 and PX-760.** They only answer after a password.
+- **Pioneer.** They answer, but what their numbers count is not clear enough to grade a
+  disc by.
+
+[QPxTool](https://github.com/speed47/qpxtool), where PitGlyph learned the commands,
+supports both, and has Mac builds that its maintainer marks as untested.
 
 ## What has been tried
 
@@ -30,22 +52,11 @@ then choose **Help > Report This Drive**.
 | Erase | S | R | |
 | Burn | R | R | |
 
-## Which drives are worth trying
+## What is missing
 
-- Drives made by Lite-On, also under other names. Many slim USB drives are.
-- Drives that Nero DiscSpeed, KProbe or Opti Drive Control could scan with their
-  "Lite-On" or "MediaTek" setting.
-
-USB is not a problem in itself.
-
-[QPxTool](https://github.com/speed47/qpxtool) covers more chips, such as those from
-BenQ, NEC, Pioneer and Plextor. It has Mac builds, which its maintainer marks as
-untested.
-
-## What no drive can tell PitGlyph yet
-
-- **Jitter.** Lite-On drives can measure it, but nobody seems to have published the
-  command. [#11](https://github.com/doom1942/pitglyph/issues/11) explains how it could
-  be found.
-- **PO failures** on DVDs and **CU errors** on CDs. The Lite-On command does not
-  report them. PitGlyph marks places that could not be read at all instead.
+- **Jitter.** Plextor and Lite-On drives can measure it. PitGlyph does not ask for it
+  yet, and nobody seems to have published the command for Lite-On.
+  [#11](https://github.com/doom1942/pitglyph/issues/11) has the details.
+- **Errors that could not be corrected**: PO failures on DVDs and CU errors on CDs. Only
+  Plextor and BenQ drives report them. PitGlyph marks those places as unreadable. On
+  other drives it marks the places that could not be read at all.

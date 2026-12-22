@@ -1,0 +1,29 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The same checks as CI, on Apple Silicon. They are apart from it, and not required,
+# because GitHub often has too few of these Macs and then gives up on the job.
+name: Apple Silicon
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: apple-silicon-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Test (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make
+      - run: make test
+      - run: make app-test
+      - uses: ./.github/actions/build-dmg
