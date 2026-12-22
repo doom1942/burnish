@@ -19,7 +19,9 @@ enum Tour {
             // Quitting has to save a running scan too. "make app-test" checks that it did
             AppModel.shared.start()
             _ = await wait(seconds: 60) { (AppModel.shared.results[.quality]?.share ?? 0) > 0.1 }
-            NSApp.terminate(nil)
+            // From the run loop, as the menu does it. Quitting waits for the main queue,
+            // which this task is on
+            NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
         }
     }
 

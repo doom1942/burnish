@@ -8,6 +8,7 @@ permissions:
 jobs:
   mac:
     runs-on: macos-15-intel
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
       - run: make && make build/macscsi-fake
