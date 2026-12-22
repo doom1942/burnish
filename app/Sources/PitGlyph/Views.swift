@@ -376,9 +376,7 @@ struct SurfaceView: View {
             Rows(title: "Areas") {
                 ForEach(Array(Self.states.enumerated()), id: \.element.key) { level, state in
                     HStack(spacing: 8) {
-                        Canvas { context, size in
-                            BlockMap.draw(level, in: CGRect(origin: .zero, size: size), context)
-                        }
+                        Drawing { pen, size in BlockMap.draw(level, in: CGRect(origin: .zero, size: size), pen) }
                         .frame(width: 13, height: 13)
                         Row(state.name, count(shown, state.key))
                     }

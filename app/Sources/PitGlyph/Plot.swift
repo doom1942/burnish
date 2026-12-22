@@ -64,7 +64,7 @@ struct Plot: View {
 
     var body: some View {
         GeometryReader { space in
-            Canvas { context, size in draw(context, size) }
+            Drawing { pen, size in draw(pen, size) }
                 .overlay(alignment: .topLeading) { bubble(space.size) }
         }
         .background(Ink.screen)
@@ -136,53 +136,49 @@ struct Plot: View {
 
     // MARK: drawing
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize) {
+    private func draw(_ pen: Pen, _ size: CGSize) {
         let box = area(size), top = self.top
         func height(_ value: Double) -> Double { box.maxY - value / top * box.height }
-        func write(_ text: String, _ point: CGPoint, _ anchor: UnitPoint) {
-            context.draw(Text(text).font(.system(size: 11).monospacedDigit()).foregroundColor(Ink.tick), at: point, anchor: anchor)
-        }
 
         var grid = Path()
         for i in 0...4 {
             let value = top * Double(i) / 4, y = height(value).rounded() + 0.5
             grid.move(to: CGPoint(x: box.minX, y: y))
             grid.addLine(to: CGPoint(x: box.maxX, y: y))
-            write(value.short + unit, CGPoint(x: box.minX - 8, y: y), .trailing)
-            if let right { write((value * right).formatted(.number.precision(.fractionLength(1))), CGPoint(x: box.maxX + 8, y: y), .leading) }
+            pen.write(value.short + unit, x: box.minX - 8, y: y, .right)
+            if let right { pen.write((value * right).formatted(.number.precision(.fractionLength(1))), x: box.maxX + 8, y: y) }
         }
         for tick in ticks {
             let x = (box.minX + tick.share * box.width).rounded() + 0.5
             grid.move(to: CGPoint(x: x, y: box.minY))
             grid.addLine(to: CGPoint(x: x, y: box.maxY))
-            write(tick.text, CGPoint(x: x, y: box.maxY + 13), tick.share > 0.97 ? .trailing : tick.share < 0.01 ? .leading : .center)
+            pen.write(tick.text, x: x, y: box.maxY + 13, tick.share > 0.97 ? .right : tick.share < 0.01 ? .left : .middle)
         }
-        context.stroke(grid, with: .color(Ink.grid), lineWidth: 1)
+        pen.stroke(grid, Ink.grid, width: 1)
 
         for mark in marks {
+            var path = Path()
             switch mark {
             case .bars(let values, let colour):
-                var path = Path()
                 for (column, value) in values where value > 0 {
                     path.move(to: CGPoint(x: box.across(column), y: box.maxY))
                     path.addLine(to: CGPoint(x: box.across(column), y: height(value)))
                 }
-                context.stroke(path, with: .color(colour), lineWidth: CGFloat(box.width / Double(Self.columns) + 0.3))
+                pen.bars(path, colour, width: box.width / Double(Self.columns) + 0.3)
             case .line(let values, let colour):
-                var path = Path(), last: Int?
+                var last: Int?
                 for column in values.keys.sorted() {
                     let point = CGPoint(x: box.across(column), y: height(values[column] ?? 0))
                     if let last, column - last < Self.columns / 20 { path.addLine(to: point) } else { path.move(to: point) }
                     last = column
                 }
-                context.stroke(path, with: .color(colour), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                pen.stroke(path, colour, width: 2)
             case .dots(let points, let colour):
-                var path = Path()
                 for point in points {
                     let x = box.minX + point.share * box.width, y = height(point.value)
                     path.addEllipse(in: CGRect(x: x - 2.2, y: y - 2.2, width: 4.4, height: 4.4))
                 }
-                context.fill(path, with: .color(colour.opacity(0.7)))
+                pen.fill(path, colour.opacity(0.7))
             }
         }
 
@@ -190,23 +186,21 @@ struct Plot: View {
             var line = Path()
             line.move(to: CGPoint(x: box.minX, y: height(limit)))
             line.addLine(to: CGPoint(x: box.maxX, y: height(limit)))
-            context.stroke(line, with: .color(Ink.tick), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+            pen.stroke(line, Ink.tick, width: 1.5, dash: [6, 4])
         }
         if let column = hovered(pointer, box) {
             var line = Path()
             line.move(to: CGPoint(x: box.across(column), y: box.minY))
             line.addLine(to: CGPoint(x: box.across(column), y: box.maxY))
-            context.stroke(line, with: .color(Ink.label.opacity(0.5)), lineWidth: 1)
+            pen.stroke(line, Ink.label.opacity(0.5), width: 1)
         }
 
         var x = 14.0
         for name in names {
-            let title = context.resolve(Text(name.text).font(.system(size: 12, weight: .semibold)).foregroundColor(Ink.label))
-            context.fill(Path(roundedRect: CGRect(x: x, y: 13, width: 9, height: 9), cornerRadius: 2), with: .color(name.colour))
-            context.draw(title, at: CGPoint(x: x + 15, y: 17.5), anchor: .leading)
-            x += Double(title.measure(in: size).width) + 34
+            pen.fill(Path(roundedRect: CGRect(x: x, y: 13, width: 9, height: 9), cornerRadius: 2), name.colour)
+            x += pen.write(name.text, x: x + 15, y: 17.5, .left, Ink.label, size: 12, weight: .semibold) + 34
         }
-        context.draw(Text(note).font(.system(size: 12)).foregroundColor(Ink.tick), at: CGPoint(x: Double(size.width) - 14, y: 17.5), anchor: .trailing)
+        pen.write(note, x: Double(size.width) - 14, y: 17.5, .right, size: 12)
     }
 
     // MARK: the readout under the pointer
@@ -251,7 +245,7 @@ struct DiscMap: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Canvas { context, size in
+            Drawing { pen, size in
                 let scale = min(size.width, size.height) / 122
                 let middle = CGPoint(x: size.width / 2, y: size.height / 2)
                 func circle(_ radius: CGFloat) -> Path {
@@ -260,13 +254,13 @@ struct DiscMap: View {
                 }
                 var disc = circle(60)
                 disc.addPath(circle(7.5))
-                context.fill(disc, with: .color(Ink.screen), style: FillStyle(eoFill: true))
+                pen.fill(disc, Ink.screen, evenOdd: true)
                 let width = (Self.edge - Self.hub) / CGFloat(Self.count)
                 for ring in 0..<Self.count {
                     let colour = rings[ring].map { Ink.rings[min($0, Ink.rings.count - 1)] } ?? Ink.grid
-                    context.stroke(circle(Self.hub + (CGFloat(ring) + 0.5) * width), with: .color(colour), lineWidth: width * scale + 0.5)
+                    pen.stroke(circle(Self.hub + (CGFloat(ring) + 0.5) * width), colour, width: Double(width * scale) + 0.5)
                 }
-                context.stroke(circle(17), with: .color(Ink.grid), lineWidth: 1)
+                pen.stroke(circle(17), Ink.grid, width: 1)
             }
             .frame(width: 204, height: 204)
             .frame(maxWidth: .infinity)
@@ -313,18 +307,16 @@ struct BlockMap: View {
 
     var body: some View {
         GeometryReader { space in
-            Canvas { context, size in
+            Drawing { pen, size in
                 let box = area(size)
                 let width = box.width / CGFloat(Self.across), height = box.height / CGFloat(Self.down)
                 for i in 0..<(Self.across * Self.down) {
                     let x = box.minX + CGFloat(i % Self.across) * width, y = box.minY + CGFloat(i / Self.across) * height
                     let cell = CGRect(x: x + 1, y: y + 1, width: width - 2, height: height - 2)
-                    Self.draw(state[i], in: cell, context)
+                    Self.draw(state[i], in: cell, pen)
                 }
-                context.draw(Text("Surface").font(.system(size: 12, weight: .semibold)).foregroundColor(Ink.label),
-                             at: CGPoint(x: 14, y: 17.5), anchor: .leading)
-                context.draw(Text(note(size)).font(.system(size: 12).monospacedDigit()).foregroundColor(Ink.tick),
-                             at: CGPoint(x: size.width - 14, y: 17.5), anchor: .trailing)
+                pen.write("Surface", x: 14, y: 17.5, .left, Ink.label, size: 12, weight: .semibold)
+                pen.write(note(size), x: Double(size.width) - 14, y: 17.5, .right, size: 12)
             }
             .onContinuousHover { phase in
                 if case .active(let point) = phase { pointer = point } else { pointer = nil }
@@ -346,22 +338,22 @@ struct BlockMap: View {
     }
 
     /// Shape as well as colour, so the states can be told apart without colour.
-    static func draw(_ level: Int?, in cell: CGRect, _ context: GraphicsContext) {
+    static func draw(_ level: Int?, in cell: CGRect, _ pen: Pen) {
         let shape = Path(roundedRect: cell, cornerRadius: 2)
         switch level {
-        case 0: context.fill(shape, with: .color(Ink.good))
-        case 1: context.fill(shape, with: .color(Ink.slow))
-        case 2: context.stroke(Path(roundedRect: cell.insetBy(dx: 1.25, dy: 1.25), cornerRadius: 2), with: .color(Ink.slow), lineWidth: 2.5)
+        case 0: pen.fill(shape, Ink.good)
+        case 1: pen.fill(shape, Ink.slow)
+        case 2: pen.stroke(Path(roundedRect: cell.insetBy(dx: 1.25, dy: 1.25), cornerRadius: 2), Ink.slow, width: 2.5)
         case 3:
-            context.fill(shape, with: .color(Ink.bad))
+            pen.fill(shape, Ink.bad)
             let arm = min(cell.width, cell.height) * 0.28
             var cross = Path()
             cross.move(to: CGPoint(x: cell.midX - arm, y: cell.midY - arm))
             cross.addLine(to: CGPoint(x: cell.midX + arm, y: cell.midY + arm))
             cross.move(to: CGPoint(x: cell.midX + arm, y: cell.midY - arm))
             cross.addLine(to: CGPoint(x: cell.midX - arm, y: cell.midY + arm))
-            context.stroke(cross, with: .color(Ink.screen), lineWidth: 2)
-        default: context.fill(shape, with: .color(Ink.grid))
+            pen.stroke(cross, Ink.screen, width: 2)
+        default: pen.fill(shape, Ink.grid)
         }
     }
 }
