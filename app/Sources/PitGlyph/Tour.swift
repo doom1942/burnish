@@ -27,6 +27,16 @@ enum Tour {
         }
         await picture("0 before a test", folder)
 
+        // Results that are already in the folder, if someone put any there
+        let given = model.saved
+        for result in given {
+            model.open(result.id)
+            let tab = Tab(test: result.test)
+            _ = await wait(seconds: 20) { model.tab == tab && model.results[tab]?.report != nil }
+            await picture("given \(tab.rawValue.lowercased())", folder)
+            model.results = [:]
+        }
+
         for (number, tab) in [Tab.info, .quality, .benchmark, .surface].enumerated() {
             let name = "\(number + 1) \(tab.rawValue.lowercased())"
             model.tab = tab
@@ -58,7 +68,8 @@ enum Tour {
 
         model.tab = .saved
         await picture("6 saved", folder)
-        if model.saved.count != 4 { failures.append("\(model.saved.count) results were saved instead of 4") }
+        let made = model.saved.count - given.count
+        if made != 4 { failures.append("\(made) results were saved instead of 4") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {
             model.open(scan.id)
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
@@ -81,6 +92,9 @@ enum Tour {
     private static func picture(_ name: String, _ folder: URL) async {
         try? await Task.sleep(nanoseconds: 700_000_000)
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(nanoseconds: 300_000_000)
         let file = folder.appendingPathComponent(name + ".png")
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

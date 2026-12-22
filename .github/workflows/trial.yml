@@ -10,16 +10,29 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
-      - run: make && make build/macscsi-fake && swift --version
+      - run: make && make build/macscsi-fake
       - name: Build
         run: (make app 2>&1 | tail -200) || true
       - name: Tour
-        run: (make app-test 2>&1 | tail -60) || true
-      - run: ls -la build/tour || true
+        run: |
+          python3 .github/trial-demo.py build/tour/scans
+          (MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 PITGLYPH_TOUR=$PWD/build/tour \
+            build/PitGlyph.app/Contents/MacOS/PitGlyph 2>&1 | tail -60) || true
       - name: Pictures
         run: |
           cd build/tour || exit 0
           for f in *.png; do
-            sips -Z 1500 -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
-            echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END"
+            case "$f" in
+              given*) echo "PICTURE $f"; base64 -b 4000 -i "$f"; echo "END" ;;
+              *) sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+                 echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END" ;;
+            esac
           done
+      - name: Build with the Command Line Tools alone
+        run: |
+          sudo xcode-select -s /Library/Developer/CommandLineTools
+          xcode-select -p; swift --version 2>&1 | head -2
+          rm -rf app/.build build/PitGlyph.app
+          (make app 2>&1 | tail -40) || true
+          ls -la build/PitGlyph.app/Contents/MacOS || true
+          codesign --verify --deep --strict --verbose=2 build/PitGlyph.app 2>&1 || true

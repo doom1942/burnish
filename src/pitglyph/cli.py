@@ -172,6 +172,9 @@ def cmd_info(args, out):
         if args.timing and details["disc"]:
             details["spindle"] = bench.spin_test(session)
     if args.events:
+        disc = details["disc"]
+        out.say(", ".join(filter(None, (disc["type"], disc["manufacturer_code"], _gb(disc.get("blocks") or 0))))
+                if disc else details["state"].capitalize())
         out.event("info", info=details, panel=info.panel(details))
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))

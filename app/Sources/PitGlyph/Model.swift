@@ -224,7 +224,12 @@ final class AppModel: ObservableObject {
         guard running == nil else { return }
         quietly(["list"]) { [weak self] event in
             guard let self, event.event.string == "drives" else { return }
-            self.drives = event.drives.array.map { Drive($0) }
+            let found = event.drives.array.map { Drive($0) }
+            if found.isEmpty, self.log.isEmpty || !self.drives.isEmpty {
+                self.say("No drive is connected. Plug one in and it appears here.")
+            }
+            for drive in found where !self.drives.contains(drive) { self.say("Found \(drive.label)") }
+            self.drives = found
             if !self.drives.contains(where: { $0.id == self.driveID }) {
                 self.driveID = self.drives.first?.id ?? ""
             }

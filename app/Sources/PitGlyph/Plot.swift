@@ -80,11 +80,11 @@ struct Plot: View {
     // MARK: scales
 
     /// The smallest round number above `value` that splits into four round steps.
-    static func roundTop(_ value: Double) -> Double {
+    static func roundTop(_ value: Double, whole: Bool) -> Double {
         guard value > 0 else { return 4 }
         let scale = pow(10, log10(value / 4).rounded(.down))
-        for step in [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10] where 4 * step * scale >= value {
-            if step * scale >= 1 || scale < 1 { return 4 * step * scale }
+        for step in [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10].map({ $0 * scale }) where 4 * step >= value {
+            if !whole || step == step.rounded() { return 4 * step }
         }
         return 40 * scale
     }
@@ -117,7 +117,7 @@ struct Plot: View {
             case .dots(let points, _): highest = max(highest, (points.map(\.value).max() ?? 0) * 1.05)
             }
         }
-        return Self.roundTop(highest)
+        return Self.roundTop(highest, whole: unit.isEmpty)
     }
 
     /// The part of the view that the marks are drawn in.

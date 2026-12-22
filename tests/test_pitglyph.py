@@ -548,6 +548,12 @@ class TestSavedResults(Simulated):
         self.assertIn("Average 5.24 MB/s (3.79x)", page)
         self.assertIn("1 MB unreadable", page)
 
+    def test_count_axes_have_whole_steps(self):
+        for needed, top in ((1, 4), (4, 4), (5, 8), (16, 16), (281, 300), (400, 400), (430, 600)):
+            with self.subTest(needed):
+                self.assertEqual(report.axis_top(needed, whole=True), top)
+        self.assertEqual(report.axis_top(10.4), 12)
+
     def test_large_numbers_are_written_out(self):
         self.assertEqual([report.num(v) for v in (1234567, 0.25, 12000.0, -34, 0)],
                          ["1,234,567", "0.25", "12,000", "-34", "0"])

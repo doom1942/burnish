@@ -256,16 +256,24 @@ struct QualityView: View {
     }
 
     private var options: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Speed", selection: $model.scanSpeed) {
-                Text("Recommended").tag(0)
-                ForEach([2, 4, 6, 8, 12, 16, 24, 32, 48], id: \.self) { Text("\($0)x").tag($0) }
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+            GridRow {
+                Text("Speed").foregroundStyle(.secondary)
+                Picker("Speed", selection: $model.scanSpeed) {
+                    Text("Recommended").tag(0)
+                    ForEach([2, 4, 6, 8, 12, 16, 24, 32, 48], id: \.self) { Text("\($0)x").tag($0) }
+                }
+                .labelsHidden()
             }
-            Picker("Scan", selection: $model.scanMegabytes) {
-                Text("Whole disc").tag(0)
-                Text("First 100 MB").tag(100)
-                Text("First 500 MB").tag(500)
-                Text("First 1 GB").tag(1000)
+            GridRow {
+                Text("Scan").foregroundStyle(.secondary)
+                Picker("Scan", selection: $model.scanMegabytes) {
+                    Text("Whole disc").tag(0)
+                    Text("First 100 MB").tag(100)
+                    Text("First 500 MB").tag(500)
+                    Text("First 1 GB").tag(1000)
+                }
+                .labelsHidden()
             }
         }
         .disabled(model.running != nil)
