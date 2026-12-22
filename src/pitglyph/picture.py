@@ -131,7 +131,7 @@ def jitter_spread(histogram):
     slots = max(len(counts), 12)        # so that a few values do not become a few huge bars
     width, first = COLUMNS // slots, (slots - len(counts)) // 2
     bars = {(first + i) * width + column: n for i, n in enumerate(counts) if n
-            for column in range(1, max(2, width - 1))}
+            for column in range(width // 8, width)}
     every = math.ceil(len(counts) / 8)
     ticks = [(round((first + i + 0.5) * width / COLUMNS, 4), f"{histogram['from'] + i * step:.3g}%")
              for i in range(0, len(counts), every)]

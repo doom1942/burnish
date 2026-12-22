@@ -23,14 +23,17 @@ jobs:
       - run: (make app 2>&1 | tail -200) || true
       - run: |
           python3 .github/trial-demo.py build/tour/scans
-          (MACSCSI=$PWD/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$PWD/build/tour \
-            build/PitGlyph.app/Contents/MacOS/PitGlyph 2>&1 | tail -60) || true
+          tour() {
+            (MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$PWD/$1 \
+              build/PitGlyph.app/Contents/MacOS/PitGlyph 2>&1 | tail -60) || true
+          }
+          tour build/tour
+          export FAKE_MAKER=plextor
+          tour build/tour2
       - run: |
-          cd build/tour || exit 0
-          for f in *.png; do
-            case "$f" in
-              given*) echo "PICTURE $f"; base64 -b 4000 -i "$f"; echo "END" ;;
-              *) sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
-                 echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END" ;;
-            esac
+          show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/tour/given*.png; do show "$(basename "$f")" "$f"; done
+          for f in build/tour2/*.png; do
+            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            show "$(basename "$f")" picture.jpg
           done

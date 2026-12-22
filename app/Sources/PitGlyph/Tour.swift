@@ -49,7 +49,8 @@ enum Tour {
             model.tab = tab
             model.start()
             if tab != .info {
-                _ = await wait(seconds: 60) { (model.results[tab]?.share ?? 0) > 0.6 || model.running == nil }
+                let early = tab == .check ? 0.2 : 0.6
+                _ = await wait(seconds: 60) { (model.results[tab]?.share ?? 0) > early || model.running == nil }
                 await picture(name + ", running", folder)
             }
             guard await wait(seconds: 180, until: { model.running == nil }) else {

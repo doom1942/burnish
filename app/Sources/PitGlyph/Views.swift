@@ -609,13 +609,16 @@ struct CheckView: View {
                     Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
                         ForEach(Array(shown.checks.enumerated()), id: \.offset) { _, row in line(row) }
                     }
-                    if shown.report != nil {
+                    if let report = shown.report {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Your report tells others whether their drive will work. You see it before it is sent.")
                                 .foregroundStyle(.secondary)
-                            Button("Report this drive…") { Help.reportDrive() }
+                            HStack {
+                                Button("Report this drive…") { Help.reportDrive() }
+                                Button("Open as a page") { NSWorkspace.shared.open(URL(fileURLWithPath: report)) }
+                                Button("Show files") { model.reveal([report]) }
+                            }
                         }
-                        ReportButtons(path: shown.report)
                     }
                 }
                 .frame(maxWidth: 760, alignment: .leading)
