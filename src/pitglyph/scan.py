@@ -14,7 +14,7 @@ import time
 from typing import NamedTuple
 
 from . import mmc
-from .drive import DriveError
+from .drive import DriveError, NoAnswer
 
 
 class Kind(NamedTuple):
@@ -71,7 +71,11 @@ class Driver:
         """Take one reading at the start of the disc, or raise NotSupported."""
         session.do(mmc.seek(0), "moving to the start of the disc", direction="none")
         cdb, size = self.command(kind)
-        r = session.execute(cdb, alloc=size)
+        try:
+            r = session.execute(cdb, alloc=size)
+        except NoAnswer as e:
+            raise DriveError("the drive did not answer when asked for error counts, so it may not support them. "
+                             "If it has stopped responding, unplug it and plug it in again.") from e
         if not r.ok:
             raise NotSupported(r.why)
         return self.decode(kind, r.data), r.data
@@ -146,20 +150,27 @@ def run_scan(session, driver, kind, end, on_batch=None, stall_seconds=15):
 
     on_batch(scan, new_samples) is called about ten times a second. Unreadable
     patches are recorded and skipped, in growing steps, so one scratch does not
-    end the scan.
+    end the scan. A drive can also run out of time on one, but if that happens
+    three times in a row it has hung.
     """
     scan = Scan(kind)
     cdb, size = driver.command(kind)
     started = moved = reported = time.monotonic()
-    position, failures, sent = -kind.step, 0, 0
+    position, failures, timeouts, sent = -kind.step, 0, 0, 0
     try:
         session.do(mmc.seek(0), "moving to the start of the disc", direction="none")
         while position + kind.step < end:
-            r = session.execute(cdb, alloc=size)
+            try:
+                r = session.execute(cdb, alloc=size)
+                lost, over, why = not r.ok, r.sense_key != 0x03, r.why
+                timeouts = 0
+            except NoAnswer as e:
+                timeouts += 1
+                lost, over, why = True, not e.timed_out or timeouts == 3, str(e)
             now = time.monotonic()
-            if not r.ok:
-                if r.sense_key != 0x03 or failures >= 40:
-                    scan.stopped = f"the drive stopped at sector {max(position, 0):,}: {r.why}"
+            if lost:
+                if over or failures >= 40:
+                    scan.stopped = f"the drive stopped at sector {max(position, 0):,}: {why}"
                     break
                 if not failures:
                     scan.unreadable.append([position + kind.step, end])

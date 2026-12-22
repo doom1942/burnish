@@ -10,7 +10,7 @@ import statistics
 import time
 
 from . import mmc
-from .drive import DriveError
+from .drive import DriveError, NoAnswer
 
 CHUNK = 512             # sectors in one step of a transfer test (1 MiB)
 
@@ -19,7 +19,8 @@ CHUNK = 512             # sectors in one step of a transfer test (1 MiB)
 # reading the disc
 
 class ReadError(Exception):
-    pass
+    """One place on the disc that could not be read."""
+    timed_out = False       # the drive never answered, so trying again is slow and hopeless
 
 
 class ScsiReader:
@@ -29,12 +30,22 @@ class ScsiReader:
 
     def __init__(self, session):
         self.session = session
+        self.timeouts = 0       # in a row
 
     def read(self, lba, count):
         parts = []
         for start in range(lba, lba + count, self.largest):
             n = min(self.largest, lba + count - start)
-            r = self.session.execute(mmc.read_10(start, n), alloc=n * mmc.SECTOR, timeout_ms=60000)
+            try:
+                r = self.session.execute(mmc.read_10(start, n), alloc=n * mmc.SECTOR)
+            except NoAnswer as e:
+                self.timeouts += 1
+                if not e.timed_out or self.timeouts == 5:       # it has gone, or it has hung
+                    raise
+                error = ReadError(str(e))
+                error.timed_out = True
+                raise error from e
+            self.timeouts = 0
             if not r.ok or len(r.data) != n * mmc.SECTOR:
                 raise ReadError(r.why if not r.ok else "short read")
             parts.append(r.data)
@@ -166,17 +177,19 @@ def transfer(reader, end, on_batch=None, digest=None, block=None, set_speed=None
 def _rescue(reader, result, step, block, set_speed, attempts):
     """Read a failed step block by block, then retry the blocks that fail."""
     lba, count = step[0], step[1]
-    pieces, failed = {}, []
+    pieces, failed, hopeless = {}, [], set()
     for at in range(lba, lba + count, block):
         try:
             pieces[at] = reader.read(at, min(block, lba + count - at))
-        except ReadError:
+        except ReadError as e:
             failed.append(at)
+            if e.timed_out:
+                hopeless.add(at)
     if failed and set_speed:
         set_speed(True)
     for at in failed:
         size = min(block, lba + count - at)
-        for _ in range(attempts):
+        for _ in range(0 if at in hopeless else attempts):
             try:
                 pieces[at] = reader.read(at, size)
                 result.recovered.append(at)
@@ -193,10 +206,13 @@ def _rescue(reader, result, step, block, set_speed, attempts):
     return b"".join(pieces[at] for at in sorted(pieces))
 
 
-def mark_slow(result, factor=2.5, window=15):
+def mark_slow(result, factor=2.5):
     """Mark steps that took far longer than their neighbours. A drive slows down
-    or re-reads where a disc is hard to read, so these are the weak spots."""
+    or re-reads where a disc is hard to read, so these are the weak spots. A
+    twentieth of the disc is compared at a time, so a long bad stretch stands out
+    and the normal rise in speed towards the edge does not."""
     rates = [s[1] / s[2] for s in result.steps]
+    window = max(15, len(rates) // 40)
     for i, step in enumerate(result.steps):
         around = rates[max(0, i - window):i + window + 1]
         if step[3] == "good" and rates[i] * factor < statistics.median(around):
@@ -234,6 +250,19 @@ def transfer_summary(stats):
     return (f"Average {stats['average']['mb_s']:g} MB/s ({stats['average']['x']:g}x), from "
             f"{stats['start']['x']:g}x to {stats['end']['x']:g}x. "
             + (", ".join(trouble) + "." if trouble else "Everything could be read."))
+
+
+def surface_verdict(stats):
+    regions, lost = stats["regions"], stats["unreadable_blocks"]
+    if regions["bad"]:
+        reason = f"{lost:,} block{'s' if lost != 1 else ''} could not be read, even slowly." if lost else \
+            f"{regions['bad']:,} MB could not be read."
+        return {"title": "Damaged", "reason": reason}
+    if regions["recovered"]:
+        return {"title": "Readable", "reason": f"{regions['recovered']:,} MB needed a second, slower read."}
+    if regions["slow"]:
+        return {"title": "Readable", "reason": f"{regions['slow']:,} MB was slow to read."}
+    return {"title": "Readable", "reason": "Everything was read at the first try."}
 
 
 # --------------------------------------------------------------------------

@@ -9,7 +9,7 @@ FAKE    := $(BUILD)/macscsi-fake
 PY      := python3
 CLI     := src/pitglyph.py
 
-.PHONY: all helper test list info quality benchmark surface clean
+.PHONY: all helper app app-test test list info quality benchmark surface clean
 
 all: helper
 
@@ -24,6 +24,17 @@ $(FAKE): src/macscsi.c tests/fake_drive.c
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) src/macscsi.c tests/fake_drive.c -framework CoreFoundation -o $@
 
+app: helper
+	app/build.sh
+
+# Runs every test in the app on the simulated drive, and saves pictures of it
+app-test: app $(FAKE)
+	rm -rf $(BUILD)/tour
+	MACSCSI=$(CURDIR)/$(FAKE) FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$(CURDIR)/$(BUILD)/tour \
+	    $(BUILD)/PitGlyph.app/Contents/MacOS/PitGlyph
+	@# One full scan, one that was stopped, and one that was cut short by quitting
+	test $$(ls $(BUILD)/tour/scans/pitglyph-quality-*.json | wc -l) -eq 3
+
 test: $(FAKE)
 	$(PY) -m unittest discover -s tests -v
 
@@ -35,4 +46,4 @@ info quality benchmark surface: helper
 	$(PY) $(CLI) $@ $(DEVICE) --unmount
 
 clean:
-	rm -rf $(BUILD) src/__pycache__ src/pitglyph/__pycache__ tests/__pycache__
+	rm -rf $(BUILD) app/.build src/__pycache__ src/pitglyph/__pycache__ tests/__pycache__

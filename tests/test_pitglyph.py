@@ -205,6 +205,10 @@ class TestStatistics(unittest.TestCase):
         result.steps = [[i * 512, 512, 0.5 if i == 40 else 0.1, "good"] for i in range(80)]
         bench.mark_slow(result)
         self.assertEqual([i for i, s in enumerate(result.steps) if s[3] == "slow"], [40])
+        # A long slow stretch, on a disc that speeds up from 3.3x to 8x as they do
+        result.steps = [[i * 512, 512, (1 if 900 <= i < 940 else .3) / (3.3 + 4.7 * i / 2000), "good"] for i in range(2000)]
+        bench.mark_slow(result)
+        self.assertEqual([i for i, s in enumerate(result.steps) if s[3] == "slow"], list(range(900, 940)))
 
 
 class TestMounting(unittest.TestCase):
@@ -270,6 +274,10 @@ class Simulated(unittest.TestCase):
                 list(csv.DictReader(f)) if ending.endswith(".csv") else f.read()
 
 
+def connect():
+    return drive.Session(drive.pick_drive(None).selector)
+
+
 class TestDrives(Simulated):
     def test_finding_a_drive(self):
         for text in (None, "auto", "disk5", "/dev/rdisk5", "IODVDServices/0", "id:1003"):
@@ -288,11 +296,10 @@ class TestDrives(Simulated):
         for fault, advice in (("mounted", "diskutil unmountDisk"), ("denied", "Documents")):
             self.use(FAKE_DRIVE=fault)
             with self.subTest(fault), self.assertRaisesRegex(drive.DriveError, advice):
-                drive.open_drive(None)
+                connect()
 
     def test_a_malformed_command_does_not_break_the_connection(self):
-        _drive, session = drive.open_drive(None)
-        with session:
+        with connect() as session:
             with self.assertRaises(drive.DriveError):
                 session.execute(b"\x12\x00\x00", alloc=36)
             self.assertTrue(session.execute(mmc.INQUIRY, alloc=36).ok)
@@ -316,7 +323,8 @@ class TestInfo(Simulated):
     def test_text_panel(self):
         code, out, _err = self.cli("info", "--timing")
         self.assertEqual(code, 0)
-        for text in ("FAKEDISC0001", "6x, 4x, 2x", "* Profile list", "Real-time streaming", "Spin down"):
+        for text in ("FAKEDISC0001", "6x, 4x, 2x", "* DVD-RW sequential", "* Profile list",
+                     "Real-time streaming", "Spin down"):
             self.assertIn(text, out)
 
     def test_cd_and_blu_ray_codes(self):
@@ -387,6 +395,12 @@ class TestQuality(Simulated):
         self.assertIn("does not report error counts", out)
         self.assertEqual(os.listdir(self.folder), [])
 
+    def test_a_drive_that_never_answers(self):
+        self.use(FAKE_DRIVE="silent")
+        code, _out, err = self.saving("quality")
+        self.assertEqual(code, 1)
+        self.assertIn("unplug it and plug it in again", err)
+
     def test_short_scan_says_so(self):
         _code, out, _err = self.saving("quality", "--mb", "8")
         self.assertIn("only the first 8 MB", out)
@@ -401,10 +415,32 @@ class TestQuality(Simulated):
         self.assertIsNone(record["stopped"])
         self.assertIn("Unreadable", self.saved(".html"))
 
+    def test_running_out_of_time_does_not_end_the_scan(self):
+        self.use(FAKE_DRIVE="slow")
+        self.saving("quality")
+        record = self.saved(".json")
+        self.assertEqual((record["unreadable"], record["stopped"]), ([[32768, 32816]], None))
+
+    def test_a_drive_that_hangs_ends_the_scan_and_saves_it(self):
+        with connect() as session:
+            session.wait_ready()
+            driver = scan.find_driver(session, DVD)[0]
+            real = session.execute
+
+            def hangs(cdb, **kw):
+                if cdb[0] == 0xF3 and len(sent) > 9:
+                    raise drive.NoAnswer(0x01)
+                sent.append(cdb)
+                return real(cdb, **kw)
+            sent = []
+            with mock.patch.object(session, "execute", hangs):
+                result = scan.run_scan(session, driver, DVD, self.BLOCKS)
+        self.assertIn("took too long to answer", result.stopped)
+        self.assertEqual(len(result.samples), 9)
+
     def test_a_stuck_drive_ends_the_scan_and_saves_it(self):
         self.use(FAKE_DRIVE="stuck")
-        _drive, session = drive.open_drive(None)
-        with session:
+        with connect() as session:
             session.wait_ready()
             driver = scan.find_driver(session, DVD)[0]
             result = scan.run_scan(session, driver, DVD, self.BLOCKS, stall_seconds=0.2)
@@ -448,6 +484,7 @@ class TestTimed(Simulated):
         code, record = self.surface("weak")
         self.assertEqual((code, record["image_check"]), (0, "the disc matches the image"))
         self.assertEqual((record["transfer"]["recovered_blocks"], record["transfer"]["unreadable_blocks"]), (4, 0))
+        self.assertEqual(record["verdict"], {"title": "Readable", "reason": "1 MB needed a second, slower read."})
         self.assertIn("Needed a retry", self.saved(".html"))
 
     def test_unreadable_blocks_are_counted_once(self):
@@ -455,6 +492,21 @@ class TestTimed(Simulated):
         self.assertEqual((code, record["transfer"]["unreadable_blocks"]), (2, 4))
         self.assertEqual(record["transfer"]["regions"]["bad"], 1)
         self.assertIn("DOES NOT MATCH", record["image_check"])
+        self.assertEqual(record["verdict"]["reason"], "4 blocks could not be read, even slowly.")
+
+    def test_blocks_the_drive_gives_up_on(self):
+        code, record = self.surface("slow")
+        self.assertEqual((code, record["stopped"]), (2, None))
+        self.assertEqual((record["transfer"]["unreadable_blocks"], record["transfer"]["recovered_blocks"]), (2, 0))
+
+    def test_unplugged_halfway(self):
+        class Unplugged:
+            def execute(self, cdb, **_kw):
+                if int.from_bytes(cdb[2:6], "big") >= 2048:
+                    raise drive.NoAnswer(0x04)
+                return drive.Reply(0, b"", bytes(32 * 2048))
+        result = bench.transfer(bench.ScsiReader(Unplugged()), 8192, block=16)
+        self.assertEqual((len(result.steps), result.stopped), (4, "the drive is no longer connected"))
 
     def test_wrong_image(self):
         wrong = bytearray(self.image())
@@ -476,7 +528,7 @@ class TestTimed(Simulated):
         self.assertIn("random seek", out)
 
     def test_cache_size(self):
-        self.use(FAKE_PACE=20)
+        self.use(FAKE_PACE=2)       # slow enough that reading the disc again shows, even on a busy computer
         result = json.loads(self.cli("burst", "--json", "--count", "50")[1])
         self.assertEqual(result["cache_repeats_kb"], 1024)
 
@@ -543,6 +595,12 @@ class TestSavedResults(Simulated):
         self.assertIn("Average 5.24 MB/s (3.79x)", page)
         self.assertIn("1 MB unreadable", page)
 
+    def test_count_axes_have_whole_steps(self):
+        for needed, top in ((1, 4), (4, 4), (5, 8), (16, 16), (281, 300), (400, 400), (430, 600)):
+            with self.subTest(needed):
+                self.assertEqual(report.axis_top(needed, whole=True), top)
+        self.assertEqual(report.axis_top(10.4), 12)
+
     def test_large_numbers_are_written_out(self):
         self.assertEqual([report.num(v) for v in (1234567, 0.25, 12000.0, -34, 0)],
                          ["1,234,567", "0.25", "12,000", "-34", "0"])
@@ -555,6 +613,11 @@ class TestSavedResults(Simulated):
 
 
 class TestEvents(Simulated):
+    def test_details_arrive_ready_to_show(self):
+        event = self.events("info")[-1]
+        self.assertIn(["Manufacturer", "FAKEDISC0001"], event["panel"]["disc"])
+        self.assertIn(["Firmware", "FAKE"], event["panel"]["drive"])
+
     def events(self, *args):
         return [json.loads(line) for line in self.cli(*args, "--events")[1].splitlines()]
 
@@ -562,7 +625,8 @@ class TestEvents(Simulated):
         self.use(FAKE_PACE=800)
         events = self.events("quality", "--out-dir", self.folder)
         names = [e["event"] for e in events]
-        self.assertEqual((names[0], names[1], names[-1]), ("opening", "start", "done"))
+        self.assertEqual([n for n in names if n not in ("log", "progress")], ["opening", "start", "done"])
+        self.assertIn("Scanning 134 MB", [e["text"] for e in events if e["event"] == "log"])
         progress = [e for e in events if e["event"] == "progress"]
         shares = [e["share"] for e in progress]
         self.assertGreater(len(shares), 2)
@@ -597,6 +661,14 @@ class TestEvents(Simulated):
         picture.add(steps)
         self.assertEqual(set(rate), set(picture.rate))
 
+    def test_benchmark_stream(self):
+        events = self.events("benchmark", "--samples", "20", "--strokes", "5", "--out-dir", self.folder)
+        names = [e["event"] for e in events if e["event"] not in ("log", "progress")]
+        self.assertEqual(names, ["start", "spin", "burst", "stage", "stage", "done"])
+        self.assertEqual([e["stage"] for e in events if e["event"] == "stage"], ["transfer", "seek"])
+        self.assertEqual(sum(len(e.get("seeks", ())) for e in events), 30)      # each one once
+        self.assertAlmostEqual(events[0].get("mb_s_1x", events[1].get("mb_s_1x")), 1.385, 3)
+
     def test_problems_are_events_too(self):
         self.use(FAKE_DRIVE="empty")
         self.assertEqual(self.events("quality")[-1], {"event": "error", "message": "there is no disc in the drive"})
@@ -605,21 +677,26 @@ class TestEvents(Simulated):
 
     def test_stopping_saves_what_there_is(self):
         self.use(FAKE_PACE=8)
-        for stop in (signal.SIGINT, signal.SIGTERM):
-            with self.subTest(stop):
-                p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "quality", "--events",
+        for test, stop in (("quality", signal.SIGINT), ("quality", signal.SIGTERM), ("benchmark", signal.SIGINT)):
+            with self.subTest(test=test, stop=stop):
+                p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), test, "--events",
                                       "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
                 for line in p.stdout:
                     if json.loads(line)["event"] == "progress":
                         break
                 time.sleep(0.3)
-                p.send_signal(stop)
-                last = json.loads(p.stdout.read().splitlines()[-1])
+                for _ in range(4):          # an impatient person
+                    p.send_signal(stop)
+                    time.sleep(0.02)
+                last = [json.loads(line) for line in p.stdout.read().splitlines()][-1]
                 p.stdout.close()
                 p.wait(timeout=20)
                 self.assertEqual(last["event"], "done")
                 self.assertEqual(last["record"]["stopped"], "stopped before the end")
-                self.assertIn("covers", last["record"]["grade"])
+                if test == "quality":
+                    self.assertIn("covers", last["record"]["grade"])
+                else:
+                    self.assertNotIn("seek", last["record"])
 
 
 FAKE_CDRECORD = """#!/bin/sh

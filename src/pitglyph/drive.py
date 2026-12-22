@@ -20,6 +20,21 @@ class DriveError(RuntimeError):
     """Something the user needs to know about, in words they can act on."""
 
 
+class NoAnswer(DriveError):
+    """A command that got no reply. timed_out is False if the drive has gone."""
+
+    def __init__(self, status):
+        super().__init__(NO_ANSWER.get(status, "the drive gave no answer"))
+        self.timed_out = status in (0x01, 0x02)
+
+
+# What macOS puts in place of a SCSI status when there was no reply (SCSITask.h)
+NO_ANSWER = {0x01: "the drive took too long to answer", 0x02: "the drive took too long to answer",
+             0x03: "the drive stopped responding", 0x04: "the drive is no longer connected",
+             0x05: "the command did not reach the drive"}
+NOT_DELIVERED = 1       # kSCSIServiceResponse_SERVICE_DELIVERY_OR_TARGET_FAILURE
+
+
 def find_helper():
     for path in (os.environ.get("MACSCSI"),
                  os.path.join(HERE, "..", "..", "build", "macscsi"),
@@ -114,10 +129,9 @@ def disc_sectors(bsd):
 
 
 def release_from_macos(drive, unmount):
-    """Make sure macOS is not using the disc. Unmounts it if allowed to."""
-    if not drive.bsd:
-        return
-    points = mount_points(drive.bsd)
+    """Make sure macOS is not using the disc. Unmounts it if allowed to, and
+    returns where it was mounted."""
+    points = mount_points(drive.bsd) if drive.bsd else []
     if points and not unmount:
         raise DriveError(f"the disc is mounted at {points[0]}. Add --unmount to unmount it first. "
                          "The disc stays in the drive.")
@@ -126,6 +140,7 @@ def release_from_macos(drive, unmount):
         if out.returncode:
             raise DriveError("the disc could not be unmounted, so something is using it. "
                              f"Close any open files on it and try again. {out.stdout.decode().strip()}")
+    return points
 
 
 # --------------------------------------------------------------------------
@@ -206,7 +221,10 @@ class Session:
         ior = int(fields["IOR"], 16)
         if ior:
             raise DriveError(f"macOS could not deliver a command to the drive (0x{ior:08x})")
-        return Reply(int(fields["STATUS"], 16), bytes.fromhex(fields["SENSE_HEX"]), payload)
+        status = int(fields["STATUS"], 16)
+        if int(fields["SERVICE"], 16) == NOT_DELIVERED:
+            raise NoAnswer(status)
+        return Reply(status, bytes.fromhex(fields["SENSE_HEX"]), payload)
 
     def do(self, cdb, what, **kw):
         """Like execute, for commands that must succeed."""
@@ -243,10 +261,3 @@ class Session:
             if r.ok:
                 return True
         return self.execute(mmc.set_cd_speed(kbps, cav), direction="none").ok
-
-
-def open_drive(text, unmount=False):
-    """Find the drive, release it from macOS, and open it."""
-    drive = pick_drive(text)
-    release_from_macos(drive, unmount)
-    return drive, Session(drive.selector)

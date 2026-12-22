@@ -1,0 +1,624 @@
+// Copyright 2026 Lance D'Souza
+// Licensed under the Apache License, Version 2.0. See LICENSE.
+// SPDX-License-Identifier: Apache-2.0
+
+import AppKit
+import SwiftUI
+
+struct RootView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                switch model.tab {
+                case .benchmark: BenchmarkView()
+                case .quality: QualityView()
+                case .surface: SurfaceView()
+                case .info: InfoView()
+                case .saved: SavedView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            LogView().frame(height: 104)
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) { drivePicker }
+            ToolbarItem(placement: .principal) {
+                Picker("Test", selection: $model.tab) {
+                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            ToolbarItem(placement: .primaryAction) { startButton }
+        }
+    }
+
+    private var drivePicker: some View {
+        Picker("Drive", selection: $model.driveID) {
+            if model.drives.isEmpty { Text("No drive connected").tag("") }
+            ForEach(model.drives) { Text($0.label).tag($0.id) }
+        }
+        .labelsHidden()
+        .frame(maxWidth: 270)
+        .disabled(model.running != nil || model.drives.isEmpty)
+    }
+
+    @ViewBuilder private var startButton: some View {
+        if model.running != nil {
+            Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
+                .disabled(model.stopping)
+                .help("Stop and keep what has been read so far")
+        } else {
+            Button { model.start() } label: { Text("Start").frame(minWidth: 52) }
+                .modifier(Prominent())
+                .disabled(!model.canStart)
+                .help(model.drives.isEmpty ? "Connect a drive first" : "Start this test")
+        }
+    }
+}
+
+/// The one button that matters. Toolbars before macOS 26 ignore the system's own
+/// prominent style, so there it is drawn here.
+private struct Prominent: ViewModifier {
+    private struct Filled: ButtonStyle {
+        @Environment(\.isEnabled) private var enabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .fontWeight(.medium)
+                .foregroundColor(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Ink.accent.opacity(!enabled ? 0.35 : configuration.isPressed ? 0.8 : 1),
+                            in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(Filled())
+        }
+    }
+}
+
+/// Graphs on the left, numbers on the right.
+struct Bench<Graphs: View, Side: View>: View {
+    let about: JSON
+    @ViewBuilder let graphs: Graphs
+    @ViewBuilder let side: Side
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                if about.exists { Caption(record: about) }
+                graphs
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) { side }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.never)
+            .frame(width: 250)
+        }
+        .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 18))
+    }
+}
+
+/// Which disc and drive a result is about. A saved one may be from another drive.
+struct Caption: View {
+    let record: JSON
+
+    var body: some View {
+        let disc = record.disc
+        let size = disc.blocks.double.map { sectors -> String in
+            let bytes = sectors * 2048
+            return bytes >= 1e9 ? "\((bytes / 1e9).short) GB" : "\(Int((bytes / 1e6).rounded())) MB"
+        }
+        HStack(spacing: 20) {
+            Text([disc.type.string, disc.manufacturer_code.string, size].compactMap { $0 }.joined(separator: ", "))
+                .foregroundColor(.primary)
+            Text(record.drive.string ?? "")
+            Text(record.date.string?.replacingOccurrences(of: "T", with: " ").dropLast(3) ?? "")
+        }
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundColor(.secondary)
+        .lineLimit(1)
+        .textSelection(.enabled)
+    }
+}
+
+/// A label and a number. The number is blank until it is known.
+struct Row: View {
+    let name: String
+    let value: String?
+
+    init(_ name: String, _ value: String?) {
+        self.name = name
+        self.value = value
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value ?? "").monospacedDigit().textSelection(.enabled)
+        }
+    }
+}
+
+struct Rows<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.headline)
+            content
+        }
+    }
+}
+
+/// The top of the numbers: how far a test is, then what it found.
+struct Headline: View {
+    @EnvironmentObject private var model: AppModel
+    let tab: Tab
+    let title: String?
+    let detail: String?
+    let hint: String
+
+    var body: some View {
+        let shown = model.results[tab] ?? Results()
+        VStack(alignment: .leading, spacing: 5) {
+            if model.running == tab {
+                Text(shown.share, format: .percent.precision(.fractionLength(0)))
+                    .font(.system(size: 30, weight: .semibold).monospacedDigit())
+                ProgressView(value: min(max(shown.share, 0), 1))
+                Text(progress(shown)).foregroundStyle(.secondary).monospacedDigit()
+            } else if let problem = shown.problem {
+                Text("Could not finish").font(.system(size: 22, weight: .semibold))
+                Text(problem).foregroundStyle(.secondary).textSelection(.enabled)
+            } else if let title {
+                Text(title).font(.system(size: 30, weight: .semibold))
+                Text(detail ?? "").foregroundStyle(.secondary).textSelection(.enabled)
+                if let stopped = shown.record.stopped.string {
+                    Text("Partial test: \(stopped).").foregroundStyle(.secondary)
+                }
+            } else {
+                Text(hint).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func progress(_ shown: Results) -> String {
+        if model.stopping { return "Stopping and saving" }
+        guard let sector = shown.now.sector.double else { return shown.stage == "seek" ? "Seeking" : "Getting ready" }
+        var parts = ["\((sector * 2048 / 1e9).formatted(.number.precision(.fractionLength(2)))) GB"]
+        if let speed = shown.now.speed_x.double { parts.append("\(speed.formatted(.number.precision(.fractionLength(1))))x") }
+        if let left = shown.now.remaining_s.double {
+            parts.append(left >= 90 ? "\(Int((left / 60).rounded())) min left" : "\(Int(left)) s left")
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+
+struct ReportButtons: View {
+    let path: String?
+
+    var body: some View {
+        if let path {
+            VStack(alignment: .leading, spacing: 8) {
+                Button("Save picture…") { AppModel.shared.savePicture() }
+                HStack {
+                    Button("Open report") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                    Button("Show files") { AppModel.shared.reveal([path]) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Disc quality
+
+struct QualityView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let shown = model.results[.quality] ?? Results()
+        Bench(about: shown.record) {
+            if let reason = shown.unsupported {
+                Unsupported(reason: reason)
+            } else {
+                graphs(shown)
+            }
+        } side: {
+            Headline(tab: .quality, title: shown.record.grade.grade.string, detail: verdict(shown),
+                     hint: "Counts the errors the drive has to correct while it reads. Fewer is better.")
+            DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
+            numbers(shown)
+            options
+            ReportButtons(path: shown.report)
+        }
+    }
+
+    private func verdict(_ shown: Results) -> String {
+        let grade = shown.record.grade
+        let covers = grade.covers.string.map { " Covers \($0)." } ?? ""
+        return (grade.reason.string ?? "") + covers
+    }
+
+    @ViewBuilder private func graphs(_ shown: Results) -> some View {
+        let first = shown.start["first"], second = shown.start["second"]
+        let firstName = first.name.string ?? "PI errors", secondName = second.name.string ?? "PI failures"
+        let sizes = Plot.sizes(sectors: shown.end)
+        let readout: (Int) -> [String] = { column in
+            guard let errors = shown.first[column] ?? shown.second[column].map({ _ in 0 }) else { return [] }
+            var lines = ["\(firstName) \(errors.short), \(secondName) \((shown.second[column] ?? 0).short)",
+                         Plot.place(column, sectors: shown.end)]
+            if let speed = shown.speed[column] { lines.append("read at \(speed.short)x") }
+            return lines
+        }
+        Plot(names: [.init(text: firstName, colour: Ink.first)], note: note(first, shown.now.first_max, shown.record.stats["first"]),
+             marks: [.bars(shown.first, Ink.first)], floor: 40, limit: first.uses.string == "avg" ? nil : first.limit.double ?? 280,
+             ticks: sizes, readout: readout)
+        Plot(names: [.init(text: secondName, colour: Ink.second)], note: note(second, shown.now.second_max, shown.record.stats["second"]),
+             marks: [.bars(shown.second, Ink.second)], floor: (second.limit.double ?? 4) + 1, limit: second.limit.double ?? 4,
+             ticks: sizes, readout: readout)
+            .frame(maxHeight: 190)
+        Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: speedNote(shown),
+             marks: [.line(shown.speed, Ink.speed)], floor: 8, unit: "x", ticks: sizes, readout: readout)
+            .frame(maxHeight: 140)
+    }
+
+    private func note(_ measure: JSON, _ live: JSON, _ final: JSON) -> String {
+        guard let limit = measure.limit.double else { return "" }
+        guard let worst = final.max.double ?? live.double else { return "limit \(limit.short)" }
+        return "worst \(worst.short) \(measure.unit.string ?? ""), limit \(limit.short)"
+    }
+
+    private func speedNote(_ shown: Results) -> String {
+        let speed = shown.record.stats.speed_x
+        guard let start = speed.start.double, let end = speed.end.double else { return "" }
+        return "\(start.short)x to \(end.short)x"
+    }
+
+    private func numbers(_ shown: Results) -> some View {
+        let first = shown.record.stats["first"], second = shown.record.stats["second"]
+        let names = [shown.start["first"].name.string ?? "PI errors", shown.start["second"].name.string ?? "PI failures"]
+        let rows: [(String, Double?, Double?)] = [
+            ("Average", first.average.double, second.average.double),
+            ("Worst", first.max.double ?? shown.now.first_max.double, second.max.double ?? shown.now.second_max.double),
+            ("Total", first.total.double ?? shown.now.first_total.double, second.total.double ?? shown.now.second_total.double),
+            ("Limit", shown.start["first"].limit.double, shown.start["second"].limit.double),
+        ]
+        return Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 5) {
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                ForEach(names, id: \.self) { Text($0).foregroundStyle(.secondary) }
+            }
+            ForEach(rows, id: \.0) { row in
+                GridRow {
+                    Text(row.0).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(row.1?.short ?? "").monospacedDigit()
+                    Text(row.2?.short ?? "").monospacedDigit()
+                }
+            }
+        }
+    }
+
+    /// Speeds that make sense for the disc in the drive.
+    private var speeds: [Int] {
+        let disc = model.disc ?? ""
+        return disc.hasPrefix("CD") ? [8, 16, 24, 32, 40, 48] : disc.hasPrefix("BD") ? [2, 4, 6, 8] : [2, 4, 6, 8, 12, 16]
+    }
+
+    private var options: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+            GridRow {
+                Text("Speed").foregroundStyle(.secondary)
+                Picker("Speed", selection: $model.scanSpeed) {
+                    Text("Recommended").tag(0)
+                    ForEach(speeds, id: \.self) { Text("\($0)x").tag($0) }
+                }
+                .labelsHidden()
+            }
+            GridRow {
+                Text("Scan").foregroundStyle(.secondary)
+                Picker("Scan", selection: $model.scanMegabytes) {
+                    Text("Whole disc").tag(0)
+                    Text("First 100 MB").tag(100)
+                    Text("First 500 MB").tag(500)
+                    Text("First 1 GB").tag(1000)
+                }
+                .labelsHidden()
+            }
+        }
+        .disabled(model.running != nil)
+    }
+}
+
+/// Shown when a drive has no command for error counts.
+struct Unsupported: View {
+    @EnvironmentObject private var model: AppModel
+    let reason: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("No error counts from this drive").font(.system(size: 22, weight: .semibold)).foregroundColor(Ink.label)
+            Text(reason).foregroundColor(Ink.tick).multilineTextAlignment(.center).frame(maxWidth: 420)
+            Button("Check the surface instead") { model.tab = .surface }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Ink.screen)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+// MARK: - Benchmark and surface
+
+/// Read speed across the disc, in x on the left and MB/s on the right.
+struct SpeedPlot: View {
+    let shown: Results
+
+    var body: some View {
+        let oneX = shown.oneX
+        Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: "MB/s on the right",
+             marks: [.line(shown.rate.mapValues { $0 / oneX }, Ink.speed)], floor: 8, unit: "x", right: oneX,
+             ticks: Plot.sizes(sectors: shown.end)) { column in
+            guard let rate = shown.rate[column] else { return [] }
+            return ["\((rate / oneX).short)x, \(rate.short) MB/s", Plot.place(column, sectors: shown.end)]
+        }
+    }
+}
+
+private func speedText(_ speed: JSON) -> String? { speed.x.double.map { "\($0.short)x" } }
+
+struct BenchmarkView: View {
+    @EnvironmentObject private var model: AppModel
+
+    private static let seeks: [(kind: String, name: String, colour: Color)] = [
+        ("random", "Random", Ink.first), ("third", "One third", Ink.second), ("full", "Full disc", Ink.speed),
+    ]
+
+    var body: some View {
+        let shown = model.results[.benchmark] ?? Results()
+        Bench(about: shown.record) {
+            SpeedPlot(shown: shown)
+            seekPlot(shown).frame(maxHeight: 220)
+        } side: {
+            Headline(tab: .benchmark, title: speedText(shown.transfer.average), detail: "average read speed",
+                     hint: "Times a read of the whole disc, then 1,400 seeks. A full DVD takes 10 to 20 minutes.")
+            Rows(title: "Read speed") {
+                Row("Average", rate(shown.transfer.average))
+                Row("Start", speedText(shown.transfer.start))
+                Row("End", speedText(shown.transfer.end))
+                Row("Slowest", speedText(shown.transfer.min))
+                Row("Fastest", speedText(shown.transfer.max))
+            }
+            Rows(title: "Seek time") {
+                ForEach(Self.seeks, id: \.kind) { seek in
+                    Row(seek.name, shown.record.seek[seek.kind].average_ms.double.map { "\($0.short) ms" })
+                }
+            }
+            Rows(title: "Drive") {
+                Row("Burst rate", shown.burst.burst_mb_s.double.map { "\($0.short) MB/s" })
+                Row("Cache", shown.burst.cache_repeats_kb.int.map { "\($0.formatted()) KB" })
+                Row("CPU load", (shown.transfer.cpu_pct.double ?? shown.now.cpu_pct.double).map { "\($0.short)%" })
+                Row("Spin up", shown.spin.spin_up_s.double.map { "\($0.short) s" })
+                Row("Spin down", shown.spin.spin_down_s.double.map { "\($0.short) s" })
+            }
+            ReportButtons(path: shown.report)
+        }
+    }
+
+    private func rate(_ speed: JSON) -> String? { speed.mb_s.double.map { "\($0.short) MB/s" } }
+
+    private func seekPlot(_ shown: Results) -> some View {
+        let marks: [Plot.Marks] = Self.seeks.map { seek in
+            .dots(shown.seeks.filter { $0.kind == seek.kind }.map { (share: $0.share, value: $0.milliseconds) }, seek.colour)
+        }
+        return Plot(names: Self.seeks.map { .init(text: $0.name, colour: $0.colour) }, note: "seek time in ms, by distance",
+                    marks: marks, floor: 200,
+                    ticks: [(0, "no distance"), (0.25, "a quarter"), (0.5, "half"), (0.75, "three quarters"), (1, "whole disc")])
+    }
+}
+
+struct SurfaceView: View {
+    @EnvironmentObject private var model: AppModel
+
+    private static let states: [(key: String, name: String)] = [
+        ("good", "Read normally"), ("slow", "Slow"), ("recovered", "Needed a retry"), ("bad", "Unreadable"),
+    ]
+
+    var body: some View {
+        let shown = model.results[.surface] ?? Results()
+        Bench(about: shown.record) {
+            BlockMap(state: shown.state, sectors: shown.end, names: Self.states.map(\.name))
+            SpeedPlot(shown: shown).frame(maxHeight: 210)
+        } side: {
+            Headline(tab: .surface, title: shown.record.verdict.title.string, detail: shown.record.verdict.reason.string,
+                     hint: "Reads the whole disc to find slow and unreadable areas. Bad ones are read again slowly.")
+            Rows(title: "Areas") {
+                ForEach(Array(Self.states.enumerated()), id: \.element.key) { level, state in
+                    HStack(spacing: 8) {
+                        Drawing { pen, size in BlockMap.draw(level, in: CGRect(origin: .zero, size: size), pen) }
+                        .frame(width: 13, height: 13)
+                        Row(state.name, count(shown, state.key))
+                    }
+                }
+            }
+            Rows(title: "Image check") { imageCheck(shown) }
+            Rows(title: "Read speed") {
+                Row("Average", speedText(shown.transfer.average))
+                Row("Start", speedText(shown.transfer.start))
+                Row("End", speedText(shown.transfer.end))
+            }
+            ReportButtons(path: shown.report)
+        }
+    }
+
+    private func count(_ shown: Results, _ key: String) -> String? {
+        (shown.transfer.regions[key].int ?? shown.counts[key].int).map { "\($0.formatted()) MB" }
+    }
+
+    @ViewBuilder private func imageCheck(_ shown: Results) -> some View {
+        if let result = shown.record.image_check.string {
+            Text(result.prefix(1).uppercased() + result.dropFirst().lowercased() + ".").fontWeight(.medium)
+        }
+        if let image = model.image {
+            Text(image.lastPathComponent).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            HStack {
+                Button("Change") { model.chooseImage() }
+                Button("Remove") { model.image = nil }
+            }
+            .disabled(model.running != nil)
+        } else {
+            Text("Compares every byte with the file you burned.").foregroundStyle(.secondary)
+            Button("Choose image…") { model.chooseImage() }.disabled(model.running != nil)
+        }
+    }
+}
+
+// MARK: - Disc info
+
+struct InfoView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let shown = model.results[.info] ?? Results()
+        if shown.panel.exists {
+            ScrollView {
+                HStack(alignment: .top, spacing: 44) {
+                    VStack(alignment: .leading, spacing: 26) {
+                        table("Disc", shown.panel.disc)
+                        table("Drive", shown.panel.drive)
+                    }
+                    .frame(maxWidth: 460, alignment: .leading)
+                    list("Discs it can use", shown.info.profiles)
+                    list("Features", shown.info.features)
+                    Spacer(minLength: 0)
+                }
+                .padding(24)
+            }
+        } else {
+            VStack(spacing: 8) {
+                if model.running == .info {
+                    ProgressView()
+                    Text("Reading the disc").foregroundStyle(.secondary)
+                } else {
+                    Text(shown.problem ?? "Press Start to read what the disc and the drive say about themselves.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                }
+            }
+        }
+    }
+
+    private func table(_ title: String, _ rows: JSON) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.title2.weight(.semibold))
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 6) {
+                ForEach(Array(rows.array.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        Text(row[0].string ?? "").foregroundStyle(.secondary)
+                        Text(row[1].string ?? "").monospacedDigit().textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the drive can do. Anything in use with this disc is marked.
+    private func list(_ title: String, _ items: JSON) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.title2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(items.array.enumerated()), id: \.offset) { _, item in
+                    HStack(spacing: 7) {
+                        Image(systemName: item.current.bool ? "circle.inset.filled" : "circle")
+                            .font(.system(size: 9))
+                            .foregroundColor(item.current.bool ? Ink.accent : .secondary)
+                        Text(item.name.string ?? "").foregroundColor(item.current.bool ? .primary : .secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(item.current.bool ? "in use now" : "")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Saved results
+
+struct SavedView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Table(model.saved, selection: $model.chosen) {
+                TableColumn("Date") { Text($0.date).monospacedDigit() }.width(150)
+                TableColumn("Test") { Text($0.testName) }.width(90)
+                TableColumn("Disc") { Text($0.disc) }.width(min: 120, ideal: 210)
+                TableColumn("Drive") { Text($0.drive) }.width(min: 120, ideal: 210)
+                TableColumn("Result") { Text($0.verdict).help($0.verdict) }
+            }
+            .contextMenu(forSelectionType: String.self) { paths in
+                if let path = paths.first, paths.count == 1 { Button("Open") { model.open(path) } }
+                if !paths.isEmpty {
+                    Button("Show in Finder") { model.reveal(paths) }
+                    Button("Move to Trash") { model.trash(paths) }
+                }
+            } primaryAction: { paths in
+                if let path = paths.first { model.open(path) }
+            }
+            HStack {
+                Text(model.saved.isEmpty ? "Results are kept here after each test."
+                     : "Choose two to four disc quality scans to put them on one graph.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Show in Finder") { model.reveal(model.chosen) }.disabled(model.chosen.isEmpty)
+                Button("Compare") { model.compare() }.disabled(model.comparable.isEmpty)
+                Button("Open") { if let path = model.chosen.first { model.open(path) } }
+                    .disabled(model.chosen.count != 1 || model.running != nil)
+            }
+            .padding(12)
+        }
+    }
+}
+
+// MARK: - Log
+
+struct LogView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(model.log) { line in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(line.time).foregroundStyle(.secondary)
+                            Text(line.text).textSelection(.enabled)
+                        }
+                        .id(line.id)
+                    }
+                }
+                .font(.system(size: 12).monospacedDigit())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+            .onChange(of: model.log.last?.id) { id in
+                if let id { scroller.scrollTo(id, anchor: .bottom) }
+            }
+        }
+    }
+}

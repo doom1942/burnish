@@ -209,14 +209,15 @@ def _grid_table(header, rows):
 LEFT, RIGHT, TOP, WIDTH = 44, 8, 8, 780
 
 
-def axis_top(needed):
-    """Smallest round maximum that splits into four equal round steps."""
+def axis_top(needed, whole=False):
+    """Smallest round maximum that splits into four equal round steps. `whole`
+    keeps those steps to whole numbers, for counts."""
     if needed <= 0:
         return 4
     scale = 10 ** math.floor(math.log10(needed / 4))
-    for step in (1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10):
-        if 4 * step * scale >= needed and (step * scale >= 1 or scale < 1):
-            return 4 * step * scale
+    for step in (s * scale for s in (1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10)):
+        if 4 * step >= needed and (not whole or step == round(step)):
+            return 4 * step
     return 40 * scale
 
 
@@ -242,7 +243,7 @@ def chart(title, note, end, lines=(), bars=None, limit=None, floor=0, height=150
     base = TOP + height
     values = [v for _c, line in [*lines, *([bars] if bars else [])] for v in line.values()] + \
              [v for _c, pts in dots for _x, v in pts]
-    top = axis_top(max([floor, *(v * 1.05 for v in values)]))
+    top = axis_top(max([floor, *(v * 1.05 for v in values)]), whole=not unit)
     span = WIDTH - LEFT - RIGHT
 
     def y(v): return base - v / top * height
@@ -475,7 +476,8 @@ def compare_page(loaded):
         columns = sorted(set().union(*series))
         tip = {c: [_where(c, end)] + [f"{n}: {num(line[c])}" for (n, _r, _s), line in zip(loaded, series) if c in line]
                for c in columns}
-        charts += chart(title, "highest value in each stretch" if title != "Read speed" else "", end,
+        speed = title == "Read speed"
+        charts += chart(title, "" if speed else "highest value in each stretch", end, unit=" (x)" if speed else "",
                         lines=list(zip(colours, series)), limit=limits.get(title), floor=2, tip=tip)
     rows = [("Grade", *(r["grade"]["grade"] for _n, r, _s in loaded))]
     for part in ("first", "second"):
