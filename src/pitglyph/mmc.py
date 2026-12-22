@@ -1,0 +1,309 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""MMC commands and replies.
+
+Pure functions: command builders return bytes, parsers take bytes. Nothing here
+talks to a drive. Layouts are from MMC-6.
+"""
+
+import struct
+
+SECTOR = 2048
+
+
+# --------------------------------------------------------------------------
+# commands
+
+TEST_UNIT_READY = bytes(6)
+INQUIRY = bytes([0x12, 0, 0, 0, 36, 0])
+READ_CAPACITY = bytes([0x25] + [0] * 9)
+
+
+def get_configuration(alloc=4096):
+    return struct.pack(">BBHBBBHB", 0x46, 0, 0, 0, 0, 0, alloc, 0)
+
+
+def read_disc_information(alloc=34):
+    return struct.pack(">B6xHB", 0x51, alloc, 0)
+
+
+def read_track_information(track=1, alloc=36):
+    return struct.pack(">BBIBHB", 0x52, 1, track, 0, alloc, 0)
+
+
+def read_format_capacities(alloc=252):
+    return struct.pack(">B6xHB", 0x23, alloc, 0)
+
+
+def read_disc_structure(fmt, alloc, blu_ray=False):
+    return struct.pack(">BBIBBHBB", 0xAD, 1 if blu_ray else 0, 0, 0, fmt, alloc, 0, 0)
+
+
+def read_atip(alloc=28):
+    return struct.pack(">BBB4xHB", 0x43, 0x02, 0x04, alloc, 0)
+
+
+def get_write_speeds(alloc=1032):
+    """GET PERFORMANCE type 3: the write speeds this drive offers for this disc."""
+    return struct.pack(">BBI2xHBB", 0xAC, 0, 0, (alloc - 8) // 16, 0x03, 0)
+
+
+def seek(lba):
+    return struct.pack(">BBI4x", 0x2B, 0, lba)
+
+
+def read_10(lba, count):
+    return struct.pack(">BBIBHB", 0x28, 0, lba, 0, count, 0)
+
+
+def start_stop(start):
+    return bytes([0x1B, 0, 0, 0, 0x01 if start else 0x00, 0])
+
+
+def set_streaming():
+    return bytes([0xB6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0])
+
+
+def streaming_limits(kbps, last_lba):
+    """Parameter data for SET STREAMING: this many kB in 1000 ms, whole disc."""
+    return struct.pack(">7I", 0, 0, last_lba, kbps, 1000, kbps, 1000)
+
+
+def set_cd_speed(kbps, cav=False):
+    return struct.pack(">BBHH5xB", 0xBB, 1 if cav else 0, min(kbps, 0xFFFF), 0xFFFF, 0)
+
+
+# --------------------------------------------------------------------------
+# disc types
+
+PROFILES = {
+    0x0000: "No disc", 0x0002: "Removable disc", 0x0008: "CD-ROM",
+    0x0009: "CD-R", 0x000A: "CD-RW", 0x0010: "DVD-ROM",
+    0x0011: "DVD-R sequential", 0x0012: "DVD-RAM",
+    0x0013: "DVD-RW restricted overwrite", 0x0014: "DVD-RW sequential",
+    0x0015: "DVD-R DL sequential", 0x0016: "DVD-R DL layer jump",
+    0x0017: "DVD-RW DL", 0x001A: "DVD+RW", 0x001B: "DVD+R",
+    0x002A: "DVD+RW DL", 0x002B: "DVD+R DL", 0x0040: "BD-ROM",
+    0x0041: "BD-R sequential", 0x0042: "BD-R random", 0x0043: "BD-RE",
+}
+CD = {0x08, 0x09, 0x0A}
+DVD_DASH = {0x11, 0x13, 0x14, 0x15, 0x16, 0x17}
+DVD_PLUS = {0x1A, 0x1B, 0x2A, 0x2B}
+DVD = DVD_DASH | DVD_PLUS | {0x10, 0x12}
+BLU_RAY = {0x40, 0x41, 0x42, 0x43}
+REWRITABLE = {0x0A, 0x12, 0x13, 0x14, 0x17, 0x1A, 0x2A, 0x43}
+
+
+def profile_name(number):
+    return PROFILES.get(number, f"0x{number:04X}")
+
+
+def disc_kind(profile):
+    """"cd", "dvd", "bd" or None."""
+    return ("cd" if profile in CD else "dvd" if profile in DVD else
+            "bd" if profile in BLU_RAY else None)
+
+
+BOOK_TYPES = {0: "DVD-ROM", 1: "DVD-RAM", 2: "DVD-R", 3: "DVD-RW", 9: "DVD+RW",
+              10: "DVD+R", 13: "DVD+RW DL", 14: "DVD+R DL"}
+
+FEATURES = {
+    0x0000: "Profile list", 0x0001: "Core", 0x0002: "Morphing",
+    0x0003: "Removable medium", 0x0004: "Write protect", 0x0010: "Random readable",
+    0x001D: "Multi-read", 0x001E: "CD read", 0x001F: "DVD read",
+    0x0020: "Random writable", 0x0021: "Incremental streaming writable",
+    0x0022: "Sector erasable", 0x0023: "Formattable",
+    0x0024: "Hardware defect management", 0x0025: "Write once",
+    0x0026: "Restricted overwrite", 0x0027: "CD-RW CAV write", 0x0028: "MRW",
+    0x0029: "Enhanced defect reporting", 0x002A: "DVD+RW", 0x002B: "DVD+R",
+    0x002C: "Rigid restricted overwrite", 0x002D: "CD track at once",
+    0x002E: "CD mastering", 0x002F: "DVD-R/-RW write",
+    0x0033: "Layer jump recording", 0x0037: "CD-RW media write support",
+    0x0038: "BD-R pseudo-overwrite", 0x003A: "DVD+RW dual layer",
+    0x003B: "DVD+R dual layer", 0x0040: "BD read", 0x0041: "BD write",
+    0x0042: "Timely safe recording", 0x0050: "HD DVD read", 0x0051: "HD DVD write",
+    0x0080: "Hybrid disc", 0x0100: "Power management", 0x0101: "S.M.A.R.T.",
+    0x0102: "Embedded changer", 0x0104: "Microcode upgrade", 0x0105: "Timeout",
+    0x0106: "DVD CSS", 0x0107: "Real-time streaming", 0x0108: "Drive serial number",
+    0x010A: "Disc control blocks", 0x010B: "DVD CPRM", 0x010C: "Firmware information",
+    0x010D: "AACS", 0x0110: "VCPS", 0x0113: "SecurDisc",
+}
+COPY_PROTECTION = {0: "none", 1: "CSS or CPPM", 2: "CPRM", 3: "AACS"}
+
+
+# --------------------------------------------------------------------------
+# replies
+
+def _ascii(b):
+    return b.decode("ascii", "replace").replace("\x00", " ").strip()
+
+
+def _need(data, size, name):
+    if len(data) < size:
+        raise ValueError(f"short {name} data")
+
+
+def parse_inquiry(data):
+    _need(data, 36, "INQUIRY")
+    return {
+        "peripheral_device_type": data[0] & 0x1F,
+        "vendor": _ascii(data[8:16]),
+        "product": _ascii(data[16:32]),
+        "revision": _ascii(data[32:36]),
+    }
+
+
+def parse_read_capacity(data):
+    _need(data, 8, "READ CAPACITY")
+    last_lba, block_size = struct.unpack(">II", data[:8])
+    return {"blocks": last_lba + 1, "block_size": block_size,
+            "bytes": (last_lba + 1) * block_size}
+
+
+def parse_disc_information(data):
+    _need(data, 24, "READ DISC INFORMATION")
+    return {
+        "disc_status": ("blank", "incomplete", "complete", "other")[data[2] & 0x03],
+        "last_session": ("empty", "incomplete", "reserved/damaged",
+                         "complete")[data[2] >> 2 & 0x03],
+        "erasable": bool(data[2] & 0x10),
+        "first_track": data[3],
+        "sessions": data[9] << 8 | data[4],
+        "first_track_in_last_session": data[10] << 8 | data[5],
+        "last_track": data[11] << 8 | data[6],
+    }
+
+
+def parse_track_information(data):
+    _need(data, 28, "READ TRACK INFORMATION")
+    return {
+        "track_number": data[2],
+        "session_number": data[3],
+        "track_mode": data[5] & 0x0F,
+        "damaged": bool(data[5] & 0x20),
+        "blank": bool(data[6] & 0x40),
+        "track_start_lba": struct.unpack(">I", data[8:12])[0],
+        "next_writable_lba": (struct.unpack(">I", data[12:16])[0]
+                              if data[7] & 0x01 else None),
+        "free_blocks": struct.unpack(">I", data[16:20])[0],
+        "track_size_blocks": struct.unpack(">I", data[24:28])[0],
+    }
+
+
+def parse_format_capacities(data):
+    """Current capacity first, then each size the disc can be formatted to."""
+    _need(data, 12, "READ FORMAT CAPACITIES")
+    end = min(len(data), 4 + data[3])
+    blocks, kind = struct.unpack(">IB", data[4:9])
+    out = [{"current": ("reserved", "unformatted", "formatted", "no media")[kind & 0x03],
+            "blocks": blocks}]
+    for off in range(12, end - 7, 8):
+        blocks, kind = struct.unpack(">IB", data[off:off + 5])
+        out.append({"format_type": kind >> 2, "blocks": blocks})
+    return out
+
+
+def parse_get_configuration(data):
+    _need(data, 8, "GET CONFIGURATION")
+    current_profile = struct.unpack(">H", data[6:8])[0]
+    end = min(len(data), struct.unpack(">I", data[:4])[0] + 4)
+    features, profiles = [], []
+    off = 8
+    while off + 4 <= end:
+        number, flags, size = struct.unpack(">HBB", data[off:off + 4])
+        body = data[off + 4:off + 4 + size]
+        features.append({"feature": number, "name": FEATURES.get(number, f"0x{number:04X}"),
+                         "version": flags >> 2 & 0x0F, "current": bool(flags & 0x01)})
+        if number == 0x0000:
+            for i in range(0, len(body) - 3, 4):
+                profile = struct.unpack(">H", body[i:i + 2])[0]
+                profiles.append({"profile": profile, "name": profile_name(profile),
+                                 "current": bool(body[i + 2] & 0x01)})
+        off += 4 + size
+    return {"current_profile": current_profile,
+            "current_profile_name": profile_name(current_profile),
+            "profiles": profiles, "features": features}
+
+
+def parse_dvd_physical(data):
+    """Disc structure format 00h."""
+    _need(data, 21, "DVD structure")
+    book = data[4] >> 4
+    return {
+        "book_type": BOOK_TYPES.get(book, f"0x{book:X}"),
+        "part_version": data[4] & 0x0F,
+        "layers": (data[6] >> 5 & 0x03) + 1,
+        "opposite_track_path": bool(data[6] & 0x10),
+        "data_start_sector": int.from_bytes(data[9:12], "big"),
+        "data_end_sector": int.from_bytes(data[13:16], "big"),
+        "layer_0_end_sector": int.from_bytes(data[17:20], "big"),
+    }
+
+
+def parse_dvd_copyright(data):
+    """Disc structure format 01h."""
+    _need(data, 6, "DVD copyright")
+    closed = [i + 1 for i in range(8) if data[5] >> i & 1]
+    return {"copy_protection": COPY_PROTECTION.get(data[4], f"0x{data[4]:02X}"),
+            "regions": [r for r in range(1, 9) if r not in closed]}
+
+
+def parse_bca(data):
+    """Disc structure format 03h: the burst cutting area, as hex."""
+    _need(data, 4, "BCA")
+    size = struct.unpack(">H", data[:2])[0] - 2
+    body = data[4:4 + max(size, 0)]
+    return body.hex() if any(body) else "none"
+
+
+def parse_media_id_dash(data):
+    """Disc structure format 0Eh: manufacturer code of a DVD-R or DVD-RW."""
+    _need(data, 35, "DVD lead-in")
+    return _ascii(data[21:27] + data[29:35])
+
+
+def parse_media_id_plus(data):
+    """Disc structure format 11h: manufacturer code of a DVD+R or DVD+RW."""
+    _need(data, 35, "DVD ADIP")
+    return f"{_ascii(data[23:31])}-{_ascii(data[31:34])}-{data[34]:03d}"
+
+
+def parse_media_id_blu_ray(data):
+    """Blu-ray disc structure format 00h: manufacturer code."""
+    _need(data, 116, "Blu-ray disc information")
+    if data[4:6] != b"DI":
+        raise ValueError("no Blu-ray disc information")
+    return f"{_ascii(data[104:110])}-{_ascii(data[110:113])}-{data[115]:03d}"
+
+
+def parse_atip(data):
+    """Manufacturer code of a CD-R or CD-RW: the start time of its lead-in."""
+    _need(data, 11, "ATIP")
+    return f"{data[8]:02d}m{data[9]:02d}s{data[10]:02d}f"
+
+
+def parse_write_speeds(data):
+    """Write speeds in kB/s, fastest first."""
+    _need(data, 8, "GET PERFORMANCE")
+    end = min(len(data), struct.unpack(">I", data[:4])[0] + 4)
+    speeds = {struct.unpack(">I", data[off + 12:off + 16])[0] for off in range(8, end - 15, 16)}
+    return sorted(speeds - {0}, reverse=True)
+
+
+def sense_text(sense):
+    """A sense buffer in words where the meaning is common, else its codes."""
+    if len(sense) < 14 or not any(sense):
+        return "no reason given"
+    key, asc, ascq = sense[2] & 0x0F, sense[12], sense[13]
+    known = {
+        (0x3A, None): "no disc", (0x11, None): "unreadable sector",
+        (0x02, None): "could not find the sector", (0x20, 0x00): "command not supported",
+        (0x21, 0x00): "past the end of the disc", (0x24, 0x00): "option not supported",
+        (0x30, None): "wrong kind of disc", (0x04, 0x01): "still spinning up",
+        (0x57, 0x00): "could not read the table of contents",
+        (0x6F, None): "copy protected",
+    }
+    text = known.get((asc, ascq)) or known.get((asc, None))
+    codes = f"{key:X}/{asc:02X}/{ascq:02X}"
+    return f"{text} ({codes})" if text else f"sense {codes}"

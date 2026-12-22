@@ -44,8 +44,15 @@
  *   Quality scans need this. They send one command per 32 KB of disc, and
  *   letting go of the drive in between lets macOS mount the disc again.
  *
- * --device takes a BSD name (disk5, /dev/rdisk5), an IOKit class and index
- * (IODVDServices/0), or "auto" for the first burner found.
+ * Listing drives, without touching them:
+ *   macscsi --list
+ *   One tab-separated line per burner: selector, IOKit class, BSD name of the
+ *   disc, vendor, product, firmware, disc type, connection. Unknown fields are
+ *   empty.
+ *
+ * --device takes a BSD name (disk5, /dev/rdisk5), a selector from --list
+ * (id:...), an IOKit class and index (IODVDServices/0), or "auto" for the first
+ * burner found.
  *
  * Status line:
  *   STATUS=0x00 SERVICE=0x.. TRANSFERRED=n IOR=0x.. SENSE_HEX=..
@@ -128,6 +135,8 @@ static io_service_t find_drive(const char *spec) {
         class_name[n] = '\0';
         index = strtol(spec + n + 1, NULL, 10);
         match = IOServiceMatching(class_name);
+    } else if (!strncmp(spec, "id:", 3)) {          /* from --list */
+        match = IORegistryEntryIDMatching(strtoull(spec + 3, NULL, 16));
     } else {
         if (strcmp(spec, "auto") != 0) {            /* disk5, /dev/rdisk5 */
             bsd = strncmp(spec, "/dev/", 5) ? spec : spec + 5;
@@ -146,6 +155,74 @@ static io_service_t find_drive(const char *spec) {
     }
     IOObjectRelease(it);
     return found;
+}
+
+/* ---- listing drives --------------------------------------------------- */
+
+/* Copies a string out of a CFString, or an empty string. */
+static void copy_text(CFTypeRef value, char *out, size_t size) {
+    out[0] = '\0';
+    if (value && CFGetTypeID(value) == CFStringGetTypeID())
+        CFStringGetCString((CFStringRef)value, out, (CFIndex)size, kCFStringEncodingUTF8);
+    size_t n = strlen(out);
+    while (n > 0 && out[n - 1] == ' ') out[--n] = '\0';
+    for (char *p = out; *p; p++)
+        if (*p == '\t' || *p == '\n') *p = ' ';
+}
+
+/* Reads one property of the drive, or of the disc below it. */
+static void copy_property(io_service_t service, CFStringRef key, char *out, size_t size) {
+    CFTypeRef value = IORegistryEntrySearchCFProperty(service, kIOServicePlane, key,
+        kCFAllocatorDefault, kIORegistryIterateRecursively);
+    copy_text(value, out, size);
+    if (value) CFRelease(value);
+}
+
+static int list_drives(void) {
+    static const char *const names[] = { "Vendor Name", "Product Name", "Product Revision Level" };
+    io_iterator_t it = IO_OBJECT_NULL;
+    io_service_t service;
+
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, match_burners(), &it) != KERN_SUCCESS)
+        return EXIT_TRANSPORT;
+    while ((service = IOIteratorNext(it)) != IO_OBJECT_NULL) {
+        io_name_t class_name = "";
+        char text[128];
+        uint64_t id = 0;
+        IORegistryEntryGetRegistryEntryID(service, &id);
+        IOObjectGetClass(service, class_name);
+        printf("id:%llx\t%s", (unsigned long long)id, class_name);
+
+        copy_property(service, CFSTR(kIOBSDNameKey), text, sizeof text);
+        printf("\t%s", text);
+
+        CFTypeRef info = IORegistryEntryCreateCFProperty(service, CFSTR("Device Characteristics"),
+                                                         kCFAllocatorDefault, 0);
+        int usable = info && CFGetTypeID(info) == CFDictionaryGetTypeID();
+        for (int i = 0; i < 3; i++) {
+            CFStringRef key = CFStringCreateWithCString(kCFAllocatorDefault, names[i],
+                                                        kCFStringEncodingUTF8);
+            copy_text(usable ? CFDictionaryGetValue((CFDictionaryRef)info, key) : NULL,
+                      text, sizeof text);
+            CFRelease(key);
+            printf("\t%s", text);
+        }
+        if (info) CFRelease(info);
+
+        copy_property(service, CFSTR("Type"), text, sizeof text);
+        printf("\t%s", text);
+
+        info = IORegistryEntryCreateCFProperty(service, CFSTR("Protocol Characteristics"),
+                                               kCFAllocatorDefault, 0);
+        usable = info && CFGetTypeID(info) == CFDictionaryGetTypeID();
+        copy_text(usable ? CFDictionaryGetValue((CFDictionaryRef)info, CFSTR("Physical Interconnect"))
+                         : NULL, text, sizeof text);
+        if (info) CFRelease(info);
+        printf("\t%s\n", text);
+        IOObjectRelease(service);
+    }
+    IOObjectRelease(it);
+    return EXIT_GOOD;
 }
 
 /* ---- opening and closing ---------------------------------------------- */
@@ -359,7 +436,8 @@ static int run_once(Drive *d, UInt8 *cdb, int cdb_len, size_t len, int dir, UInt
 
 static int usage(void) {
     fprintf(stderr,
-        "usage: macscsi --device disk5|IODVDServices/0|auto --session\n"
+        "usage: macscsi --list\n"
+        "       macscsi --device disk5|IODVDServices/0|auto --session\n"
         "       macscsi --device SPEC --cdb HEX [--alloc N] [--dir in|out|none]\n"
         "               [--timeout-ms N] [--data-out FILE] [--data-in FILE]\n"
         "A command is 6, 10, 12 or 16 bytes. Example, INQUIRY:\n"
@@ -376,6 +454,7 @@ int main(int argc, char **argv) {
 
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i], *value = i + 1 < argc ? argv[i + 1] : NULL;
+        if (!strcmp(arg, "--list")) return list_drives();
         if (!strcmp(arg, "--session")) { session = 1; continue; }
         if (!value) return usage();
         i++;

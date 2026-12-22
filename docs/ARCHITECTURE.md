@@ -1,48 +1,16 @@
-# Architecture: ASPI on Windows vs. the macOS equivalents
+# How PitGlyph works
 
-Nero DiscSpeed, Lite-On KProbe and ImgBurn quality scans do two different
-things that are worth separating, because they have very different answers
-on macOS:
+## Reaching the drive
 
-1. **Standard MMC commands** (INQUIRY, READ TOC/Disc Info, transfer-rate
-   reads, seek timing, blank/format, write) — portable protocol, needs a
-   pass-through transport.
-2. **PIE/PIF "quality" numbers** (parity inner/outer errors per sector,
-   jitter, beta) — *not* standard MMC. Each chipset family exposes these
-   through proprietary vendor commands that only that family's firmware
-   implements. This is the chipset-specific part.
+Windows tools send commands to a drive through ASPI, or through SPTI, which
+replaced it. macOS has a direct equivalent in Apple's public `SCSITaskLib`.
 
-## The Windows stack (what DiscSpeed/KProbe use)
-
-```
-DiscSpeed / KProbe / ImgBurn
-        |
-   ASPI32  or  SPTI (IOCTL_SCSI_PASS_THROUGH[_DIRECT])
-        |
-   ATAPI drive (IDE/SATA/USB bridge)
-```
-
-- **ASPI** (Adaptec's old layer, kept alive by drivers) and **SPTI**
-  (built into Windows) both let a user-mode program hand the drive an
-  arbitrary 6/10/12/16-byte CDB and get back the data phase + sense data.
-- For quality scans, the CDBs are **vendor-specific**: Lite-On drives
-  answer proprietary ATAPI commands that dump internal error-counter
-  buffers (KProbe is literally built around Lite-On's diagnostic
-  registers); Pioneer and BenQ have their own vendor command sets, which
-  is why DiscSpeed's quality scan lists supported drives model by model.
-  USB drives can support this too (see "USB drives" below).
-
-## The macOS equivalents
-
-| Layer | Windows analogue | Notes |
+| Layer | Windows | Used here for |
 |---|---|---|
-| **IOKit `SCSITaskDeviceInterface`** (used here, `src/macscsi.c`) | ASPI / SPTI | The direct equivalent: user-space raw CDB pass-through to an ATAPI device (`IODVDServices`, `IOCompactDiscServices`, `IOSCSIPeripheralDeviceType05` services). `ObtainExclusiveAccess()` quiesces the kernel storage driver — and returns *busy* while a volume is mounted, so tests unmount first (`diskutil unmountDisk`, i.e. DiskArbitration). This is the transport cdrtools/libscg (`cdrecord`, `readcd`) and libburn use on macOS. |
-| `MMCDeviceInterface` (IOKit) | SPTI subset | Apple's convenience wrappers for a few safe MMC commands (INQUIRY, tray, mode sense…) without exclusive access. Too limited for diagnostics by itself, but it is the way in: on an optical drive, `SCSITaskDeviceInterface` can only be obtained through it. |
-| **DiskArbitration framework** | Windows volume notifications | Mount/unmount/eject arbitration and callbacks. Control plane only — it cannot send CDBs, but it is what you ask to unmount a disc so `SCSITask` exclusive access succeeds. |
-| `/dev/rdiskN` block device | `\\.\X:` handle | Plain sequential block I/O. Fine for transfer-rate/surface scans (after unmount), useless for vendor commands, and on modern macOS opening it RDWR is often denied even for root unless the volume is unmounted — which is why this project reads via the block device only for bulk scans and uses `SCSITask` for commands. |
-| DiscBurn framework (`DiscBurning` / `DB` classes) | IMAPI (Windows image burning) | Apple's now-private/deprecated burning SPI behind Finder/Disk Utility optical burning. Not a public diagnostics API; not used here. |
-| Raw USB (`IOUSBHost`, DriverKit system extensions) | USB bus-level access | The nuclear option: talk CBW/CSW directly to the USB mass-storage bridge, bypassing the storage stack entirely. On current macOS this needs a DriverKit extension for open access to devices; Not needed here, because `SCSITaskLib` already sends vendor commands. |
-| `drutil` | — | Deprecated CLI; segfaults on unsupported drives. Not used. |
+| `SCSITaskDeviceInterface` | ASPI, SPTI | Everything. Sends any command and returns the data and the error details |
+| `MMCDeviceInterface` | none | The way in: an optical drive only hands out a `SCSITaskDeviceInterface` through this |
+| `diskutil` (DiskArbitration) | volume notifications | Unmounting the disc |
+| `/dev/rdiskN` | `\\.\D:` | Optional plain reads, with no speed control |
 
 ### Opening an optical drive
 
@@ -54,10 +22,10 @@ The calls have to be made in this order:
 3. `GetSCSITaskDeviceInterface()`
 4. `ObtainExclusiveAccess()`
 
-Version 0.1.0 asked step 1 for `kIOSCSITaskDeviceInterfaceID`. The optical
-drive plug-in does not offer that interface, so the call failed with
-`kIOReturnNoResources`. That was mistaken for a macOS 15 restriction. It is
-not one, and no private API is needed.
+Version 0.1 asked step 1 for `kIOSCSITaskDeviceInterfaceID`. The optical drive
+plug-in does not offer that interface, so the call failed with
+`kIOReturnNoResources`. That was mistaken for a macOS 15 restriction. It is not
+one, and no private API is needed.
 
 The same error has a second, unrelated cause. redumper's documentation reports
 it when a program is run from Desktop, Documents or Downloads. `macscsi` looks
@@ -65,37 +33,57 @@ up the underlying error and says so.
 
 ### Holding the drive
 
-When a program releases the drive, macOS sees the disc again and mounts it. A
-scan therefore has to keep one connection from start to finish, which is what
+Step 4 fails while the disc is mounted, so PitGlyph unmounts it first. When a
+program releases the drive, macOS sees the disc again and mounts it. A test
+therefore has to keep one connection from start to finish, which is what
 `macscsi --session` is for: commands in on stdin, replies out on stdout.
-`MMCSession` in `src/pitglyph.py` wraps it.
 
-So the transport question has a clean answer: **`SCSITaskDeviceInterface`
-is macOS's ASPI/SPTI.** Everything DiscSpeed does with standard MMC
-commands can be done through it, and this project's `macscsi` helper is a
-thin, scriptable wrapper around exactly that.
+If the drive cannot be opened, `info` falls back to `dvd+rw-mediainfo` when that
+is installed, and says that it did.
 
-## Error counts (PIE/PIF)
+## The parts
 
-MMC has no command for these, so each chipset family has its own.
+| File | What it does |
+|---|---|
+| `src/macscsi.c` | Talks to IOKit. Lists drives and sends commands |
+| `src/pitglyph/mmc.py` | Builds commands and decodes replies. No I/O |
+| `src/pitglyph/drive.py` | Chooses a drive, unmounts, and holds the connection |
+| `src/pitglyph/info.py` | Drive and disc details |
+| `src/pitglyph/scan.py` | Error counts: vendor drivers, the scan, and grades |
+| `src/pitglyph/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
+| `src/pitglyph/burn.py` | Erasing, burning and simulated writes through `cdrecord` |
+| `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
+| `src/pitglyph/report.py` | Saves and loads results, and draws the web pages |
+| `src/pitglyph/cli.py` | The commands |
 
-### Lite-On and other MediaTek-based drives (implemented)
+## Error counts
+
+MMC has no command for these, so each chipset family has its own. In
+`scan.py`, a family is a `Driver`: which discs it handles, the command for one
+reading, and how to decode the reply. A quality scan asks each driver to take
+one reading and uses the first that works. If none does, the scan says that the
+drive does not report error counts and gives no grade.
+
+### Lite-On and other MediaTek-based drives
 
 | | |
 |---|---|
 | Command | `F3 0E 00 00 00 00 00 00 10 00 00 00`, 16 bytes in |
-| Byte 8 | Sectors per reading. `10h` is 16, one ECC block |
-| Reply 0-3 | Sector number, big-endian |
-| Reply 4-5 | PI errors |
-| Reply 6-7 | PI failures |
+| Byte 8 | On DVDs, sectors per reading: `10h` is 16, one ECC block. Zero on CDs and Blu-ray discs |
+| Reply 0-3 | Position. A sector number, or minutes, seconds and frames in bytes 1-3 on CDs |
+| Reply 4-5 | PI errors, C1 or LDC |
+| Reply 6-7 | PI failures, C2 or BIS |
 
-Seek to the start, then repeat. Each call reads the next block and returns its
-counts. The command only reads, but some drives that do not support it may hang
-until they are unplugged.
+Seek to the start, then repeat. Each call reads the next stretch and returns its
+counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs. The command only
+reads, but some drives that do not support it may hang until they are unplugged.
 
-The command format was learned from QPxTool's Lite-On plug-in. The code here
-was written separately. QPxTool is GPL and this project is Apache-2.0, so its
-code must not be copied in.
+These drives have no command for PO failures (DVD) or CU errors (CD) that anyone
+has published. PitGlyph marks places the drive could not read at all instead.
+
+The command format was learned from QPxTool's Lite-On plug-in. The code here was
+written separately. QPxTool is GPL and this project is Apache-2.0, so its code
+must not be copied in.
 
 ### USB drives
 
@@ -108,52 +96,109 @@ The ASUS SDRW-08D2S-U has USB ID `1c6b:a223`, which the public USB ID list
 assigns to the Lite-On eUAU108. Whether its firmware answers this command has
 not been tested.
 
-### Other chipsets (not implemented)
+### Jitter
+
+Lite-On drives can measure jitter, but nobody seems to have published the
+command. Finding it would take real reverse engineering: capturing USB traffic
+while DiscSpeed runs in a Windows virtual machine with the drive passed through.
+
+### Other chipsets
 
 QPxTool has working plug-ins that show which commands to look at:
 
 | Family | Commands |
 |---|---|
-| BenQ / Philips | `F8`, `F9`, `FD` |
-| NEC / Optiarc | `F3` with sub-commands `01`, `02`, `03` |
-| Pioneer | `3B` / `3C` (WRITE BUFFER / READ BUFFER) |
+| BenQ, Philips | `F8`, `F9`, `FD` |
+| NEC, Optiarc | `F3` with sub-commands `01`, `02`, `03` |
+| Pioneer | `3B` and `3C` (WRITE BUFFER and READ BUFFER) |
 | Plextor | `EA` |
 
-QPxTool does not read jitter from Lite-On drives. Finding that command would
-take real reverse engineering, for example by capturing USB traffic while
-DiscSpeed runs in a Windows virtual machine.
+## Grades
 
-## Testing without a drive
+The limits are the usual guidelines. How the space under them is divided is
+PitGlyph's own choice, not a standard.
 
-`tests/fake_drive.c` stands in for IOKit and answers like a Lite-On-built USB
-writer. It follows the same rules as Apple's plug-in about which interfaces
-exist. `make test` links it with the real `macscsi.c`, which covers everything
-from the command line to the report, including a mounted disc and an unreadable
-block. It cannot prove that a real drive behaves the same way.
+| | DVD PI errors | DVD PI failures | CD C1 | CD C2 | Blu-ray LDC | Blu-ray BIS |
+|---|---|---|---|---|---|---|
+| Judged by | worst 8 ECC blocks | worst ECC block | worst second | worst second | average | worst cluster |
+| Excellent | 70 | 2 | 55 | 0 | 3.25 | 7 |
+| Good | 140 | 3 | 110 | 0 | 6.5 | 11 |
+| Acceptable | 280 | 4 | 220 | 0 | 13 | 15 |
+| Poor | more | more | more | more | more | more |
 
-## Why some operations need the volume unmounted
+A disc gets the best grade for which both of its numbers qualify. A disc the
+drive could not read somewhere is graded Bad whatever its counts.
 
-`ObtainExclusiveAccess()` fails with busy while DiskArbitration has the
-volume mounted, and the kernel re-claims `/dev/rdiskN` the moment the
-disc looks readable. In practice:
+## What has been tested
 
-- `info`/`quality`: unmount first (`--unmount`).
-- bulk scans: unmount, scan the raw device, done. macOS may auto-remount
-  afterwards when it sees a finished filesystem — harmless.
+The simulated drive in `tests/fake_drive.c` stands in for IOKit and answers like
+a Lite-On-built USB writer. It follows the same rules as Apple's plug-in about
+which interfaces exist, and it can be scratched, stuck, mounted or empty.
+`make test` links it with the real `macscsi.c`, which covers everything from the
+command line to the report. It cannot prove that a real drive behaves the same
+way.
 
-## Feature mapping (DiscSpeed/KProbe → PitGlyph)
+**R** has worked on a real drive, **S** only on the simulated one.
 
-| DiscSpeed / KProbe feature | Status here |
+| | CD | DVD | Blu-ray |
+|---|---|---|---|
+| Disc details | S | S | S |
+| Transfer rate and surface, by SCSI commands | S | S | S |
+| Transfer rate and surface, by `/dev/rdisk` | - | R | - |
+| Seek, burst, spindle | S | S | S |
+| Error counts | S | S | S |
+| Erase | S | R | - |
+| Burn | R | R | - |
+
+| Drive | Firmware | Connection | Error counts | Everything else |
+|---|---|---|---|---|
+| ASUS SDRW-08D2S-U | not recorded | USB | not tried yet | Version 0.1: transfer rate by `/dev/rdisk`, erase, burn |
+
+To add a drive, run `pitglyph quality --probe-only` with a disc in it and open an
+issue with what it prints and the first line of `pitglyph info`.
+
+## Events
+
+With `--events`, a command prints one JSON object per line, for programs that
+want to show a test while it runs. The Mac app is built on this and does no
+analysis of its own. Every object has an `event`:
+
+| Event | When | Holds |
+|---|---|---|
+| `drives` | `list` | `drives` |
+| `info` | `info` | `info`, the same as `info --json` |
+| `opening` | the drive is open | `drive` |
+| `unsupported` | the drive does not report error counts | `message`, `detail` |
+| `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
+| `start` | a test begins | `record`, `columns`, and the names and limits of what is measured |
+| `stage` | `benchmark` moves on | `stage`: `seek` or `transfer` |
+| `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
+| `spin`, `burst`, `write_speed` | one result | `result` |
+| `done` | the end | `record`, and `paths` of the saved files |
+| `error` | it could not go on | `message` |
+
+In `progress`, `first`, `second`, `speed`, `rate` and `state` are lists of
+`[column, value]`. A chart has `columns` columns from the start of the disc to
+the end. `rings` is a list of `[ring, class]` for the disc map, from the hub
+outwards.
+
+SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`.
+
+## What DiscSpeed and KProbe do, and what PitGlyph does
+
+| Feature | Here |
 |---|---|
-| Drive/media information panel | ✅ `info` (INQUIRY, profiles/features, disc info, DVD structure incl. manufacturer ID, format capacities, track info, capacity) |
-| Transfer Rate Test (graph, min/avg/max) | ✅ `transfer` (timed 1 MiB raw reads → SVG curve + CSV) |
-| File / ISO read benchmark | ✅ `surface --iso` (same pass, hash-verified) |
-| Surface / read-error scan | ✅ `surface` (bad-block map, error strip) |
-| Seek / access-time test | ✅ `seek` (random reads, avg + inner/middle/outer thirds) |
-| Erase (quick/full) | ✅ `erase` (cdrecord backend over IOKit transport) |
-| Burn test / write emulation | ✅ `burn` (DAO via cdrecord; or growisofs DAO) |
-| Quality scan (PIE/PIF graph) | 🔶 `quality`, for DVDs in Lite-On/MediaTek drives. Tested on a simulated drive, not yet on real hardware |
-| C1/C2 (CD), LDC/BIS (Blu-ray) | ⏳ not implemented |
-| Jitter / beta (Lite-On KProbe) | ⏳ not implemented; the Lite-On command is not publicly documented |
-| Burst / CPU usage tests | ⏳ not implemented (low value on modern hardware) |
-| Native GUI | ⏳ CLI + HTML reports today; SwiftUI app is the roadmap item |
+| Drive and disc details, with features, book type and manufacturer code | `info` |
+| Transfer rate with minimum, maximum, average and CPU load | `benchmark`, `transfer` |
+| Seek time: random, one third, full | `benchmark`, `seek` |
+| Burst rate and cache | `benchmark`, `burst` |
+| Spin-up and spin-down | `benchmark`, `spin`, `info --timing` |
+| Surface scan, with slow retries of bad areas | `surface` |
+| Checking a disc against its image | `surface --iso` |
+| PIE/PIF, C1/C2, LDC/BIS | `quality`, on Lite-On and MediaTek drives |
+| Speed and CLV/CAV for scans | `--speed`, `--cav` |
+| Disc quality grade | `quality` |
+| Comparing scans | `compare` |
+| Quick and full erase | `erase` |
+| Write speed test | `writetest`, as a simulated write |
+| Jitter, beta, PO failures, CU errors | not possible yet, see above |

@@ -1,0 +1,498 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""Saving and loading results, and drawing them as self-contained HTML pages."""
+
+import csv
+import html
+import json
+import math
+import os
+import time
+
+from . import VERSION, bench, mmc
+from .drive import DriveError
+from .info import layer_break
+from .picture import CLASSES, COLUMNS, RINGS, SHAPES, STATES, ScanPicture, TransferPicture
+from .scan import KINDS, Scan, trouble_patches, trouble_spots
+
+
+# --------------------------------------------------------------------------
+# files
+
+def base_name(folder, test, when=None):
+    os.makedirs(folder, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", when or time.localtime())
+    base = os.path.join(folder, f"pitglyph-{test}-{stamp}")
+    path, n = base, 2
+    while os.path.exists(path + ".json"):
+        path, n = f"{base}-{n}", n + 1
+    return path
+
+
+def _write_csv(path, header, rows):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+
+def save_scan(base, record, scan):
+    """Write a quality scan as .csv, .json and .html. Returns the paths."""
+    first, second = scan.kind.columns
+    paths = {"csv": base + ".csv", "json": base + ".json", "html": base + ".html"}
+    _write_csv(paths["csv"], ["sector", first, second, "seconds"],
+               ((a, b, c, f"{t:.4f}") for a, b, c, t in scan.samples))
+    spots = trouble_spots(scan)
+    if spots:
+        paths["spots"] = base + "-spots.csv"
+        _write_csv(paths["spots"], ["sector", first, second, "problem"],
+                   ((s["sector"], "" if s["first"] is None else s["first"],
+                     "" if s["second"] is None else s["second"], s["problem"]) for s in spots))
+    record.update(csv=os.path.basename(paths["csv"]), unreadable=scan.unreadable,
+                  stopped=scan.stopped)
+    with open(paths["json"], "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=2)
+    with open(paths["html"], "w", encoding="utf-8") as f:
+        f.write(quality_page(record, scan))
+    return paths
+
+
+def save_benchmark(base, record, steps=None, seeks=None):
+    """Write a timed test as .csv, .json and .html. Returns the paths."""
+    paths = {"json": base + ".json", "html": base + ".html"}
+    if steps:
+        paths["csv"] = base + ".csv"
+        _write_csv(paths["csv"], ["sector", "sectors", "seconds", "state"],
+                   ((a, n, f"{t:.5f}", state) for a, n, t, state in steps))
+        record["csv"] = os.path.basename(paths["csv"])
+    if seeks:
+        paths["seeks"] = base + "-seeks.csv"
+        _write_csv(paths["seeks"], ["category", "from", "to", "milliseconds"],
+                   ((name, a, b, f"{ms:.2f}") for name, rows in seeks.items() for a, b, ms in rows))
+        record["seeks_csv"] = os.path.basename(paths["seeks"])
+    with open(paths["json"], "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=2)
+    with open(paths["html"], "w", encoding="utf-8") as f:
+        f.write(benchmark_page(record, steps or [], seeks or {}))
+    return paths
+
+
+def _load_old(path):
+    """A CSV file from version 0.1, which only timed reads of /dev/rdisk."""
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    starts = [round(float(r["offset_mb"]) * 512) for r in rows]
+    size = starts[1] - starts[0] if len(starts) > 1 else 512
+    result = bench.Transfer()
+    result.steps = [[at, size, float(r["seconds"]), "good" if r["status"] == "ok" else "bad"]
+                    for at, r in zip(starts, rows)]
+    result.bad = [s[0] for s in result.steps if s[3] == "bad"]
+    bench.mark_slow(result)
+    stats = bench.transfer_stats(result, KINDS["dvd"].sectors_1x)
+    when = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(os.path.getmtime(path)))
+    return {"format": 2, "test": "surface", "version": "0.1", "date": when, "drive": "not recorded",
+            "disc": {"type": "not recorded", "kind": "dvd"}, "end": starts[-1] + size, "reader": "/dev/rdisk",
+            "transfer": stats, "summary": bench.transfer_summary(stats)}, (result.steps, {})
+
+
+def load(path):
+    """Open a saved result from any of its files. Returns (record, data), where
+    data is a Scan for a quality scan, and (steps, seeks) for a timed test."""
+    base = path
+    for ending in ("-spots.csv", "-seeks.csv", ".json", ".csv", ".html"):
+        if base.endswith(ending):
+            base = base[:-len(ending)]
+            break
+    folder = os.path.dirname(base)
+    try:
+        if path.endswith(".csv"):
+            with open(path, encoding="utf-8") as f:
+                if f.readline().strip() == "offset_mb,seconds,mbps,status":
+                    return _load_old(path)
+        with open(base + ".json", encoding="utf-8") as f:
+            record = json.load(f)
+        rows = []
+        if record.get("csv"):
+            with open(os.path.join(folder, record["csv"]), newline="", encoding="utf-8") as f:
+                rows = list(csv.reader(f))[1:]
+        if record["test"] == "quality":
+            scan = Scan.load(KINDS[record["disc"]["kind"]],
+                             ((int(a), int(b), int(c), float(t)) for a, b, c, t in rows),
+                             record.get("unreadable", ()), record.get("stopped"))
+            return record, scan
+        steps = [[int(a), int(n), float(t), state] for a, n, t, state in rows]
+        seeks = {}
+        if record.get("seeks_csv"):
+            with open(os.path.join(folder, record["seeks_csv"]), newline="", encoding="utf-8") as f:
+                for name, a, b, ms in list(csv.reader(f))[1:]:
+                    seeks.setdefault(name, []).append((int(a), int(b), float(ms)))
+        return record, (steps, seeks)
+    except (OSError, LookupError, ValueError, TypeError) as e:
+        raise DriveError(f"{path} is not a saved PitGlyph result ({e})") from e
+
+
+# --------------------------------------------------------------------------
+# page
+
+STYLE = """
+:root{color-scheme:light dark;--page:#fff;--ink:#191919;--soft:#666;--line:#e4e4e4;--track:#ececec;
+--first:#6a4ce2;--second:#f47230;--speed:#00b894;--g1:#d9d1fa;--g2:#a08cf0;--g3:#4b32b5;--over:#dc3c3d;--lost:#191919}
+@media(prefers-color-scheme:dark){:root{--page:#191919;--ink:#efefef;--soft:#9c9c9c;--line:#333;--track:#2c2c2c;
+--first:#9887ef;--second:#e76624;--speed:#00a888;--g1:#41376f;--g2:#7a68cf;--g3:#c9bffa;--over:#eb6263;--lost:#efefef}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:36px 28px 56px}h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:16px;margin:0}p{margin:0}.soft{color:var(--soft)}.lead{max-width:62ch;margin:0 0 28px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:40px;align-items:start}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.chart{margin:0 0 26px;position:relative}.chart header{display:flex;justify-content:space-between;gap:16px;align-items:baseline;margin-bottom:6px}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--soft);font-size:11px;font-variant-numeric:tabular-nums}
+.grid{stroke:var(--line)}.limit{stroke:var(--soft);stroke-width:1.5;stroke-dasharray:6 4}.hair{stroke:var(--ink);opacity:0}
+.tip{position:absolute;pointer-events:none;background:var(--page);border:1px solid var(--line);border-radius:6px;padding:6px 9px;
+font-size:13px;line-height:1.35;opacity:0;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;font-weight:400}
+th{color:var(--soft)}section{margin-top:34px}.wide{overflow-x:auto}.pairs th{width:230px}section h2{margin-bottom:10px}
+.key{display:grid;grid-template-columns:14px 1fr;gap:5px 9px;font-size:13px;margin-top:16px;align-items:center}.key i{width:14px;height:14px;border-radius:3px}
+.notice{border-left:3px solid var(--second);padding:2px 0 2px 12px;margin:0 0 24px}
+.names{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 22px;font-size:14px}.names i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:8px;vertical-align:middle}
+"""
+
+SCRIPT = """
+document.querySelectorAll('.chart[data-at]').forEach(c=>{
+const at=JSON.parse(c.dataset.at),text=JSON.parse(c.dataset.text),s=c.querySelector('svg'),
+h=c.querySelector('.hair'),t=c.querySelector('.tip'),[x0,x1]=[+s.dataset.x0,+s.dataset.x1],w=s.viewBox.baseVal.width;
+let i=-1;const show=n=>{i=Math.max(0,Math.min(at.length-1,n));const x=x0+at[i]*(x1-x0);
+h.setAttribute('x1',x);h.setAttribute('x2',x);h.style.opacity=.5;t.textContent='';
+text[i].forEach((v,k)=>{const d=document.createElement('div');d.textContent=v;if(k)d.className='soft';else d.style.fontWeight=600;t.append(d)});
+const px=x/w*s.clientWidth;t.style.left=(px>s.clientWidth/2?px-t.offsetWidth-12:px+12)+'px';t.style.top='34px';t.style.opacity=1};
+const hide=()=>{h.style.opacity=0;t.style.opacity=0};
+const near=e=>{const r=s.getBoundingClientRect(),f=((e.clientX-r.left)/r.width*w-x0)/(x1-x0);
+let b=0;at.forEach((v,k)=>{if(Math.abs(v-f)<Math.abs(at[b]-f))b=k});show(b)};
+s.addEventListener('pointermove',near);s.addEventListener('pointerleave',hide);
+c.tabIndex=0;c.addEventListener('blur',hide);c.addEventListener('keydown',e=>{
+if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(i+(e.key==='ArrowRight'?1:-1))}})});
+"""
+
+
+def _page(title, lead, body):
+    e = html.escape
+    return (f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>'
+            f'<style>{STYLE}</style></head>\n<body><main><h1>{e(title)}</h1>'
+            f'<p class="soft lead">{e(lead)}</p>\n{body}\n'
+            f'<section class="soft">Made with PitGlyph {VERSION}</section></main>'
+            f'<script>{SCRIPT}</script></body></html>\n')
+
+
+def num(value, places=3):
+    """1234567 as 1,234,567 and 0.250 as 0.25."""
+    text = f"{value:,.{places}f}"
+    return text.rstrip("0").rstrip(".") if places else text
+
+
+def _table(rows):
+    """rows: [(label, value), ...]. Empty values are left out."""
+    return '<div class="wide"><table class="pairs">' + "".join(
+        f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>"
+        for k, v in rows if v not in (None, "", [])) + "</table></div>"
+
+
+def _grid_table(header, rows):
+    head = "".join(f"<th>{html.escape(str(h))}</th>" for h in header)
+    return f'<div class="wide"><table><tr>{head}</tr>' + "".join(
+        "<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in row) + "</tr>" for row in rows) + "</table></div>"
+
+
+# --------------------------------------------------------------------------
+# charts
+
+LEFT, RIGHT, TOP, WIDTH = 44, 8, 8, 780
+
+
+def axis_top(needed):
+    """Smallest round maximum that splits into four equal round steps."""
+    if needed <= 0:
+        return 4
+    scale = 10 ** math.floor(math.log10(needed / 4))
+    for step in (1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10):
+        if 4 * step * scale >= needed and (step * scale >= 1 or scale < 1):
+            return 4 * step * scale
+    return 40 * scale
+
+
+def _gb_ticks(end):
+    total = end * mmc.SECTOR / 1e9
+    unit, size = ("GB", 1) if total >= 1 else ("MB", 1000)
+    top = total * size
+    scale = 10 ** math.floor(math.log10(top))
+    step = next(s * scale for s in (0.1, 0.2, 0.25, 0.5, 1, 2) if top / (s * scale) <= 7)
+    n, out = 0, []
+    while n * step <= top * 1.0001:
+        out.append((n * step / top, f"{n * step:g}"))
+        n += 1
+    out[-1] = (out[-1][0], out[-1][1] + " " + unit)
+    return out
+
+
+def chart(title, note, end, lines=(), bars=None, limit=None, floor=0, height=150, unit="",
+          ticks=None, dots=(), tip=None):
+    """One plot. `bars` is (colour, {column: value}). `lines` is a list of the same.
+    `dots` is [(colour, [(share across, value)])]. `tip` maps a column to lines
+    of text for the readout."""
+    base = TOP + height
+    values = [v for _c, line in [*lines, *([bars] if bars else [])] for v in line.values()] + \
+             [v for _c, pts in dots for _x, v in pts]
+    top = axis_top(max([floor, *(v * 1.05 for v in values)]))
+    span = WIDTH - LEFT - RIGHT
+
+    def y(v): return base - v / top * height
+    def x(column): return LEFT + (column + 0.5) / COLUMNS * span
+    out = [f'<svg viewBox="0 0 {WIDTH} {base + 22}" data-x0="{LEFT}" data-x1="{WIDTH - RIGHT}" role="img" '
+           f'aria-label="{html.escape(title)}. {html.escape(note)}">']
+    for i in range(5):
+        v = top * i / 4
+        out.append(f'<line class="grid" x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+                   f'<text x="{LEFT - 8}" y="{y(v) + 4:.1f}" text-anchor="end">{num(v)}</text>')
+    if bars:
+        path = "".join(f"M{x(c):.1f},{base}V{y(v):.1f}" for c, v in sorted(bars[1].items()) if v)
+        out.append(f'<path d="{path}" stroke="{bars[0]}" stroke-width="{span / COLUMNS + .15:.2f}"/>')
+    for colour, line in lines:
+        path, last = "", None
+        for c, v in sorted(line.items()):
+            path += f"{'L' if last is not None and c - last < COLUMNS / 20 else 'M'}{x(c):.1f},{y(v):.1f}"
+            last = c
+        out.append(f'<path d="{path}" fill="none" stroke="{colour}" stroke-width="2" '
+                   f'stroke-linejoin="round" stroke-linecap="round"/>')
+    for colour, pts in dots:
+        out.append(f'<g fill="{colour}" fill-opacity=".55">' + "".join(
+            f'<circle cx="{LEFT + share * span:.1f}" cy="{y(v):.1f}" r="2.5"/>' for share, v in pts) + "</g>")
+    if limit is not None and limit <= top:
+        out.append(f'<line class="limit" x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{y(limit):.1f}" y2="{y(limit):.1f}"/>')
+    for share, label in ticks or _gb_ticks(end):
+        anchor = "end" if share > 0.97 else "middle" if share > 0.01 else "start"
+        out.append(f'<text x="{LEFT + share * span:.1f}" y="{base + 17}" text-anchor="{anchor}">{label}</text>')
+    out.append(f'<line class="hair" y1="{TOP}" y2="{base}"/></svg><div class="tip"></div>')
+    data = ""
+    if tip:
+        keys = sorted(tip)
+        at = json.dumps([round((c + 0.5) / COLUMNS, 5) for c in keys])
+        data = f" data-at='{at}' data-text='{html.escape(json.dumps([tip[c] for c in keys]), quote=True)}'"
+    return (f'<div class="chart"{data}><header><h2>{html.escape(title)}{html.escape(unit)}</h2>'
+            f'<span class="soft">{html.escape(note)}</span></header>{"".join(out)}</div>')
+
+
+def _where(column, end):
+    sector = int((column + 0.5) / COLUMNS * end)
+    return f"{sector * mmc.SECTOR / 1e6:,.0f} MB, sector {sector:,}"
+
+
+# --------------------------------------------------------------------------
+# the disc map
+
+CLASS_COLOURS = dict(zip(CLASSES, ("--g1", "--g2", "--g3", "--over", "--lost")))
+
+
+def disc_map(picture):
+    inner, outer, _full = SHAPES[picture.kind.key]
+    width = (outer - inner) / RINGS
+    names = [None if r is None else CLASSES[r] for r in picture.rings]
+    out = ['<svg viewBox="-60 -60 120 120" role="img" aria-label="Map of the disc, ring by ring">']
+    start = 0
+    for i in range(1, RINGS + 1):           # one circle for each run of rings of the same class
+        if i == RINGS or names[i] != names[start]:
+            out.append(f'<circle r="{inner + (start + i) / 2 * width:.2f}" fill="none" '
+                       f'stroke="var({CLASS_COLOURS.get(names[start], "--track")})" '
+                       f'stroke-width="{(i - start) * width:.2f}"/>')
+            start = i
+    out.append('<circle r="59.5" fill="none" stroke="var(--line)"/><circle r="7.5" fill="none" stroke="var(--line)"/>'
+               '<circle r="17" fill="none" stroke="var(--line)"/></svg><div class="key">')
+    for name in [c for c in CLASSES if c in names] + (["Not scanned"] if None in names else []):
+        out.append(f'<i style="background:var({CLASS_COLOURS.get(name, "--track")})"></i><span>{name}</span>')
+    return "".join(out) + "</div>"
+
+
+# --------------------------------------------------------------------------
+# pages
+
+def _about(record):
+    disc, speed = record.get("disc") or {}, record.get("speed") or {}
+    return [("Drive", record["drive"]), ("Disc", disc.get("type")),
+            ("Manufacturer code", disc.get("manufacturer_code")),
+            ("Size", f"{disc['blocks'] * mmc.SECTOR / 1e9:.2f} GB" if disc.get("blocks") else None),
+            ("Speed", speed.get("text")), ("Error counts from", record.get("driver")),
+            ("Read with", record.get("reader")), ("Date", record["date"].replace("T", " "))]
+
+
+def quality_page(record, scan):
+    kind, stats, end = scan.kind, record["stats"], record["end"]
+    first, second = stats["first"], stats["second"]
+    picture = ScanPicture(kind, end, layer_break(record["disc"]))
+    picture.add(scan.samples, scan.unreadable)
+    firsts, seconds, speeds = picture.first, picture.second, picture.speed
+    tip = {c: [f"{kind.first} {num(firsts.get(c, 0))}, {kind.second} {num(seconds.get(c, 0))}",
+               _where(c, end)] + ([f"read at {speeds[c]:.1f}x"] if c in speeds else [])
+           for c in sorted(firsts)}
+    averaged = kind.first_uses == "avg"
+    charts = (
+        chart(kind.first, f"{'average' if averaged else 'worst'} "
+                          f"{num(first['average' if averaged else 'max'])} {kind.first_unit}, limit {kind.first_limit:g}",
+              end, bars=("var(--first)", firsts), limit=kind.first_limit, floor=10, tip=tip) +
+        chart(kind.second, f"worst {second['max']:,} {kind.second_unit}, limit {kind.second_limit:g}",
+              end, bars=("var(--second)", seconds), limit=kind.second_limit or None,
+              floor=kind.second_limit + 1, height=110, tip=tip) +
+        (chart("Read speed", f"{stats['speed_x']['start']:g}x to {stats['speed_x']['end']:g}x", end,
+               lines=[("var(--speed)", speeds)], floor=2, height=90, unit=" (x)", tip=tip) if speeds else ""))
+    notice = f'<p class="notice">Partial scan: {html.escape(scan.stopped)}.</p>' if scan.stopped else ""
+    patches, spot_table = trouble_patches(scan), ""
+    if patches:
+        shown = patches[:50]
+        rest = f" {len(patches) - 50:,} smaller ones are left out." if len(patches) > 50 else ""
+        spot_table = (
+            '<section><h2>Trouble spots</h2><p class="soft">Where readings broke a limit or failed, worst '
+            f"first.{rest} The -spots.csv file lists every sector.</p>" +
+            _grid_table(["From", "To", "Sectors", "Bad readings", f"Worst {kind.first}", f"Worst {kind.second}"],
+                        ((f"{p['sector'] * mmc.SECTOR / 1e6:,.1f} MB", f"{p['until'] * mmc.SECTOR / 1e6:,.1f} MB",
+                          f"{p['sector']:,} to {p['until'] - 1:,}",
+                          "unreadable" if p["unreadable"] else f"{p['readings']:,}",
+                          "" if p["unreadable"] else p["first"], "" if p["unreadable"] else p["second"])
+                         for p in shown)) + "</section>")
+    grade = record["grade"]
+    side = f"<div>{disc_map(picture)}</div>"
+    numbers = _grid_table(["", "Total", "Average", "Worst", "Limit", "Over the limit"], (
+        (s["name"], num(s["total"]), num(s["average"]), num(s["max"]), f"{s['limit']:g} {s['unit']}",
+         f"{s['over_limit']:,}") for s in (first, second)))
+    body = (f'{notice}<div class="cols"><div>{charts}</div>{side}</div>'
+            f'<section><h2>Totals</h2>{numbers}</section>{spot_table}'
+            f'<section><h2>Details</h2>{_table(_about(record))}</section>'
+            '<section class="soft"><p style="max-width:70ch">The counts come from the drive\'s own error correction. '
+            'They vary with the drive and the read speed, so compare discs on the same drive at the same speed.</p></section>')
+    pressed = record["disc"].get("profile") in (0x08, 0x10, 0x40)
+    return _page("Damaged disc" if grade["grade"] == "Bad" else
+                 f"{grade['grade']} {'disc' if pressed else 'burn'}",
+                 grade["reason"] + (f" Covers {grade['covers']}." if grade.get("covers") else ""), body)
+
+
+STATE_STYLE = {"good": ("Read normally", "--g1"), "slow": ("Slow", "--g3"),
+               "recovered": ("Needed a retry", "--second"), "bad": ("Unreadable", "--over")}
+
+
+def surface_strip(picture):
+    """The disc from start to end, one cell per stretch, coloured by its worst state."""
+    width = (WIDTH - LEFT - RIGHT) / COLUMNS
+    out = [f'<div class="chart"><header><h2>Surface</h2></header><svg viewBox="0 0 {WIDTH} 26" role="img" '
+           'aria-label="Readability from the start of the disc to the end">']
+    columns = sorted(picture.state.items())
+    start = 0
+    for i in range(1, len(columns) + 1):    # one block for each run of the same state
+        if i == len(columns) or columns[i][1] != columns[start][1]:
+            at, until = columns[start][0], columns[i - 1][0] + 1
+            out.append(f'<rect x="{LEFT + at * width:.2f}" y="0" width="{(until - at) * width:.2f}" height="26" '
+                       f'fill="var({STATE_STYLE[STATES[columns[start][1]]][1]})"/>')
+            start = i
+    out.append('</svg><div class="names" style="margin:10px 0 0">')
+    for name, n in picture.counts.items():
+        if n:
+            label, colour = STATE_STYLE[name]
+            out.append(f'<span><i style="background:var({colour});height:12px;width:12px;border-radius:3px"></i>'
+                       f'{label}: {n:,} MB</span>')
+    return "".join(out) + "</div></div>"
+
+
+def benchmark_page(record, steps, seeks):
+    end, parts, tables = record["end"], [], []
+    transfer = record.get("transfer")
+    if steps and transfer:
+        picture = TransferPicture(end)
+        picture.add(steps)
+        line = picture.rate
+        x1 = KINDS.get((record.get("disc") or {}).get("kind") or "dvd", KINDS["dvd"]).sectors_1x * mmc.SECTOR / 1e6
+        parts.append(chart("Transfer rate", f"average {transfer['average']['mb_s']:g} MB/s ({transfer['average']['x']:g}x)",
+                           end, lines=[("var(--speed)", line)], unit=" (MB/s)", height=200,
+                           tip={c: [f"{v:.2f} MB/s ({v / x1:.1f}x)", _where(c, end)] for c, v in line.items()}))
+        if record["test"] == "surface" or any(s[3] != "good" for s in steps):
+            parts.append(surface_strip(picture))
+        tables.append(("Transfer rate", _table([
+            *((name.capitalize(), f"{transfer[name]['mb_s']:g} MB/s ({transfer[name]['x']:g}x)")
+              for name in ("average", "start", "end", "min", "max")),
+            ("CPU load", f"{transfer['cpu_pct']:g}%" if transfer["cpu_pct"] is not None else None),
+            ("Unreadable blocks", f"{transfer['unreadable_blocks']:,}"),
+            ("Blocks that needed a retry", f"{transfer['recovered_blocks']:,}" if transfer["recovered_blocks"] else None),
+            ("Image check", record.get("image_check"))])))
+    if seeks:
+        colours = ("var(--first)", "var(--second)", "var(--speed)")
+        names = "".join(f'<span><i style="background:{c};height:8px;width:8px;border-radius:50%"></i>{bench.SEEKS[n]}</span>'
+                        for n, c in zip(bench.SEEKS, colours) if seeks.get(n))
+        dots = [(c, [(abs(b - a) / end, ms) for a, b, ms in seeks.get(n, ())]) for n, c in zip(bench.SEEKS, colours)]
+        parts.append(chart("Seek time", "each dot is one seek", end, dots=dots, height=200, unit=" (ms)",
+                           ticks=[(0, "no distance"), (.25, "a quarter"), (.5, "half"), (.75, "three quarters"), (1, "whole disc")]) +
+                     f'<div class="names">{names}</div>')
+        tables.append(("Seek time", _grid_table(["Distance", "Average", "Median", "Longest", "Seeks"], (
+            (bench.SEEKS[n], f"{v['average_ms']:g} ms", f"{v['median_ms']:g} ms", f"{v['max_ms']:g} ms", v["samples"])
+            for n, v in record["seek"].items()))))
+    burst, spin = record.get("burst"), record.get("spin")
+    if burst:
+        tables.append(("Burst rate", _table([("From the drive's cache", f"{burst['burst_mb_s']:g} MB/s"),
+                                             ("Largest repeat served from cache", f"{burst['cache_repeats_kb']} KB")])))
+    if spin:
+        tables.append(("Spindle", _table([("Spin up and read", f"{spin['spin_up_s']:g} s"),
+                                          ("Spin down", f"{spin['spin_down_s']:g} s")])))
+    notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
+    body = notice + "".join(parts) + "".join(f"<section><h2>{t}</h2>{b}</section>" for t, b in tables) + \
+        f"<section><h2>Details</h2>{_table(_about(record))}</section>"
+    title = {"surface": "Surface scan", "transfer": "Transfer rate", "seek": "Seek time",
+             "burst": "Burst rate", "benchmark": "Drive benchmark"}[record["test"]]
+    return _page(title, record["summary"], body)
+
+
+def compare_page(loaded):
+    """Overlay two to four quality scans. loaded: [(name, record, scan), ...]"""
+    kinds = {scan.kind.key for _n, _r, scan in loaded}
+    if len(kinds) > 1:
+        raise DriveError("these scans are of different kinds of disc, so their counts cannot be compared")
+    kind = loaded[0][2].kind
+    colours = ("var(--first)", "var(--second)", "var(--speed)", "var(--ink)")
+    end = max(r["end"] for _n, r, _s in loaded)
+    names = "".join(f'<span><i style="background:{c}"></i>{html.escape(n)}</span>'
+                    for (n, _r, _s), c in zip(loaded, colours))
+
+    pictures = []
+    for _name, record, scan in loaded:
+        pictures.append(ScanPicture(kind, end, layer_break(record["disc"])))
+        pictures[-1].add(scan.samples, scan.unreadable)
+
+    def coarse(columns):        # fewer points, so overlaid lines stay readable
+        out = {}
+        for c, v in columns.items():
+            at = c // 8 * 8 + 4
+            out[at] = max(out.get(at, 0), v)
+        return out
+    plots = {kind.first: [coarse(p.first) for p in pictures],
+             kind.second: [coarse(p.second) for p in pictures],
+             "Read speed": [coarse(p.speed) for p in pictures]}
+    limits = {kind.first: kind.first_limit if kind.first_uses == "max" else None, kind.second: kind.second_limit or None}
+    charts = ""
+    for title, series in plots.items():
+        columns = sorted(set().union(*series))
+        tip = {c: [_where(c, end)] + [f"{n}: {num(line[c])}" for (n, _r, _s), line in zip(loaded, series) if c in line]
+               for c in columns}
+        charts += chart(title, "highest value in each stretch" if title != "Read speed" else "", end,
+                        lines=list(zip(colours, series)), limit=limits.get(title), floor=2, tip=tip)
+    rows = [("Grade", *(r["grade"]["grade"] for _n, r, _s in loaded))]
+    for part in ("first", "second"):
+        s0 = loaded[0][1]["stats"][part]
+        for key, label in (("total", "total"), ("average", "average"), ("max", "worst"), ("over_limit", "over the limit")):
+            values = [r["stats"][part][key] for _n, r, _s in loaded]
+            rows.append((f"{s0['name']}, {label}", num(values[0]),
+                         *(num(v) + (f" ({'+' if v > values[0] else ''}{num(v - values[0])})" if v != values[0] else "")
+                           for v in values[1:])))
+    rows += [("Unreadable places", *(len(s.unreadable) for _n, _r, s in loaded)),
+             ("Worst place", *(f"sector {(trouble_spots(s) or [{'sector': max(s.samples, key=lambda x: (x[2], x[1]))[0]}])[0]['sector']:,}"
+                               for _n, _r, s in loaded)),
+             ("Disc", *(f"{r['disc']['type']}, {r['disc'].get('manufacturer_code') or 'no code'}" for _n, r, _s in loaded)),
+             ("Drive", *(r["drive"] for _n, r, _s in loaded)), ("Speed", *(r["speed"]["text"] for _n, r, _s in loaded)),
+             ("Date", *(r["date"].replace("T", " ") for _n, r, _s in loaded))]
+    same = len({(r["drive"], r["speed"]["requested_x"], r["speed"]["mode"]) for _n, r, _s in loaded}) == 1
+    lead = "Differences are measured from the first scan." + (
+        "" if same else " These scans used different drives or speeds, which changes the counts on its own.")
+    return _page("Scan comparison", lead, f'<div class="names">{names}</div>{charts}<section><h2>Side by side</h2>'
+                 f'{_grid_table(["", *(n for n, _r, _s in loaded)], rows)}</section>')
