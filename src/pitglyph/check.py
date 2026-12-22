@@ -199,7 +199,6 @@ class Check:
         r = self.found["spin"] = bench.spin_test(self.session)
         return True, f"{r['spin_up_s']:g} s to spin up and read, {r['spin_down_s']:g} s to stop"
 
-
     def untested_jitter(self):
         """Ask a Lite-On drive for jitter with the commands OptiScan uses for CDs. What
         comes back has never been checked against a known value, so it is only noted."""
@@ -257,7 +256,7 @@ def run(session, drive, begin, tell, untested=False):
             gone = False
             try:
                 works, detail = step(check)
-            except DriveError as e:
+            except (DriveError, bench.ReadError) as e:
                 works, detail = False, str(e)
                 gone = isinstance(e, NoAnswer) and not e.timed_out
             row(name, works, detail)

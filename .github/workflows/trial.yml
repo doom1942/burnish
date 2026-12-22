@@ -1,0 +1,36 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: pictures of the app while it is being changed. Removed before merging.
+name: trial
+on:
+  push:
+    branches: [real-drives]
+permissions:
+  contents: read
+concurrency:
+  group: trial
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make && make build/macscsi-fake
+      - run: (make app 2>&1 | tail -200) || true
+      - run: |
+          python3 .github/trial-demo.py build/tour/scans
+          (MACSCSI=$PWD/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$PWD/build/tour \
+            build/PitGlyph.app/Contents/MacOS/PitGlyph 2>&1 | tail -60) || true
+      - run: |
+          cd build/tour || exit 0
+          for f in *.png; do
+            case "$f" in
+              given*) echo "PICTURE $f"; base64 -b 4000 -i "$f"; echo "END" ;;
+              *) sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+                 echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END" ;;
+            esac
+          done

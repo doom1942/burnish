@@ -31,21 +31,23 @@ You only do this once.
 You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.
 
-> **PitGlyph is new.** Error counts have only been tested on a simulated drive so
-> far. The tests in the app only read, so they cannot harm a disc. If you try it,
-> please say how it went with **Help > Report This Drive**.
+> **PitGlyph is new.** Error counts have been confirmed on one real drive so far, an
+> ASUS SDRW-08D2S-U. The tests in the app only read, so they cannot harm a disc. If you
+> try it, please run **Drive check** and say how it went with **Help > Report This
+> Drive**.
 
 ## What it does
 
 - **Disc quality** counts the errors your drive corrects while it reads, grades the
   disc, and shows where the weak spots are. Your drive has to report these counts,
-  and [not all do](docs/drives.md).
+  and [not all do](docs/drives.md). A few also measure jitter.
 - **Benchmark** measures read speed across the disc, seek times, burst rate,
   spin-up and CPU load.
 - **Surface** finds slow and unreadable areas, and can check every byte against the
   image you burned.
 - **Disc info** shows what the disc and the drive say about themselves, including
   who made the disc.
+- **Drive check** finds out what works with your drive.
 - **Saved** keeps every result, and puts up to four scans on one graph.
 
 Every test also runs from the [command line](docs/command-line.md), which can erase
@@ -65,8 +67,9 @@ and burn discs too.
 
 ## Taking part
 
-A report about your drive is the most useful thing you can send, and takes a
-minute: **Help > Report This Drive**. Code is welcome too. See
+A report about your drive is the most useful thing you can send, and takes two
+minutes: run Drive check, then choose **Help > Report This Drive**. Code is welcome
+too. See
 [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for anything
 that should stay private.
 
