@@ -20,15 +20,15 @@ macOS. Meanwhile the hardware path that made the Windows tools possible —
 raw MMC command pass-through, ASPI/SPTI — *does* have a macOS equivalent:
 IOKit's `SCSITaskDeviceInterface`. This project builds the diagnostic
 suite on top of it. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for
-the full ASPI-vs-macOS layering and an honest discussion of which
-DiscSpeed features (chipset PIE/PIF quality scans) are and aren't
-reproducible on a given drive.
+the full ASPI-vs-macOS layering and how PIE/PIF quality scans work.
 
 ## Requirements
 
 - macOS (developed on 15.8.3, x86_64; Apple Silicon expected to work)
 - Xcode Command Line Tools (`clang`, for the `macscsi` helper)
 - Python 3.8+ (standard library only — no pip installs)
+- This folder kept outside Desktop, Documents and Downloads. macOS restricts
+  drive access for programs run from there
 - Optional, for `erase`/`burn` backends: `cdrecord` (cdrtools) or
   `growisofs` (dvd+rw-tools), e.g. via MacPorts/Homebrew
 - Optional fallback info source: `dvd+rw-mediainfo`
@@ -37,7 +37,7 @@ reproducible on a given drive.
 
 ```sh
 make            # builds build/macscsi (IOKit SCSITaskDeviceInterface helper)
-make test       # unit tests (parsers, device names, report generation)
+make test       # unit tests, plus end-to-end tests on a simulated drive
 make list       # smoke test: enumerate external drives
 ```
 
@@ -54,8 +54,11 @@ python3 src/pitglyph.py list
 # & manufacturer ID, format capacities, track info, capacity)
 python3 src/pitglyph.py info disk5 --unmount
 
-# Chipset detection + quality-scan capability probe
-python3 src/pitglyph.py quality IODVDServices/0
+# Can this drive report PIE/PIF? If so, scan the first 100 MB, then the
+# whole disc at 8x (the default is 4x). Produces an HTML report, CSV and JSON.
+python3 src/pitglyph.py quality disk5 --unmount --probe-only
+python3 src/pitglyph.py quality disk5 --unmount --mb 100
+python3 src/pitglyph.py quality disk5 --unmount --speed 8
 
 # DiscSpeed-style transfer-rate test + surface scan in one pass,
 # verifying against the ISO you burned (hash compare included).
@@ -68,7 +71,7 @@ python3 src/pitglyph.py surface /dev/rdisk5 --unmount \
 python3 src/pitglyph.py seek /dev/rdisk5 --unmount
 
 # Erase / burn (destructive; --yes required)
-python3 src/pitglyph.py erase disk5 --type fast --yes
+python3 src/pitglyph.py erase --type fast --yes
 python3 src/pitglyph.py burn disk5 disc.iso --speed 4 --yes
 
 # Regenerate a report from a previous scan CSV
@@ -84,13 +87,15 @@ Notes:
   `IODVDServices` transport, which — unlike the `/dev/rdiskN` block
   path — works as a normal user on current macOS. `--dvd-compat-growisofs`
   switches to `sudo growisofs -dvd-compat -dvd-compat` (DAO).
+- `erase`, and `burn` through `cdrecord`, use the drive given by
+  `--cdrecord-dev` (default `IODVDServices/0`) and ignore the disk name.
+  Check that first if more than one optical drive is connected.
 - `macscsi` can be used stand-alone to send any MMC command:
 
   ```sh
-  build/macscsi --device disk5 --cdb 25252525252525252525 \
-      --alloc 0 --dir none                      # TEST UNIT READY-ish example
-  build/macscsi --device disk5 --cdb 12000000002400 \
-      --alloc 36 --dir in --data-out inquiry.bin
+  build/macscsi --device disk5 --cdb 000000000000 --dir none   # TEST UNIT READY
+  build/macscsi --device disk5 --cdb 120000002400 --alloc 36 \
+      --data-out inquiry.bin                                   # INQUIRY
   ```
 
 ## Example output
@@ -99,22 +104,33 @@ Notes:
 — a real scan of a freshly burned DVD-RW (inner-hub region rising to
 outer-edge CAV speeds, zero read errors).
 
-## What about PIE/PIF quality graphs?
+## PIE/PIF quality graphs
 
-Those numbers are not standard MMC: Lite-On, Pioneer and BenQ drives
-expose them through proprietary vendor commands, usually only on specific
-internal ATAPI models, and USB bridges frequently block them. `pitglyph
-quality` detects the chipset family and probes the transport; where a
-drive/bridge does answer vendor commands, the extension point is a
-per-chipset driver issuing CDBs through the same `macscsi` helper.
-Until then, the transfer curve + surface scan are the honest
-media/burner health metrics available on macOS. Details in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+`pitglyph quality` reads PI errors and PI failures from the drive itself, as
+KProbe does. These counts are not part of MMC, so each chipset maker added its
+own command. This tool uses the Lite-On one, which many other MediaTek-based
+drives share. `--probe-only` checks whether a drive answers it.
+
+**Status: tested against a simulated drive only.** No real drive has been
+confirmed yet.
+
+- **PI errors (PIE)** are errors that the first stage of DVD error correction
+  fixed. The usual guideline is at most 280 in any 8 ECC blocks.
+- **PI failures (PIF)** are rows that stage could not fix. The usual guideline
+  is at most 4 in one ECC block.
+
+Counts depend on the drive and read speed as well as the disc, so compare discs
+on the same drive at the same speed.
+
+[QPxTool](https://github.com/speed47/qpxtool) covers more chipsets and also
+has macOS builds, which its maintainer marks as untested. It is a useful
+cross-check. Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Roadmap
 
-- [ ] Per-chipset quality-scan drivers (Lite-On / Pioneer / BenQ) behind
-      the probe framework, gated on empirical vendor-CDB support
+- [ ] Confirm the Lite-On/MediaTek PIE/PIF scan on real drives
+- [ ] CD (C1/C2) and Blu-ray (LDC/BIS) scans, and Lite-On jitter
+- [ ] Quality scans for other chipsets (BenQ, NEC/Optiarc, Pioneer, Plextor)
 - [ ] Read-speed control during scans (retry-at-low-speed surface scan)
 - [ ] SwiftUI app wrapping the CLI core
 - [ ] DiscSpeed-style CD/DVD "file benchmark" and burst tests
