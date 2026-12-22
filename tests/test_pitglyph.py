@@ -33,7 +33,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "src")
 sys.path.insert(0, SRC)
-from pitglyph import bench, burn, cli, drive, drivers, info, mmc, report, scan  # noqa: E402
+from pitglyph import bench, burn, check, cli, drive, drivers, info, mmc, report, scan  # noqa: E402
 from pitglyph.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
 
 FAKE = os.environ.get("MACSCSI_FAKE", os.path.join(HERE, "..", "build", "macscsi-fake"))
@@ -147,6 +147,47 @@ class TestReplies(unittest.TestCase):
         self.assertEqual(mmc.sense_text(bytes(18)), "no reason given")
 
 
+class TestRealDrives(unittest.TestCase):
+    """Answers recorded from real drives. See tests/replies."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(HERE, "replies", "asus-sdrw-08d2s-u.json"), encoding="utf-8") as f:
+            cls.said = json.load(f)
+
+    def reply(self, name):
+        return bytes.fromhex(self.said[name])
+
+    def test_what_an_asus_says_about_itself_and_its_disc(self):
+        self.assertEqual(mmc.parse_inquiry(self.reply("inquiry"))["revision"], "BA01")
+        config = mmc.parse_get_configuration(self.reply("configuration"))
+        self.assertEqual((config["current_profile_name"], len(config["profiles"]), len(config["features"])),
+                         ("DVD+R", 12, 30))
+        self.assertEqual(mmc.parse_disc_information(self.reply("disc_information"))["disc_status"], "complete")
+        self.assertEqual(mmc.parse_track_information(self.reply("track_information"))["track_size_blocks"], 2290352)
+        self.assertEqual(mmc.parse_format_capacities(self.reply("format_capacities")),
+                         [{"current": "formatted", "blocks": 2295104}])
+        self.assertEqual(mmc.parse_write_speeds(self.reply("write_speeds")), [11080, 8310, 5540, 4155])
+        self.assertEqual(mmc.parse_media_id_plus(self.reply("manufacturer_code")), "MBIPG101-R05-001")
+
+    def readings(self, start):
+        driver = drivers.MediaTek(DVD, 2290352)
+        return [driver.decode(bytes.fromhex(r), int(start)) for r in self.said["error_counts"][start]]
+
+    def test_its_readings_are_added_up_eight_at_a_time(self):
+        """It moves on 17 sectors for each reading of 16."""
+        readings = self.readings("0")
+        self.assertEqual([r[0] for r in readings[:4]], [1, 17, 34, 51])
+        whole = scan.Scan.load(DVD, [(*r, i * 0.018) for i, r in enumerate(readings)])
+        sums = [sum(r[1] for r in readings[i:i + 8]) for i in range(0, 40, 8)]
+        self.assertEqual([total for _sector, total in scan.grouped(whole)], sums)
+        stats, picture = scan.statistics_of(whole), ScanPicture(DVD, 2290352)
+        for sample in whole.samples:
+            picture.add([sample])
+        self.assertEqual((stats["first"]["max"], stats["first"]["average"]), (243, sum(sums) / 5))
+        self.assertEqual((picture.first_max, stats["coverage_pct"]), (243, 94.4))
+
+
 class TestGrades(unittest.TestCase):
     def grade(self, kind, first, second, unreadable=0):
         stats = {"first": {"max": first, "average": first}, "second": {"max": second}, "unreadable": unreadable}
@@ -175,6 +216,19 @@ class TestStatistics(unittest.TestCase):
         self.assertEqual((s["first"]["total"], s["first"]["max"], s["second"]["max"]), (16, 8, 6))
         self.assertEqual((s["second"]["over_limit"], s["coverage_pct"]), (1, 100.0))
         self.assertEqual(s["speed_x"]["average"], round(240 / 1.5 / DVD.sectors_1x, 2))
+
+    def test_sums_start_again_after_a_gap(self):
+        samples = [(at, 1, 0, 0) for at in (*range(0, 80, 16), *range(320, 512, 16))]
+        self.assertEqual(scan.grouped(scan.Scan.load(DVD, samples)), [(0, 5), (320, 8), (448, 4)])
+
+    def test_jitter_statistics(self):
+        samples = [(0, 8.0, 2, 1000), (75, 8.04, -1, 998), (150, 8.31, 2, 987), (225, 9.5, 1, 938)]
+        stats = scan.jitter_stats(samples)
+        self.assertEqual((stats["jitter"], stats["beta"]), ({"average": 8.46, "min": 8.0, "max": 9.5},
+                                                            {"average": 1, "min": -1, "max": 2}))
+        spread = stats["histogram"]
+        self.assertEqual((spread["from"], spread["width"], sum(spread["counts"])), (8.0, 0.1, 4))
+        self.assertEqual([i for i, n in enumerate(spread["counts"]) if n], [0, 3, 15])
 
     def test_neighbouring_trouble_is_one_patch(self):
         samples = [(i * 16, 0, 5 if 10 <= i < 14 or i == 500 else 0, i * 0.01) for i in range(600)]
@@ -464,6 +518,30 @@ class TestQuality(Simulated):
         record = self.saved(".json")
         self.assertEqual((record["stopped"], record["unreadable"], record["grade"].get("covers")), (None, [], None))
 
+    def test_a_drive_that_moves_on_further_than_it_counts(self):
+        for blocks in range(4096, 4096 + 18):       # wherever that leaves it at the end of the disc
+            self.use(FAKE_STRIDE=17, FAKE_BLOCKS=blocks)
+            with self.subTest(blocks):
+                self.saving("quality")
+                record = self.saved(".json")
+                self.assertEqual((record["stopped"], record["unreadable"]), (None, []))
+                self.assertEqual(record["stats"]["coverage_pct"], 94.1)
+                rows = self.saved(record["csv"])
+                self.assertEqual([int(r["sector"]) for r in rows], list(range(1, blocks - 15, 17)))
+
+    def test_a_scan_can_cover_a_stretch(self):
+        with connect() as session:
+            session.wait_ready()
+            result = scan.run_scan(session, drivers.MediaTek(DVD, self.BLOCKS), 2048, start=1024)
+        self.assertEqual([s[0] for s in result.samples], list(range(1024, 2048, 16)))
+
+    def test_answers_past_the_end_are_not_counted(self):
+        class Beyond(drivers.MediaTek):
+            def read(self, session, sector):
+                return (sector + 1, 9, 0) if sector < 160 else (4000, 9000, 9000)
+        result = scan.run_scan(Recorder(), Beyond(DVD, 200), 200)
+        self.assertEqual((max(s[1] for s in result.samples), result.unreadable, result.stopped), (9, [], None))
+
 
 class Recorder:
     """Stands in for a drive. Notes each command, and answers from a list of
@@ -499,17 +577,17 @@ class TestDrivers(Simulated):
         self.addCleanup(patcher.stop)
 
     def test_each_family_finds_the_same_errors(self):
-        for disc, blocks in (("dvd", 8192), ("cd", 9000)):
+        for disc, blocks in (("dvd", 8192), ("cd", 9000), ("cdaudio", 9000)):
             for fault in ("", "scratch"):
                 found = {}
-                for maker in self.MAKERS:
+                for maker in self.MAKERS + (() if disc == "dvd" else ("older", "pioneer")):
                     self.use(FAKE_DISC=disc, FAKE_BLOCKS=blocks, FAKE_DRIVE=fault, FAKE_MAKER=maker)
                     self.assertEqual(self.saving("quality")[0], 0)
                     record = self.saved(".json")
                     del record["stats"]["elapsed_s"], record["stats"]["speed_x"]
                     found[record["driver"]] = [record[k] for k in ("stats", "unreadable", "stopped", "grade")]
                 with self.subTest(disc=disc, fault=fault):
-                    self.assertEqual(len(found), len(self.MAKERS))
+                    self.assertEqual(len(found), 6 if disc == "dvd" else 8)
                     first = found["Lite-On / MediaTek"]
                     self.assertEqual({k: v for k, v in found.items() if v != first}, {})
 
@@ -547,6 +625,13 @@ class TestDrivers(Simulated):
                                     "5a003841531000000000", "5a003841531000000002"]),
                 (drivers.Plextor, DVD, ["ea1500010000000001120000", "28000000000000001000",
                                         "ea1600000000000000003400", "ea1700000000000000000000"]),
+                (drivers.LiteOn, CD, ["2b000000000000000000", *(f"df{c}".ljust(24, "0") for c in (
+                                          "a3", "a0000002", "a0", "a0000004", "a0000002", "97")),
+                                      *(f"be00000000{at:02x}00000ff80000" for at in range(0, 75, 15)),
+                                      *(f"df{c}".ljust(24, "0") for c in ("8209", "8205", "97", "a301"))]),
+                (drivers.Pioneer, CD, ["2b000000000000000000",
+                                       "3b02e100000000002000 ff0100000060000000004b0000004b00" + "00" * 16,
+                                       "3c02e100000000002000"]),
                 (drivers.Plextor, CD, ["ea1500010000000000020000",
                                        *(f"be00000000{at:02x}00000ff80000" for at in range(0, 75, 15)),
                                        "ea1601000000000000001a00", "ea1700000000000000000000"]),
@@ -564,6 +649,36 @@ class TestDrivers(Simulated):
             driver.stop(session)
             with self.subTest(family=family.name, kind=kind.key):
                 self.assertEqual(session.sent, expected)
+
+    def test_jitter_commands(self):
+        for kind, start, reads, percent in (
+                (DVD, "ea1510000000000010000000", [f"2800{at:08x}00001000" for at in range(0, 256, 16)], 8.0),
+                (CD, "ea1510010000000000000000", [f"be00000000{at:02x}00000ff80000" for at in range(0, 75, 15)], 12.0)):
+            session = Recorder(("ea16", "00" * 10 + "ffec" "03e8"))      # beta -20, jitter 1000
+            driver = drivers.Plextor(kind, 1000)
+            driver.start_jitter(session)
+            jitter, beta, raw = driver.read_jitter(session, 0)
+            with self.subTest(kind.key):
+                self.assertEqual(session.sent, [start, *reads, "ea1610000000000000001000"])
+                self.assertEqual((round(jitter, 6), beta, raw), (percent, -2, 1000))
+
+    def test_a_clock_that_starts_at_two_seconds(self):
+        """Some drives give the time on the CD itself, where the data starts at 0:02."""
+        driver, times = drivers.MediaTek(CD, 9000), iter(("00000205", "00000300", "00000400"))
+        session = Recorder()
+        session.execute = lambda *a, **k: drive.Reply(0, bytes(18), bytes.fromhex(next(times)).ljust(16, b"\0"))
+        self.assertEqual([driver.read(session, at)[0] for at in (0, 75, 150)], [5, 75, 150])
+
+    def test_answers_that_cannot_be_right_are_left_out(self):
+        self.assertEqual(drivers.MediaTek(BD, 1000).decode(bytes.fromhex("0000002026490001"), 32), (32, None, None))
+        garbage = Recorder(("3c02e1", "00" * 13 + "ffff"))
+        self.assertEqual(drivers.Pioneer(CD, 1000).read(garbage, 75), (75, None, None))
+        self.assertEqual(len(garbage.sent), 4)      # asked twice
+
+    def test_the_same_answer_again_and_again_is_not_support(self):
+        impatient = mock.patch.object(drivers, "PATIENCE", 0.05)
+        with impatient, self.assertRaisesRegex(drivers.NotSupported, "did not move on"):
+            drivers.find_driver(Recorder(), DVD, "", 1000)
 
     def test_a_makers_commands_only_go_to_its_own_drives(self):
         session = Recorder(("f3", sense(5, 0x20)))
@@ -587,6 +702,95 @@ class TestDrivers(Simulated):
             session = Recorder()
             self.assertTrue(drivers.BenQ(DVD, 1000).set_speed(session, x))
             self.assertEqual(session.sent[0], f"f90000000000000004000000 d20a{code}00")
+
+
+class TestCheck(Simulated):
+    def check(self, *args, **env):
+        self.use(**env)
+        self.assertEqual(self.saving("check", *args)[0], 0)
+        record = self.saved(".json")
+        return record, {name: works for name, works, _detail in record["rows"]}
+
+    def test_a_drive_that_can_do_everything(self):
+        record, works = self.check(FAKE_MAKER="plextor")
+        del works["Speed control"]          # the simulated drive is as fast as the computer
+        self.assertEqual(set(works.values()), {True}, record["rows"])
+        self.assertIn("FAKEDISC0001", record["rows"][1][2])
+        self.assertIn("The same place read twice gave 35.9 and 35.9", record["rows"][2][2])
+        self.assertIn("9.08% on average", record["rows"][3][2])
+        page = self.saved(".html")
+        self.assertIn("Drive check", page)
+        self.assertIn("Works", page)
+        code, out, _err = self.cli("show", self.paths(".json")[-1])
+        self.assertEqual(code, 0)
+        self.assertIn("Error counts", out)
+        self.assertEqual(self.cli("report", self.paths(".json")[-1])[0], 0)
+
+    def test_what_the_drive_answered_is_kept(self):
+        record, _works = self.check(FAKE_STRIDE=17)
+        counts = record["found"]["error_counts"]
+        self.assertEqual(counts["sectors_between_readings"], {"17": 719})
+        self.assertEqual([len(p["readings"]) for p in counts["places"]], [121] * 5 + [120])
+        self.assertEqual(counts["places"][-1]["stopped"], None)         # right to the end of the disc
+        f3 = next(c for c in record["commands"] if c["command"].startswith("f30e") and c["times"] > 9)
+        self.assertEqual((f3["times"], len(f3["answers"]), f3["answers"][1][:8]), (121, 40, "00000012"))
+        self.assertFalse([c for c in record["commands"] if c["command"].startswith("28")])      # but not the disc
+
+    def test_the_serial_number_is_not_kept(self):
+        data = bytes.fromhex("00000000" "0000001b" "010b000400000001"
+                             "01080308" + b"SECRET12".hex() + "0107000412345678")
+        clean = check.without_serial_number(data)
+        self.assertEqual((len(clean), b"SECRET" in clean, clean[-4:].hex()), (len(data), False, "12345678"))
+        self.assertEqual(clean.replace(bytes(8), b"SECRET12"), data)
+
+    def test_what_cannot_be_tried(self):
+        for fault, name, expected in (("empty", "Error counts", None), ("blank", "Cache", None), ("", "Jitter", None),
+                                      ("plain", "Error counts", False), ("scratch", "Read speed", True)):
+            with self.subTest(fault):
+                record, works = self.check(FAKE_DRIVE=fault)
+                self.assertIs(works[name], expected, record["rows"])
+                self.assertIs(works["Direct connection"], True)
+
+    def test_speed_control(self):
+        self.use(FAKE_PACE=1, FAKE_BLOCKS=16384)
+        with connect() as session:
+            tried = check.Check(session, drive.pick_drive(None))
+            for step in (tried.disc_details, tried.read_speed):
+                self.assertTrue(step()[0])
+            works, detail = tried.speed_control()
+        self.assertTrue(works, detail)
+        self.assertRegex(detail, r"asked for 4x, it read at [34]\.?\d*x halfway")
+
+    def test_an_audio_cd(self):
+        record, works = self.check(FAKE_DISC="cdaudio", FAKE_BLOCKS=30000)
+        self.assertEqual({works[n] for n in ("Error counts", "Read speed", "Seek time")}, {True}, record["rows"])
+        self.assertEqual(self.saving("surface")[0], 0)
+        self.assertEqual(self.saved(".json")["transfer"]["regions"]["bad"], 0)
+
+    def test_the_untested_command_is_only_sent_if_asked(self):
+        for args, sent in ((), False), (("--untested",), True):
+            record, _works = self.check(*args, FAKE_DISC="cd", FAKE_BLOCKS=30000)
+            self.assertEqual(any(c["command"].startswith("df1b") for c in record["commands"]), sent)
+
+    def test_unplugged_halfway(self):
+        self.use()
+        with connect() as session:
+            real = session.execute
+
+            def gone(cdb, **kw):
+                if cdb[0] == 0x28:
+                    raise drive.NoAnswer(0x04)
+                return real(cdb, **kw)
+            session.execute = gone
+            result, _check = check.run(session, drive.pick_drive(None), lambda *_a: None, lambda *_a: None)
+        self.assertEqual(result["stopped"], "the drive is no longer connected")
+        self.assertEqual(result["rows"][-1][:2], ["Read speed", False])
+
+    def test_events(self):
+        events = [json.loads(line) for line in self.saving("check", "--events")[1].splitlines()]
+        rows = [e["row"] for e in events if e["event"] == "check"]
+        self.assertEqual((events[-1]["event"], events[-1]["record"]["rows"]), ("done", rows))
+        self.assertEqual([e["stage"] for e in events if e["event"] == "stage"], [r[0] for r in rows[1:]])
 
 
 class TestTimed(Simulated):

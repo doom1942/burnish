@@ -15,7 +15,7 @@ import signal
 import sys
 import time
 
-from . import VERSION, bench, burn, drivers, info, mmc, report, scan
+from . import VERSION, bench, burn, check, drivers, info, mmc, report, scan
 from .drive import DriveError, Session, disc_sectors, list_drives, mount_points, pick_drive, release_from_macos
 from .picture import CLASSES, COLUMNS, RINGS, STATES, ScanPicture, TransferPicture
 
@@ -184,6 +184,37 @@ def cmd_info(args, out):
         out.event("info", info=details, panel=info.panel(details))
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# everything, briefly
+
+VERDICTS = {True: "yes", False: "no", None: "-"}
+
+
+def cmd_check(args, out):
+    """Find out what works with a drive. The result can be sent to someone else."""
+    drive = _claim(args, out)
+    out.say(f"Drive: {drive.name}\nThis takes one to two minutes. The disc is only read.")
+    with Session(drive.selector) as session:
+        out.event("start", record={"test": "check", "drive": drive.name})
+
+        def begin(name, share):
+            out.event("stage", stage=name)
+            out.event("progress", share=round(share, 4))
+
+        def tell(name, works, detail):
+            out.event("check", row=[name, works, detail])
+            out.hint(f"{VERDICTS[works]:4} {name:18} {detail}")
+        result, checked = check.run(session, drive, begin, tell, args.untested)
+        out.saving = True
+    disc = (result["details"] or {}).get("disc") or {"type": "no disc"}
+    record = {**_record("check", drive.name, disc, checked.blocks), **result}
+    out.say(record["summary"])
+    if result["stopped"]:
+        out.say(f"Partial check: {result['stopped']}")
+    _finish(out, record, report.save_check(report.base_name(args.out_dir, "check"), record))
     return 0
 
 
@@ -544,7 +575,13 @@ def cmd_compare(args, out):
 def cmd_show(args, out):
     """Load a saved result. Prints a summary, or everything a chart needs."""
     record, data = report.load(args.result)
-    if record["test"] == "quality":
+    if record["test"] == "check":
+        out.event("start", record=record)
+        for name, works, detail in record["rows"]:
+            out.event("check", row=[name, works, detail])
+            out.hint(f"{VERDICTS[works]:4} {name:18} {detail}")
+        out.hint(record["summary"])
+    elif record["test"] == "quality":
         kind = data.kind
         picture = ScanPicture(kind, record["end"], info.layer_break(record["disc"]))
         changes = picture.add(data.samples, data.unreadable)
@@ -572,8 +609,8 @@ def cmd_show(args, out):
 def cmd_report(args, out):
     """Rebuild the HTML page of a saved result."""
     record, data = report.load(args.result)
-    page = report.quality_page(record, data) if record["test"] == "quality" else \
-        report.benchmark_page(record, *data)
+    page = report.check_page(record) if record["test"] == "check" else \
+        report.quality_page(record, data) if record["test"] == "quality" else report.benchmark_page(record, *data)
     path = args.out or os.path.splitext(args.result)[0] + ".html"
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
@@ -652,6 +689,10 @@ def build_parser():
     c = command("info", cmd_info, "drive and disc details")
     c.add_argument("--json", action="store_true")
     c.add_argument("--timing", action="store_true", help="also time spin-up and spin-down")
+
+    c = command("check", cmd_check, "try everything briefly, to see what works with a drive", saves=True)
+    c.add_argument("--untested", action="store_true",
+                   help="also try a jitter command nobody has confirmed. If the drive hangs, unplug it")
 
     c = command("quality", cmd_quality, "error counts across the disc, with a grade", saves=True)
     c.add_argument("--probe-only", action="store_true", help="only check whether the drive can do this")

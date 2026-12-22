@@ -40,6 +40,19 @@ def _ask(session, cdb, size=0, data=b""):
     return r.data
 
 
+def _read_over(session, kind, sector, until):
+    """Read sectors for nothing but their errors, on drives that count while the
+    computer reads. Returns what went wrong, or None."""
+    most, command, size = (15, mmc.read_cd, mmc.CD_SECTOR) if kind.key == "cd" else (16, mmc.read_10, mmc.SECTOR)
+    try:
+        for at in range(sector, until, most):
+            count = min(most, until - at)
+            _ask(session, command(at, count), count * size)
+    except NoReading as e:
+        return e
+    return None
+
+
 def _bcd(byte):
     return (byte >> 4) * 10 + (byte & 0x0F)
 
@@ -53,8 +66,9 @@ def _frames(minute, second, frame):
 
 class Driver:
     name = ""
-    makers = ()     # names in the drive's vendor field. None means any drive
-    kinds = ()      # discs it handles: "cd", "dvd", "bd"
+    makers = ()             # names in the drive's vendor field. None means any drive
+    kinds = ()              # discs it handles: "cd", "dvd", "bd"
+    jitter_sectors = None   # sectors in one jitter reading, if it can measure that
 
     def __init__(self, kind, blocks):
         self.kind, self.blocks = kind, blocks       # sectors on the disc
@@ -73,7 +87,16 @@ class Driver:
 
     def read(self, session, sector):
         """One reading: (sector, first-stage errors, second-stage errors).
-        `sector` is the next one wanted. Drives that keep count ignore it."""
+        `sector` is the next one wanted. Drives that keep count ignore it. The
+        errors are None if the drive's answer makes no sense there."""
+        raise NotImplementedError
+
+    def start_jitter(self, session):
+        """Get ready to measure jitter instead."""
+        raise NotImplementedError
+
+    def read_jitter(self, session, sector):
+        """(jitter in percent, beta in percent, the drive's own number for jitter)"""
         raise NotImplementedError
 
     def stop(self, session):
@@ -90,14 +113,23 @@ class MediaTek(Driver):
     name = "Lite-On / MediaTek"
     makers = None
     kinds = ("dvd", "cd", "bd")
+    ahead = 0       # sectors that the clock on a CD is ahead of the data
 
     def read(self, session, sector):
         dvd = self.kind.key == "dvd"
-        return self.decode(_ask(session, [0xF3, 0x0E, 0, 0, 0, 0, 0, 0, self.kind.step if dvd else 0, 0, 0, 0], 16))
+        return self.decode(_ask(session, [0xF3, 0x0E, 0, 0, 0, 0, 0, 0, self.kind.step if dvd else 0, 0, 0, 0], 16),
+                           sector)
 
-    def decode(self, data):
-        sector, first, second = struct.unpack(">IHH", data[:8])
-        return _frames(*data[1:4]) if self.kind.key == "cd" else sector, first, second
+    def decode(self, data, sector):
+        at, first, second = struct.unpack(">IHH", data[:8])
+        if self.kind.key == "cd":
+            at = _frames(*data[1:4])
+            if not sector:      # the first sector is at zero, or at two seconds as on the disc itself
+                self.ahead = 150 if at >= 150 else 0
+            at -= self.ahead
+        if self.kind.key == "bd" and (first > 9700 or second >= 768):
+            return at, None, None       # more than a cluster can have. Seen in the last one of a disc
+        return at, first, second
 
 
 class LG(MediaTek):
@@ -127,6 +159,44 @@ class LG(MediaTek):
             self._switch(session)
 
 
+class LiteOn(Driver):
+    """CDs in Lite-On drives that refuse F3 0E for them. DF A3 and DF A0 set the
+    counters up, and then they count what the computer reads. DF 82 09 stops them,
+    DF 82 05 returns C1, C2 (2 bytes each) and CU (1 byte), and DF 97 clears them.
+    DF A3 01 ends. Of the names below, several were on drives that Lite-On made."""
+    name = "Lite-On, older CD command"
+    makers = ("LITE-ON", "LITEON", "ATAPI", "PLDS", "SLIMTYPE", "ASUS", "PLEXTOR", "SONY", "TEAC", "OPTIARC")
+    kinds = ("cd",)
+
+    def _command(self, session, *parts):
+        r = session.execute(bytes([0xDF, *parts]).ljust(12, b"\0"), alloc=256)
+        if not r.ok:
+            raise NoReading(r.why, damage=r.sense_key == 0x03)
+        return r.data
+
+    def start(self, session):
+        super().start(session)
+        for parts in ((0xA3,), (0xA0, 0, 0, 2), (0xA0,), (0xA0, 0, 0, 4), (0xA0, 0, 0, 2), (0x97,)):
+            self._command(session, *parts)
+
+    def read(self, session, sector):
+        problem = _read_over(session, self.kind, sector, min(sector + self.kind.step, self.blocks))
+        self._command(session, 0x82, 0x09)
+        data = self._command(session, 0x82, 0x05)
+        self._command(session, 0x97)
+        if problem:
+            raise problem
+        if len(data) < 5:
+            raise NoReading(f"unexpected reply: {data.hex() or 'empty'}")
+        first, second, lost = struct.unpack(">HHB", data[:5])
+        if lost:
+            raise NoReading("errors that could not be corrected", damage=True)
+        return sector, first, second
+
+    def stop(self, session):
+        self._command(session, 0xA3, 0x01)
+
+
 class NEC(MediaTek):
     """NEC and Optiarc drives. The reply is laid out as above. F3 01 starts, F3 02
     sets the interval, F3 03 reads one and F3 0F ends. The interval is in sectors
@@ -144,7 +214,7 @@ class NEC(MediaTek):
         self._command(session, 0x02, interval=75 if self.kind.key == "cd" else 1)
 
     def read(self, session, sector):
-        return self.decode(self._command(session, 0x03, size=8))
+        return self.decode(self._command(session, 0x03, size=8), sector)
 
     def stop(self, session):
         self._command(session, 0x0F, size=8)
@@ -178,13 +248,42 @@ class Asus(Driver):
         self._command(session, 2)
 
 
+class Pioneer(Driver):
+    """CDs in Pioneer drives. WRITE BUFFER to E1h names a stretch of the disc, and
+    READ BUFFER from there returns its C1 and C2. For a DVD the same commands return
+    numbers in units that nobody has published, so those are left out."""
+    name = "Pioneer"
+    makers = ("PIONEER",)
+    kinds = ("cd",)
+
+    def read(self, session, sector):
+        count = min(self.kind.step, self.blocks - sector)
+        order = b"\xff\x01\0\0" + b"".join(n.to_bytes(3, "big") + b"\0" for n in (sector + 0x6000, count, count))
+        for _attempt in range(2):
+            _ask(session, [0x3B, 0x02, 0xE1, 0, 0, 0, 0, 0, 0x20, 0], data=order.ljust(32, b"\0"))
+            data = _ask(session, [0x3C, 0x02, 0xE1, 0, 0, 0, 0, 0, 0x20, 0], 32)
+            first, second = (int.from_bytes(data[at:at + 2], "big") for at in (13, 5))
+            if max(first, second) <= 300:       # QPxTool found that more than this is no count
+                return sector, first, second
+        return sector, None, None
+
+
+# How a Plextor measures jitter: sectors in one reading, and where its scale starts in percent
+PLEXTOR_JITTER = {"dvd": (256, 32), "cd": (75, 36)}
+
+
 class Plextor(Driver):
     """Plextor drives up to the PX-716. EA 15 starts counting, and EA 16 returns
     what was counted while the computer read the disc. EA 17 ends. Later models
-    want a password first, and refuse."""
+    want a password first, and refuse. EA 15 10 and EA 16 10 do the same for jitter
+    and beta."""
     name = "Plextor"
     makers = ("PLEXTOR",)
     kinds = ("dvd", "cd")
+
+    def __init__(self, kind, blocks):
+        super().__init__(kind, blocks)
+        self.jitter_sectors, self.jitter_scale = PLEXTOR_JITTER[kind.key]
 
     def start(self, session):
         cd = self.kind.key == "cd"
@@ -194,16 +293,8 @@ class Plextor(Driver):
         pass            # each reading says where it is
 
     def read(self, session, sector):
-        cd, until, problem = self.kind.key == "cd", min(sector + self.kind.step, self.blocks), None
-        try:
-            if cd:
-                for at in range(sector, until, 15):
-                    count = min(15, until - at)
-                    _ask(session, mmc.read_cd(at, count), count * mmc.CD_SECTOR)
-            else:
-                _ask(session, mmc.read_10(sector, until - sector), (until - sector) * mmc.SECTOR)
-        except NoReading as e:
-            problem = e
+        cd = self.kind.key == "cd"
+        problem = _read_over(session, self.kind, sector, min(sector + self.kind.step, self.blocks))
         # Asking also starts the next count from zero, so it is done either way
         size = 0x1A if cd else 0x34
         data = _ask(session, [0xEA, 0x16, int(cd), 0, 0, 0, 0, 0, 0, 0, size, 0], size)
@@ -214,6 +305,18 @@ class Plextor(Driver):
         if any(lost):
             raise NoReading("errors that could not be corrected", damage=True)
         return sector, first, second
+
+    def start_jitter(self, session):
+        cd = self.kind.key == "cd"
+        _ask(session, [0xEA, 0x15, 0x10, int(cd), 0, 0, 0, 0, 0 if cd else 0x10, 0, 0, 0])
+
+    def read_jitter(self, session, sector):
+        """The drive's number for jitter falls as jitter rises. The scale is QPxTool's."""
+        problem = _read_over(session, self.kind, sector, min(sector + self.jitter_sectors, self.blocks))
+        beta, raw = struct.unpack_from(">hH", _ask(session, [0xEA, 0x16, 0x10, 0, 0, 0, 0, 0, 0, 0, 0x10, 0], 16), 10)
+        if problem:
+            raise problem
+        return self.jitter_scale - 0.024 * raw, beta / 10, raw
 
     def stop(self, session):
         _ask(session, [0xEA, 0x17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -286,7 +389,23 @@ class BenQ(Driver):
 
 
 # In the order they are tried
-DRIVERS = (Plextor, BenQ, NEC, Asus, LG, MediaTek)
+DRIVERS = (Plextor, BenQ, NEC, Asus, Pioneer, LG, MediaTek, LiteOn)
+
+
+PATIENCE = 2        # seconds
+
+
+def _moves_on(session, driver, sector):
+    """Whether the next reading comes from further along the disc. A drive may take a
+    command it does not really know, and give the same empty answer every time."""
+    until = time.monotonic() + PATIENCE
+    while time.monotonic() < until:
+        try:
+            if driver.read(session, sector + driver.kind.step)[0] > sector:
+                return True
+        except NoReading as e:
+            return e.damage
+    return False
 
 
 def find_driver(session, kind, maker, blocks):
@@ -300,7 +419,10 @@ def find_driver(session, kind, maker, blocks):
         session.before_closing = driver.stop
         try:
             driver.start(session)
-            return driver, driver.read(session, 0)
+            reading = driver.read(session, 0)
+            if blocks < 4 * kind.step or _moves_on(session, driver, reading[0]):
+                return driver, reading
+            refusals.append(f"{driver.name}: it answered, but did not move on across the disc")
         except NoReading as e:
             if e.damage:
                 return driver, None

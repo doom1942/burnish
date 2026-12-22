@@ -77,6 +77,16 @@ def save_benchmark(base, record, steps=None, seeks=None):
     return paths
 
 
+def save_check(base, record):
+    """Write a drive check as .json and .html. Returns the paths."""
+    paths = {"json": base + ".json", "html": base + ".html"}
+    with open(paths["json"], "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=1)
+    with open(paths["html"], "w", encoding="utf-8") as f:
+        f.write(check_page(record))
+    return paths
+
+
 def _load_old(path):
     """A CSV file from version 0.1, which only timed reads of /dev/rdisk."""
     with open(path, newline="", encoding="utf-8") as f:
@@ -97,7 +107,8 @@ def _load_old(path):
 
 def load(path):
     """Open a saved result from any of its files. Returns (record, data), where
-    data is a Scan for a quality scan, and (steps, seeks) for a timed test."""
+    data is a Scan for a quality scan, (steps, seeks) for a timed test, and None
+    for a drive check."""
     base = path
     for ending in ("-spots.csv", "-seeks.csv", ".json", ".csv", ".html"):
         if base.endswith(ending):
@@ -111,6 +122,8 @@ def load(path):
                     return _load_old(path)
         with open(base + ".json", encoding="utf-8") as f:
             record = json.load(f)
+        if record["test"] == "check":
+            return record, None
         rows = []
         if record.get("csv"):
             with open(os.path.join(folder, record["csv"]), newline="", encoding="utf-8") as f:
@@ -513,6 +526,20 @@ def benchmark_page(record, steps, seeks):
     title = {"surface": "Surface scan", "transfer": "Transfer rate", "seek": "Seek time",
              "burst": "Burst rate", "benchmark": "Drive benchmark"}[record["test"]]
     return _page(title, record["summary"], body)
+
+
+def check_page(record):
+    """What works with a drive."""
+    marks = {True: "Works", False: "Does not work", None: "Not tried"}
+    rows = [(name, marks[works], detail) for name, works, detail in record["rows"]]
+    notice = f'<p class="notice">Partial check: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
+    about = [*_about(record), ("Connection", record["connection"]), ("Mac", record["computer"]),
+             ("PitGlyph", record["version"])]
+    body = (f'{notice}<section>{_grid_table(["", "", ""], rows)}</section>'
+            f"<section><h2>Details</h2>{_table(about)}</section>"
+            '<section class="soft"><p style="max-width:70ch">The .json file next to this page also holds what the '
+            "drive answered, without its serial number or anything from the disc.</p></section>")
+    return _page("Drive check", record["summary"], body)
 
 
 def compare_page(loaded):

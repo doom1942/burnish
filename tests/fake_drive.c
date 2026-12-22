@@ -12,8 +12,10 @@
  * like a Lite-On-built USB DVD writer holding a finalised DVD-RW.
  *
  * FAKE_MAKER chooses whose way of reporting errors the drive uses: plextor, benq,
- * nec, asus or lg. Unset means Lite-On's.
- * FAKE_DISC chooses the disc: dvd (default, a DVD-RW), cd (a CD-R), cdrw or bd.
+ * nec, asus, pioneer or lg. Unset means Lite-On's, and older is a Lite-On that
+ * wants its older commands for CDs.
+ * FAKE_DISC chooses the disc: dvd (default, a DVD-RW), cd (a CD-R), cdaudio, cdrw
+ * or bd.
  * FAKE_BLOCKS sets its size in 2048-byte sectors (default 65536).
  * FAKE_DRIVE selects a fault:
  *   plain    rejects the Lite-On/MediaTek error-count command
@@ -31,6 +33,8 @@
  * FAKE_DISC_FILE names the file that holds what is on a rewritable or writable
  * disc. Without the file the disc is blank. Burning writes to it and erasing
  * removes it. In a simulated burn it must not change.
+ * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
+ * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
  * FAKE_PACE makes the drive take time, as a multiple of real speed: 1 is real
  * time, 60 is a minute of disc per second. Unset means instant.
  */
@@ -65,6 +69,7 @@ static int made_by(const char *maker) {
 static const char *drive_name(void) {
     return made_by("plextor") ? "PLEXTOR DVDR   PX-716A  FAKE" : made_by("benq") ? "BENQ    DVD DD DW1640   FAKE" :
            made_by("nec") ? "_NEC    DVD_RW ND-4550A FAKE" : made_by("asus") ? "ASUS    DRW-1612BL      FAKE" :
+           made_by("pioneer") ? "PIONEER DVD-RW  DVR-112 FAKE" : made_by("older") ? "PLDS    DVD-RW DS8A5SH  FAKE" :
            made_by("lg") ? "HL-DT-STBD-RE BU40N     FAKE" : "ASUS    SDRW-08D2S-U    FAKE";
 }
 static int disc_is(const char *kind) {
@@ -79,7 +84,7 @@ static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 
 
 static uint32_t position;
 static int testing;             /* a maker's test mode is on */
-static int start_of_count = -1; /* first sector read since the last error counts, on a Plextor */
+static int start_of_count = -1; /* first sector read since the last error counts, on drives that count those */
 static uint32_t speed_kbps;     /* 0 = the drive's own choice */
 static int attention = 1;       /* first command after a disc change fails */
 
@@ -120,6 +125,10 @@ static double read_kbps(uint32_t lba) {
 
 /* The errors in one reading: more towards the edge, and one bad patch. */
 static uint32_t step(void) { return disc_is("cd") ? 75 : disc_is("bd") ? 32 : 16; }
+static uint32_t stride(void) {
+    const char *s = getenv("FAKE_STRIDE");
+    return s ? (uint32_t)strtoul(s, NULL, 10) : step();
+}
 static void count_errors(uint32_t at, uint32_t *first, uint32_t *second) {
     uint32_t noise = (at / step() * 2654435761u) >> 24;
     int mark = at / 1600 == disc_blocks() / 1600 * 2 / 3;
@@ -223,7 +232,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
 /* Runs one command. Returns the SCSI status and sets *n to the reply length. */
 static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, size_t *n,
                          uint8_t sense[18]) {
-    static const int length_by_group[8] = { 6, 10, 10, 0, 16, 12, 0, 12 };
+    static const int length_by_group[8] = { 6, 10, 10, 0, 16, 12, 12, 12 };
     static uint32_t head, cache_start, cache_end;         /* last read, and the 1 MB before it */
     uint8_t r[4096] = { 0 };
     size_t len = 0, asked = 0;
@@ -254,7 +263,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         put32(r, disc_blocks() - 1); put32(r + 4, 2048);
         len = asked = 8; break;
     case 0x2B:                                            /* SEEK */
-        position = get32(c + 2); return 0;
+        position = get32(c + 2) + (stride() > step()); return 0;
     case 0x46:                                            /* GET CONFIGURATION */
         len = features(r, c[2] << 8 | c[3], (c[1] & 3) == 2);
         asked = c[7] << 8 | c[8]; break;
@@ -273,6 +282,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         uint32_t lba = get32(c + 2), count = c[7] << 8 | c[8];
         size_t size = whole ? 2352 : 2048;
         if (whole && (!disc_is("cd") || c[9] != 0xF8)) return check_condition(sense, 5, 0x24, 0);
+        if (!whole && disc_is("cdaudio")) return check_condition(sense, 5, 0x64, 0);
         if (fault("blank") || lba + count > disc_blocks()) return check_condition(sense, 5, 0x21, 0);
         int cached = lba >= cache_start && lba + count <= cache_end;
         if (!cached) {
@@ -325,7 +335,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         if (nec && c[1] == 0x02 && testing) return c[8] == (disc_is("cd") ? 75 : 1) ? 0 : check_condition(sense, 5, 0x24, 0);
         if (nec && c[1] == 0x0F && testing) { testing = 0; len = asked = 8; break; }
         if (fault("plain") || (nec ? c[1] != 0x03 || !testing :
-                               !(made_by("") || (made_by("lg") && testing)) || c[1] != 0x0E
+                               !(made_by("") || (made_by("older") && !disc_is("cd")) || (made_by("lg") && testing)) || c[1] != 0x0E
                                || c[8] != (disc_is("dvd") ? 16 : 0)))
             return check_condition(sense, 5, 0x20, 0);
         if (position + step() > disc_blocks())
@@ -337,7 +347,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         else put32(r, position);
         put16(r + 4, first);
         put16(r + 6, second);
-        if (!(fault("stuck") && position >= disc_blocks() / 2)) position += step();
+        if (!(fault("stuck") && position >= disc_blocks() / 2)) position += stride();
         len = asked = nec ? 8 : 16; break;
     }
     case 0x5A: {                                          /* ASUS error counts, inside a MODE SENSE */
@@ -353,13 +363,53 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         if (disc_is("cd")) { put_time(r + 5, position, 0); position += step(); }
         len = asked = 8; break;
     }
+    case 0xDF: {                                          /* Lite-On, for CDs: the same, with other commands */
+        static int ready, held;
+        uint32_t first = 0, second = 0;
+        if (!made_by("older")) return check_condition(sense, 5, 0x20, 0);
+        if (!disc_is("cd")) return check_condition(sense, 5, 0x30, 0);
+        len = asked = 256;
+        if (c[1] == 0xA3) { testing = 0; ready = 0; break; }
+        if (c[1] == 0xA0) { if (++ready == 4) testing = 1; break; }
+        if (!testing) return check_condition(sense, 5, 0x24, 0);
+        if (c[1] == 0x97) { start_of_count = -1; held = 0; break; }
+        if (c[1] == 0x82 && c[2] == 0x09) { held = 1; break; }
+        if (c[1] != 0x82 || c[2] != 0x05 || !held) return check_condition(sense, 5, 0x24, 0);
+        if (start_of_count >= 0) count_errors((uint32_t)start_of_count, &first, &second);
+        put16(r, first); put16(r + 2, second);
+        break;
+    }
+    case 0x3B: case 0x3C: {                               /* Pioneer: WRITE BUFFER asks, READ BUFFER answers */
+        static uint32_t wanted;
+        uint32_t first, second;
+        if (!made_by("pioneer") || c[1] != 2 || c[2] != 0xE1 || c[8] != 32) return check_condition(sense, 5, 0x24, 0);
+        if (c[0] == 0x3B) {
+            wanted = get32(d + 3) - 0x6000;
+            return cap == 32 && d[0] == 0xFF && d[1] == 1 && d[10] == d[14] ? 0 : check_condition(sense, 5, 0x26, 0);
+        }
+        if (damaged_reading(wanted, step())) return check_condition(sense, 3, 0x11, 0);
+        count_errors(wanted, &first, &second);
+        put16(r + 13, first); put16(r + 5, second);
+        len = asked = 32; break;
+    }
     case 0xEA: {                                          /* Plextor: counts what is read in between */
+        static int jitter;
         int cd = disc_is("cd");
         uint32_t first = 0, second = 0;
         if (!made_by("plextor")) return check_condition(sense, 5, 0x20, 0);
-        if (c[1] == 0x15 && c[3] == 1 && c[8] == !cd && c[9] == (cd ? 0x02 : 0x12)) { testing = 1; return 0; }
+        if (c[1] == 0x15 && c[2] == 0x10 && c[3] == cd && c[8] == (cd ? 0 : 0x10)) { testing = jitter = 1; return 0; }
+        if (c[1] == 0x15 && c[3] == 1 && c[8] == !cd && c[9] == (cd ? 0x02 : 0x12)) { testing = 1; jitter = 0; return 0; }
         if (c[1] == 0x17 && testing) { testing = 0; return 0; }
-        if (c[1] != 0x16 || c[2] != cd || !testing) return check_condition(sense, 5, 0x24, 0);
+        if (c[1] == 0x16 && c[2] == 0x10 && testing && jitter) {
+            /* jitter from 8% at the start to 10% at the edge, and beta from 4% to -2% */
+            double across = start_of_count < 0 ? 0 : (double)start_of_count / disc_blocks();
+            int wobble = start_of_count < 0 ? 0 : (int)((uint32_t)start_of_count / 256 * 2654435761u >> 27) - 16;
+            put16(r + 10, (uint32_t)(int)(40 - 60 * across) & 0xFFFF);
+            put16(r + 12, (uint32_t)(((cd ? 28 : 24) - 2 * across) / 0.024) + (uint32_t)wobble);
+            start_of_count = -1;
+            len = asked = 16; break;
+        }
+        if (c[1] != 0x16 || c[2] != cd || !testing || jitter) return check_condition(sense, 5, 0x24, 0);
         if (start_of_count >= 0) count_errors((uint32_t)start_of_count, &first, &second);
         start_of_count = -1;
         if (cd) { put16(r + 10, first); put16(r + 16, first); put16(r + 22, second); }
@@ -539,7 +589,8 @@ CFTypeRef IORegistryEntrySearchCFProperty(io_registry_entry_t entry, const io_na
     if (fault("empty")) return NULL;
     if (CFEqual(key, CFSTR(kIOBSDNameKey))) return CFRetain(entry == DRIVE ? CFSTR("disk5") : CFSTR("disk6"));
     if (CFEqual(key, CFSTR("Type")))
-        return CFRetain(disc_is("cdrw") ? CFSTR("CD-RW") : disc_is("cd") ? CFSTR("CD-R") : disc_is("bd") ? CFSTR("BD-R") : CFSTR("DVD-RW"));
+        return CFRetain(disc_is("cdrw") ? CFSTR("CD-RW") : disc_is("cd") ? CFSTR("CD-R") : disc_is("bd") ? CFSTR("BD-R") :
+                        CFSTR("DVD-RW"));
     return NULL;
 }
 CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef key,
