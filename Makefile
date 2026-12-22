@@ -9,7 +9,7 @@ FAKE    := $(BUILD)/macscsi-fake
 PY      := python3
 CLI     := src/pitglyph.py
 
-.PHONY: all helper test list info quality clean
+.PHONY: all helper test list info quality benchmark surface clean
 
 all: helper
 
@@ -27,18 +27,12 @@ $(FAKE): src/macscsi.c tests/fake_drive.c
 test: $(FAKE)
 	$(PY) -m unittest discover -s tests -v
 
+# With more than one drive connected, say which: make quality DEVICE=disk5
 list: helper
 	$(PY) $(CLI) list
 
-info: helper
-	$(PY) $(CLI) info $(DEVICE)
-
-quality: helper
-	$(PY) $(CLI) quality $(DEVICE) --unmount
-
-# Example (ASUS slim USB drive on IODVDServices/0):
-#   make DEVICE=disk5 info
-#   $(PY) src/pitglyph.py surface /dev/rdisk5 --unmount --iso disc.iso --seek
+info quality benchmark surface: helper
+	$(PY) $(CLI) $@ $(DEVICE) --unmount
 
 clean:
-	rm -rf $(BUILD) __pycache__ src/__pycache__ tests/__pycache__
+	rm -rf $(BUILD) src/__pycache__ src/pitglyph/__pycache__ tests/__pycache__

@@ -1,8 +1,8 @@
 # Contributing to PitGlyph
 
-Thanks for stopping by. PitGlyph is a clean-room macOS reimplementation of the
-Nero DiscSpeed / Lite-On KProbe *workflow* — contributions that help it read
-and judge optical media on macOS are welcome.
+Thanks for stopping by. PitGlyph is an independent macOS reimplementation of the
+Nero DiscSpeed / Lite-On KProbe *workflow*. Contributions that help it read and
+judge optical media on macOS are welcome.
 
 ## Licensing
 
@@ -24,6 +24,8 @@ New source files should carry the standard Apache-2.0 header, e.g.:
 - **Standard library only** for the Python CLI — no pip dependencies.
   `macscsi` builds against IOKit/CoreFoundation only.
 - Run the tests before opening a PR: `make test`
+- Don't copy code from GPL projects such as QPxTool, cdrtools or redumper. Reading
+  them to learn how a drive behaves is fine. Say so where you did.
 - Keep hardware claims honest: if a feature needs a specific drive/chipset,
   say which one you tested with (drive model, firmware, USB bridge if any).
 - Don't commit scan outputs, ISOs, or other large binaries (see `.gitignore`).

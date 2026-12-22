@@ -16,5 +16,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: make
       - run: make test
+      - name: The tests also pass on the Python that comes with Apple's tools
+        run: /usr/bin/python3 --version && make test PY=/usr/bin/python3
       - name: The real helper runs and reports that there is no drive
         run: build/macscsi --device auto --cdb 120000002400 --alloc 36 || test $? -eq 3
