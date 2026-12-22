@@ -30,7 +30,7 @@ app: helper
 # Runs every test in the app on the simulated drive, and saves pictures of it
 app-test: app $(FAKE)
 	rm -rf $(BUILD)/tour
-	MACSCSI=$(CURDIR)/$(FAKE) FAKE_PACE=60 PITGLYPH_TOUR=$(CURDIR)/$(BUILD)/tour \
+	MACSCSI=$(CURDIR)/$(FAKE) FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$(CURDIR)/$(BUILD)/tour \
 	    $(BUILD)/PitGlyph.app/Contents/MacOS/PitGlyph
 	@# One full scan, one that was stopped, and one that was cut short by quitting
 	test $$(ls $(BUILD)/tour/scans/pitglyph-quality-*.json | wc -l) -eq 3

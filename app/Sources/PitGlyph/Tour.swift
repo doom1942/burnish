@@ -82,10 +82,20 @@ enum Tour {
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        pointAtGraph()
         await picture("7 opened again, dark", folder)
         if model.tab != .quality { failures.append("a saved scan did not open") }
         try? AppModel.picture()?.write(to: folder.appendingPathComponent("8 as a saved picture.png"))
         return failures
+    }
+
+    /// Moves the pointer onto the first graph, to show what it says there.
+    private static func pointAtGraph() {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
+              let screen = NSScreen.screens.first else { return }
+        let spot = CGPoint(x: window.frame.minX + 590, y: screen.frame.maxY - window.frame.maxY + 220)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: spot, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
     }
 
     private static func wait(seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
