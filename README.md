@@ -1,7 +1,7 @@
 # PitGlyph
 
-Optical drive and disc diagnostics for macOS, in the spirit of Nero DiscSpeed
-and Lite-On KProbe: transfer rate, seek times, surface scans, disc details, and
+A Mac app for testing optical drives and discs, in the spirit of Nero DiscSpeed
+and Lite-On KProbe: read speed, seek times, surface scans, disc details, and
 error counts from drives that report them.
 
 > Not affiliated with Nero AG or Lite-On. "DiscSpeed" and "KProbe" are
@@ -10,7 +10,7 @@ error counts from drives that report them.
 
 ![The disc quality screen: graphs of PI errors, PI failures and read speed, with a map of the disc and a grade](docs/disc-quality.png)
 
-*A made-up disc in a simulated drive.*
+*The pictures here show made-up discs in a simulated drive.*
 
 ## Why this exists
 
@@ -62,6 +62,10 @@ tried on real hardware.
 
 Tests unmount the disc first. It stays in the drive, and macOS usually mounts it
 again afterwards.
+
+![The benchmark screen: read speed across the disc and a plot of seek times](docs/benchmark.png)
+
+![The surface screen: the disc as a grid of blocks, with slow and unreadable ones marked](docs/surface.png)
 
 ## The command line
 
