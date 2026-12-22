@@ -1,0 +1,56 @@
+# Temporary. Never merged. Tries what people download.
+name: trial
+on:
+  push:
+    branches: [trial]
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download both releases as anyone would
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p old new build shots
+          curl -fsSL -o new/PitGlyph.dmg https://github.com/doom1942/pitglyph/releases/latest/download/PitGlyph.dmg
+          curl -fsSL -o new/PitGlyph.dmg.sha256 https://github.com/doom1942/pitglyph/releases/latest/download/PitGlyph.dmg.sha256
+          curl -fsSL -o old/PitGlyph.dmg https://github.com/doom1942/pitglyph/releases/download/v0.4.0/PitGlyph.dmg
+          (cd new && shasum -a 256 -c PitGlyph.dmg.sha256)
+          for v in old new; do gh attestation verify $v/PitGlyph.dmg --repo doom1942/pitglyph 2>&1 | tail -8; done
+          gh release verify --repo doom1942/pitglyph 2>&1 | tail -5 || true
+      - run: make build/macscsi-fake
+      - name: Every test in the app from the newest release
+        run: app/test.sh new/PitGlyph.dmg
+      - name: Pictures
+        run: |
+          export MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288
+          for v in old new; do
+            hdiutil attach $v/PitGlyph.dmg -nobrowse -readonly -mountpoint /tmp/$v-image >/dev/null
+            cp -R /tmp/$v-image/PitGlyph.app /tmp/$v.app
+            FAKE_MAKER=plextor /tmp/$v.app/Contents/MacOS/PitGlyph &
+            pid=$!
+            sleep 7
+            osascript -e 'tell application "System Events" to tell process "PitGlyph" to click menu item "Check for Updates…" of menu 1 of menu bar item "PitGlyph" of menu bar 1' &
+            sleep 6
+            screencapture -x shots/$v.png
+            osascript -e 'tell application "System Events" to key code 53' || true
+            osascript -e 'tell application "System Events" to key code 36' || true
+            sleep 2
+            if [ $v = new ]; then
+              osascript -e 'tell application "System Events" to tell process "PitGlyph" to click menu item "Start" of menu 1 of menu bar item "Test" of menu bar 1' || true
+              sleep 40
+              screencapture -x shots/plextor.png
+            fi
+            kill $pid || true
+            sleep 2
+          done
+          cd shots
+          for f in *.png; do
+            sips -Z 1400 -s format jpeg -s formatOptions 75 "$f" --out /tmp/picture.jpg >/dev/null
+            echo "PICTURE $f"; base64 -b 4000 -i /tmp/picture.jpg; echo "END"
+          done
