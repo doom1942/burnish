@@ -43,10 +43,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install cdrecord, for the tests that burn and erase
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet cdrtools
       - run: make
       - run: make test
       - name: The tests also pass on the Python that comes with Apple's tools
-        run: /usr/bin/python3 --version && make test PY=/usr/bin/python3
+        run: /usr/bin/python3 --version && PATH=/usr/bin:/bin make test PY=/usr/bin/python3
       - name: The real helper runs and reports that there is no drive
         run: build/macscsi --device auto --cdb 120000002400 --alloc 36 || test $? -eq 3
       - name: The app runs every test on the simulated drive

@@ -128,10 +128,15 @@ counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs.
 
 `tests/fake_drive.c` stands in for IOKit and answers like a USB writer, made by Lite-On
 unless told otherwise. It follows the same rules as Apple's plug-in about which
-interfaces exist, and it can be scratched, slow, stuck, mounted, silent or empty. `make test` links it with the real
-`macscsi.c`, which covers everything from the command line to the report.
+interfaces exist, and it can be scratched, slow, stuck, mounted, silent or empty.
+`make test` links it with the real `macscsi.c`, which covers everything from the
+command line to the report.
 
-It cannot prove that a real drive behaves the same way. What has been tried on real
+Burning and erasing are tested with the real `cdrecord` if it is installed. It believes
+the simulated drive is in another computer, and `tests/rscsi.py` plays the program it
+expects to find there.
+
+None of this proves that a real drive behaves the same way. What has been tried on real
 ones is in [drives.md](drives.md).
 
 ## Events

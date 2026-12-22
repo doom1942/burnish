@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from pitglyph.drive import NoAnswer, Session, pick_drive  # noqa: E402
+from pitglyph.drive import NoAnswer, Session, pick_drive
 
 RECEIVE = 0x01              # flag: the command returns data
 BUFFER = 126 * 512          # the largest transfer, as on USB

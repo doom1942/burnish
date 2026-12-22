@@ -10,6 +10,7 @@ still change.
   them has been tried on a real drive yet, so please report how yours does.
 - Plextor and BenQ drives also say where errors could not be corrected. Those places
   are marked as unreadable.
+- Write tests start faster, and find the speed in the output of every `cdrecord`.
 - Fixed: a scan of a whole CD could be called a partial one.
 - Fixed: damage at the very start of a disc made it look as if the drive did not
   report error counts.

@@ -166,6 +166,7 @@ static size_t features(uint8_t *r, uint32_t first, int only) {
 /* Mode pages: 5 is how to write, 2Ah is what the drive can do. */
 static uint8_t write_page[52] = { 0x05, 0x32, 0x40, 0x05, 0x08 };
 static uint32_t write_kbps = 8310;
+static void set_write_speed(uint32_t kbps) { write_kbps = kbps >= 8310 ? 8310 : kbps >= 5540 ? 5540 : 2770; }
 static size_t mode_page(uint8_t *r, int page) {
     if (page == 0x05) { memcpy(r, write_page, sizeof write_page); return sizeof write_page; }
     if (page != 0x2A) return 0;
@@ -200,11 +201,8 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         memcpy(write_page + 2, d + head + 2, cap - head - 2 < 50 ? cap - head - 2 : 50);
         return 0;
     }
-    case 0xBB: {                                          /* SET CD SPEED: the next one down that it has */
-        uint32_t asked_for = c[4] << 8 | c[5];
-        write_kbps = asked_for >= 8310 ? 8310 : asked_for >= 5540 ? 5540 : 2770;
-        return NOT_MINE;
-    }
+    case 0xBB: set_write_speed(c[4] << 8 | c[5]); return NOT_MINE;                      /* SET CD SPEED */
+    case 0xB6: if (cap >= 28) set_write_speed(get32(d + 20)); return NOT_MINE;          /* SET STREAMING */
     case 0x53: case 0x5D: return 0;                       /* RESERVE TRACK, SEND CUE SHEET */
     case 0x5C: put16(r, 10); put32(r + 4, 1048576); put32(r + 8, 65536); *len = 12; *asked = c[7] << 8 | c[8]; return 0;
     case 0x2A: {                                          /* WRITE(10) */
