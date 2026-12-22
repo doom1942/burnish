@@ -267,7 +267,7 @@ GRADES = (("Excellent", 0.25, 0.50), ("Good", 0.50, 0.75), ("Acceptable", 1.0, 1
 
 
 def grade_of(kind, stats):
-    """A grade and the reason for it. The rubric is in docs/ARCHITECTURE.md."""
+    """A grade and the reason for it. The rubric is in docs/results.md."""
     first, second = stats["first"], stats["second"]
     averaged = kind.first_uses == "avg"
     value = first["average" if averaged else "max"]
@@ -305,6 +305,12 @@ def trouble_spots(scan):
                          "problem": f"in a stretch with {kind.first} over {kind.first_limit:g}"})
     over.sort(key=lambda s: (-s["second"], -s["first"], s["sector"]))
     return spots + over
+
+
+def worst_sector(scan):
+    """Where the disc is at its worst, even if nothing there broke a limit."""
+    spots = trouble_spots(scan)
+    return spots[0]["sector"] if spots else max(scan.samples, key=lambda s: (s[2], s[1]))[0]
 
 
 def trouble_patches(scan):

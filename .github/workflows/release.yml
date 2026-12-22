@@ -1,0 +1,95 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Merging a new version number publishes that version. See docs/releasing.md.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [src/pitglyph/__init__.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+jobs:
+  version:
+    name: Is this a new version?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/pitglyph/__init__.py)
+          published=$(gh release list --limit 100 --json tagName --jq "map(select(.tagName == \"v$version\")) | length")
+          test "$published" -eq 0 && new=true || new=false
+          echo "Version $version, new: $new" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and check
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+      - name: Load the signing certificate, if there is one
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: app/load-certificate.sh
+      - uses: ./.github/actions/build-dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: build/PitGlyph.dmg*
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release and its tag
+      id-token: write # sign the record of where the download came from
+      attestations: write # store that record
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - run: sha256sum --check PitGlyph.dmg.sha256
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: PitGlyph.dmg
+      - name: Publish it with the notes from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 .github/release-notes.py "$VERSION" > notes.md
+          # A draft first, so that nobody sees a release without its files
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "PitGlyph $VERSION" \
+            --notes-file notes.md PitGlyph.dmg PitGlyph.dmg.sha256
+          gh release edit "v$VERSION" --draft=false --latest

@@ -1,34 +1,62 @@
-# Contributing to PitGlyph
+# Contributing
 
-Thanks for stopping by. PitGlyph is an independent macOS reimplementation of the
-Nero DiscSpeed / Lite-On KProbe *workflow*. Contributions that help it read and
-judge optical media on macOS are welcome.
+## Without writing code
 
-## Licensing
+**Report your drive.** Run Disc info and Disc quality, then choose Help > Report This
+Drive. It fills in the form for you. Drives that do not work are as useful to know
+about as those that do.
 
-PitGlyph is licensed under the Apache License, Version 2.0 (see `LICENSE`
-and `NOTICE`). By submitting a contribution you agree to license it under
-Apache-2.0 on the same terms as the project, and you confirm you have the
-right to submit it.
+**Report a problem** with Help > Report a Problem.
 
-New source files should carry the standard Apache-2.0 header, e.g.:
+## Building
 
-```python
-# Copyright 2026 <your name>
-# Licensed under the Apache License, Version 2.0. See LICENSE.
-# SPDX-License-Identifier: Apache-2.0
+You need Apple's Command Line Tools: `xcode-select --install`. Keep the folder outside
+Desktop, Documents and Downloads, because macOS restricts drive access for programs
+run from there.
+
+```sh
+git clone https://github.com/doom1942/pitglyph.git
+cd pitglyph
+make app
+open build/PitGlyph.app
 ```
 
-## Ground rules
+| Command | |
+|---|---|
+| `make` | The helper, which is all the command line needs |
+| `make app` | The app for this Mac |
+| `make test` | Tests for the tools |
+| `make app-test` | Every test in the app. Saves a picture of each screen to `build/tour` |
+| `make lint` | Style checks. First run `python3 -m pip install -r requirements-dev.txt` |
 
-- **Standard library only** for the Python CLI — no pip dependencies.
-  `macscsi` builds against IOKit/CoreFoundation only.
-- Run the tests before opening a PR: `make test`
-- Don't copy code from GPL projects such as QPxTool, cdrtools or redumper. Reading
+No drive is needed. The tests use a simulated one, which can also be scratched, empty
+or unplugged: see the top of `tests/fake_drive.c`.
+
+[How it works](docs/ARCHITECTURE.md) explains the parts.
+
+## Pull requests
+
+- For anything big, open an issue first, so that you do not work for nothing.
+- Keep each one about one thing, and add a test.
+- Add a line to `CHANGELOG.md` if people will notice the change.
+- The checks have to pass before it can be merged. They also build a disk image, which
+  you can download from the run to try the change.
+
+## Rules
+
+- **Standard library only** for the Python code. The app and the helper use only what
+  comes with macOS.
+- **The app does not measure or judge.** That belongs in the Python code, so that the
+  app and the command line always agree.
+- **Do not copy code from GPL projects** such as QPxTool, cdrtools or redumper. Reading
   them to learn how a drive behaves is fine. Say so where you did.
-- Keep hardware claims honest: if a feature needs a specific drive/chipset,
-  say which one you tested with (drive model, firmware, USB bridge if any).
-- Don't commit scan outputs, ISOs, or other large binaries (see `.gitignore`).
-- Trademarked names (DiscSpeed, KProbe, Lite-On, Nero, …) may be mentioned
-  descriptively to explain compatibility; PitGlyph is not affiliated with
-  or endorsed by their owners.
+- **Be honest about hardware.** Say which drive and firmware something was tested on, or
+  that it was only the simulated one.
+- **Anything that can change a disc needs `--yes`**, and must be sure which drive it is
+  for.
+- New source files start with the licence header that the others have.
+
+By contributing you agree to license your work under [Apache-2.0](LICENSE), and confirm
+that you have the right to.
+
+Please read the [code of conduct](CODE_OF_CONDUCT.md).

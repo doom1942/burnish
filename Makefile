@@ -2,6 +2,8 @@
 # Copyright 2026 Lance D'Souza - licensed under Apache-2.0 (see LICENSE).
 CC      ?= clang
 CFLAGS  ?= -O2 -Wall -Wextra
+MACOS   := -mmacosx-version-min=13.0
+ARCHS   ?=
 FRAMEWORKS := -framework IOKit -framework CoreFoundation
 BUILD   := build
 HELPER  := $(BUILD)/macscsi
@@ -9,7 +11,7 @@ FAKE    := $(BUILD)/macscsi-fake
 PY      := python3
 CLI     := src/pitglyph.py
 
-.PHONY: all helper app app-test test list info quality benchmark surface clean
+.PHONY: all helper app app-test dmg dmg-test lint test list info quality benchmark surface clean
 
 all: helper
 
@@ -17,26 +19,39 @@ helper: $(HELPER)
 
 $(HELPER): src/macscsi.c
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) src/macscsi.c $(FRAMEWORKS) -o $@
+	$(CC) $(CFLAGS) $(MACOS) $(ARCHS) src/macscsi.c $(FRAMEWORKS) -o $@
 
 # The same helper, linked to a simulated drive instead of IOKit
 $(FAKE): src/macscsi.c tests/fake_drive.c
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) src/macscsi.c tests/fake_drive.c -framework CoreFoundation -o $@
+	$(CC) $(CFLAGS) $(MACOS) src/macscsi.c tests/fake_drive.c -framework CoreFoundation -o $@
 
-app: helper
+# The app for this Mac
+app:
 	app/build.sh
+
+# The disk image people download. See docs/releasing.md
+dmg:
+	$(PY) app/package.py
 
 # Runs every test in the app on the simulated drive, and saves pictures of it
 app-test: app $(FAKE)
-	rm -rf $(BUILD)/tour
-	MACSCSI=$(CURDIR)/$(FAKE) FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$(CURDIR)/$(BUILD)/tour \
-	    $(BUILD)/PitGlyph.app/Contents/MacOS/PitGlyph
-	@# One full scan, one that was stopped, and one that was cut short by quitting
-	test $$(ls $(BUILD)/tour/scans/pitglyph-quality-*.json | wc -l) -eq 3
+	app/test.sh $(BUILD)/PitGlyph.app
+
+# The same with the app inside the disk image, as people get it
+dmg-test: $(FAKE)
+	app/test.sh $(BUILD)/PitGlyph.dmg
 
 test: $(FAKE)
 	$(PY) -m unittest discover -s tests -v
+
+# Needs: python3 -m pip install -r requirements-dev.txt
+lint:
+	ruff check .
+	shellcheck app/*.sh app/pitglyph
+	actionlint
+	zizmor --offline --min-severity medium .github
+	codespell
 
 # With more than one drive connected, say which: make quality DEVICE=disk5
 list: helper

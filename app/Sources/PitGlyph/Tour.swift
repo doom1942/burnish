@@ -75,6 +75,10 @@ enum Tour {
 
         model.tab = .saved
         await picture("6 saved", folder)
+        // What the Help menu would send, in the log for a person to look over
+        print("Drive report: \(Help.driveReport()?.absoluteString ?? "nothing")")
+        if Help.driveReport() == nil { failures.append("there was no drive report") }
+
         let made = model.saved.count - given.count
         if made != 4 { failures.append("\(made) results were saved instead of 4") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {

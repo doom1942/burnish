@@ -1,0 +1,59 @@
+name: Drive report
+description: Tell others how PitGlyph works with your drive, good or bad
+title: "Drive report: "
+labels: [drive report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. These reports become the [list of drives](https://github.com/doom1942/pitglyph/blob/main/docs/drives.md).
+        The app fills this in for you: run Disc info and Disc quality, then choose Help > Report This Drive.
+  - type: input
+    id: drive
+    attributes:
+      label: Drive
+      placeholder: ASUS SDRW-08D2S-U
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+      description: Shown on the Disc info screen.
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: Connection
+      placeholder: USB
+  - type: input
+    id: counts
+    attributes:
+      label: Does it report error counts?
+      description: Press Start on the Disc quality screen to find out.
+      placeholder: Yes, no, or it stopped responding
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: What the tests said
+      description: One line for each test you ran, and the kind of disc.
+  - type: input
+    id: version
+    attributes:
+      label: PitGlyph version
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac
+      placeholder: macOS 15.8.3, Intel
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else

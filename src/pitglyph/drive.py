@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Finding optical drives and sending them commands, through the macscsi helper."""
 
+import contextlib
 import os
 import plistlib
 import re
@@ -192,10 +193,8 @@ class Session:
 
     def close(self):
         if not self._proc.stdin.closed:
-            try:
+            with contextlib.suppress(OSError):
                 self._proc.stdin.close()
-            except OSError:
-                pass
         try:
             self._proc.wait(timeout=15)
         except subprocess.TimeoutExpired:
