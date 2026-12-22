@@ -19,9 +19,14 @@ is that kind of tool for macOS.
 for macOS 13 or later, on Intel and Apple Silicon.
 
 Open it and drag PitGlyph into Applications. The first time you open the app, macOS
-says it cannot check it, because PitGlyph is not signed with a paid Apple
-certificate. To allow it, open System Settings, choose Privacy & Security, scroll
-down and click **Open Anyway**. You only do this once.
+says that Apple could not verify it, because PitGlyph is not signed with a paid Apple
+certificate. To allow it:
+
+1. Click **Done**, not Move to Trash.
+2. Open System Settings, choose Privacy & Security, scroll down and click
+   **Open Anyway**.
+
+You only do this once.
 
 You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.

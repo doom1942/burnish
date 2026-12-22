@@ -2,9 +2,13 @@
 
 ## macOS will not open the app
 
-PitGlyph is not signed with a paid Apple certificate, so macOS asks you to allow it
-once. Try to open it, close the message, then open System Settings, choose Privacy &
-Security, scroll down and click **Open Anyway**.
+PitGlyph is not signed with a paid Apple certificate, so macOS says that Apple could
+not verify it, and asks you to allow it once:
+
+1. Try to open PitGlyph, and click **Done** in the message.
+2. Open System Settings, choose Privacy & Security, and scroll down to Security.
+3. Click **Open Anyway** next to PitGlyph, and confirm with your password. The button
+   only appears for about an hour after step 1.
 
 To make sure the download is what was built from this source, compare its checksum
 with the `.sha256` file next to it, or run
