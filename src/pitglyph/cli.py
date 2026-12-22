@@ -446,7 +446,9 @@ def cmd_seek(args, out):
 
 
 def _say_burst(out, r):
-    out.say(f"Burst: {r['burst_mb_s']:g} MB/s from the drive's cache, which repeats up to {r['cache_repeats_kb']} KB")
+    # Nothing about its size if the disc is as quick as the cache, or too small to tell
+    size = f", which repeats up to {r['cache_repeats_kb']:,} KB" if r["cache_repeats_kb"] else ""
+    out.say(f"Burst: {r['burst_mb_s']:g} MB/s from the drive's cache{size}")
 
 
 def cmd_burst(args, out):

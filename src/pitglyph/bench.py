@@ -337,34 +337,35 @@ def burst_test(reader, end, block=32, count=200):
             continue
     else:
         raise DriveError("the burst test found nowhere on the disc it could read")
-    cached_kb, sizes = 0, []
-    try:
+
+    def rate(start, sectors, times=1):
         begin = time.monotonic()
-        for _ in range(count):
-            reader.read(lba, block)
-        burst = count * block / max(time.monotonic() - begin, 1e-9)
+        for _ in range(times):
+            reader.read(start, sectors)
+        return times * sectors * mmc.SECTOR / max(time.monotonic() - begin, 1e-9) / 1e6
+
+    try:
+        burst = rate(lba, block, count)
     except ReadError as e:
         raise DriveError(f"the burst test stopped: {e}") from e
+    cached_kb, disc, sizes = 0, 0, []
+    largest = 4096 * 1024 // mmc.SECTOR
     try:
-        for kb in (64, 128, 256, 512, 1024, 2048, 4096):
-            sectors = kb * 1024 // mmc.SECTOR
-            if lba + sectors > end:
-                break
-            begin = time.monotonic()
-            reader.read(lba, sectors)
-            middle = time.monotonic()
-            reader.read(lba, sectors)
-            first, again = middle - begin, max(time.monotonic() - middle, 1e-9)
-            sizes.append({"kb": kb, "first_mb_s": round(sectors * mmc.SECTOR / max(first, 1e-9) / 1e6, 2),
-                          "again_mb_s": round(sectors * mmc.SECTOR / again / 1e6, 2)})
-            # A repeat from the disc needs at least part of a turn; from the
-            # cache it runs at about the burst rate
-            if sectors / again > burst / 2:
-                cached_kb = kb
+        if lba + 4 * largest <= end:
+            # What the disc itself gives nearby. A pause can only make a reading
+            # too low, so the better of two counts, here and below
+            disc = max(rate(lba + n * largest, largest) for n in (3, 2))
+            for kb in (64, 128, 256, 512, 1024, 2048, 4096):
+                sectors = kb * 1024 // mmc.SECTOR
+                reader.read(lba, sectors)
+                again = max(rate(lba, sectors) for _ in range(2))
+                sizes.append({"kb": kb, "again_mb_s": round(again, 2)})
+                if again > 1.5 * disc:
+                    cached_kb = kb
     except ReadError:
         pass                                # keep the sizes measured so far
-    return {"burst_mb_s": round(burst * mmc.SECTOR / 1e6, 2), "block_kb": block * 2, "reads": count,
-            "cache_repeats_kb": cached_kb, "sizes": sizes}
+    return {"burst_mb_s": round(burst, 2), "block_kb": block * 2, "reads": count,
+            "cache_repeats_kb": cached_kb, "disc_mb_s": round(disc, 2), "sizes": sizes}
 
 
 def spin_test(session):

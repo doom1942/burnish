@@ -73,6 +73,7 @@ struct Results {
     var rate: [Int: Double] = [:]
     var state: [Int: Int] = [:]
     var rings: [Int: Int] = [:]
+    var lost = Set<Int>()               // columns with a place that could not be read
     var counts = JSON(nil)
     var seeks: [Seek] = []
     var transfer = JSON(nil)
@@ -105,6 +106,7 @@ struct Results {
             Self.merge(event["speed"], into: &speed)
             Self.merge(event["rate"], into: &rate)
             for item in event.state.array { if let column = item[0].int { state[column] = item[1].int } }
+            lost.formUnion(event.lost.array.compactMap(\.int))
             for item in event.rings.array { if let ring = item[0].int { rings[ring] = item[1].int } }
             if event.counts.exists { counts = event.counts }
             for item in event.seeks.array {
