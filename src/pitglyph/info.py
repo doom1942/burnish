@@ -62,8 +62,9 @@ def gather(session):
         disc["manufacturer_code"] = ask("manufacturer code", mmc.read_disc_structure(0x11, 260), 260,
                                         mmc.parse_media_id_plus)
     elif kind == "bd":
-        disc["manufacturer_code"] = ask("manufacturer code", mmc.read_disc_structure(0x00, 4096, True),
-                                        4096, mmc.parse_media_id_blu_ray)
+        disc["manufacturer_code"], disc["layers"] = ask(
+            "manufacturer code", mmc.read_disc_structure(0x00, 4096, True), 4096,
+            lambda data: (mmc.parse_media_id_blu_ray(data), mmc.parse_layers_blu_ray(data))) or (None, None)
     elif profile in (0x09, 0x0A):
         disc["manufacturer_code"] = ask("manufacturer code", mmc.read_atip(), 28, mmc.parse_atip)
     speeds = ask("write speeds", mmc.get_write_speeds(), 1032, mmc.parse_write_speeds)
@@ -87,7 +88,9 @@ def last_resort(drive, reason):
 
 
 def layer_break(disc):
-    """Sectors on the first layer of a two-layer DVD, or None."""
+    """Sectors on the first layer of a two-layer disc, or None."""
+    if disc.get("layers") == 2 and disc.get("kind") == "bd":
+        return disc["blocks"] // 2          # its layers are of the same size
     if (disc.get("layers") or 1) < 2 or not disc.get("layer_0_end_sector"):
         return None
     return disc["layer_0_end_sector"] - disc["data_start_sector"] + 1

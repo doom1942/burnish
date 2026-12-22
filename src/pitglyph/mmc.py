@@ -283,6 +283,12 @@ def parse_media_id_blu_ray(data):
     return f"{_ascii(data[104:110])}-{_ascii(data[110:113])}-{data[115]:03d}"
 
 
+def parse_layers_blu_ray(data):
+    """The same: how many layers it has."""
+    _need(data, 17, "Blu-ray disc information")
+    return data[16] >> 4 or 1
+
+
 def parse_atip(data):
     """Manufacturer code of a CD-R or CD-RW: the start time of its lead-in."""
     _need(data, 11, "ATIP")

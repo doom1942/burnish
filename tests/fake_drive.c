@@ -314,7 +314,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         len = asked = 8 + 3 * 16; break;
     case 0xAD:                                            /* READ DISC STRUCTURE */
         if (disc_is("bd") && c[1] == 1 && c[7] == 0) {
-            put16(r, 4098); memcpy(r + 4, "DI", 2); memcpy(r + 104, "FAKEBDR01", 9); r[115] = 1;
+            put16(r, 4098); memcpy(r + 4, "DI", 2); r[16] = 0x22; memcpy(r + 104, "FAKEBDR01", 9); r[115] = 1;
             len = sizeof r;
         } else if (!disc_is("dvd")) return check_condition(sense, 5, 0x30, 2);
         else if (c[7] == 0x01) { put16(r, 6); len = 8; }

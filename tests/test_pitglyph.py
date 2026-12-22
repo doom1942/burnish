@@ -389,6 +389,11 @@ class TestInfo(Simulated):
             self.use(FAKE_DISC=disc)
             self.assertEqual(json.loads(self.cli("info", "--json")[1])["disc"]["manufacturer_code"], code)
 
+    def test_layers_of_a_blu_ray_disc(self):
+        self.use(FAKE_DISC="bd")
+        disc = json.loads(self.cli("info", "--json")[1])["disc"]
+        self.assertEqual((disc["layers"], info.layer_break(disc)), (2, self.BLOCKS // 2))
+
     def test_last_resort_is_labelled(self):
         tool = os.path.join(self.folder, "dvd+rw-mediainfo")
         with open(tool, "w", encoding="ascii") as f:
@@ -770,14 +775,18 @@ class TestCheck(Simulated):
                 self.assertIs(works["Direct connection"], True)
 
     def test_speed_control(self):
-        self.use(FAKE_PACE=1, FAKE_BLOCKS=16384)
+        for limited, expected in ((2.8, True), (5.8, False)):
+            with connect() as session, mock.patch.object(check.Check, "_speed", side_effect=[3.4, 5.9, 8.1, limited]):
+                tried = check.Check(session, drive.pick_drive(None))
+                tried.disc_details()
+                self.assertEqual(tried.read_speed(), (True, "3.4x at the start, 5.9x halfway, 8.1x at the end"))
+                works, detail = tried.speed_control()
+            self.assertIs(works, expected)
+            self.assertEqual(detail, f"asked for 4x, it read at {limited}x halfway. Left alone, at 5.9x")
         with connect() as session:
             tried = check.Check(session, drive.pick_drive(None))
-            for step in (tried.disc_details, tried.read_speed):
-                self.assertTrue(step()[0])
-            works, detail = tried.speed_control()
-        self.assertTrue(works, detail)
-        self.assertRegex(detail, r"asked for 4x, it read at [34]\.?\d*x halfway")
+            tried.disc_details()
+            self.assertGreater(tried._speed(0.5), 0)
 
     def test_an_audio_cd(self):
         record, works = self.check(FAKE_DISC="cdaudio", FAKE_BLOCKS=30000)
