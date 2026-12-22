@@ -395,6 +395,12 @@ class TestQuality(Simulated):
         self.assertIn("does not report error counts", out)
         self.assertEqual(os.listdir(self.folder), [])
 
+    def test_a_drive_that_never_answers(self):
+        self.use(FAKE_DRIVE="silent")
+        code, _out, err = self.saving("quality")
+        self.assertEqual(code, 1)
+        self.assertIn("unplug it and plug it in again", err)
+
     def test_short_scan_says_so(self):
         _code, out, _err = self.saving("quality", "--mb", "8")
         self.assertIn("only the first 8 MB", out)
@@ -408,6 +414,29 @@ class TestQuality(Simulated):
         self.assertEqual(record["grade"]["grade"], "Bad")
         self.assertIsNone(record["stopped"])
         self.assertIn("Unreadable", self.saved(".html"))
+
+    def test_running_out_of_time_does_not_end_the_scan(self):
+        self.use(FAKE_DRIVE="slow")
+        self.saving("quality")
+        record = self.saved(".json")
+        self.assertEqual((record["unreadable"], record["stopped"]), ([[32768, 32816]], None))
+
+    def test_a_drive_that_hangs_ends_the_scan_and_saves_it(self):
+        with connect() as session:
+            session.wait_ready()
+            driver = scan.find_driver(session, DVD)[0]
+            real = session.execute
+
+            def hangs(cdb, **kw):
+                if cdb[0] == 0xF3 and len(sent) > 9:
+                    raise drive.NoAnswer(0x01)
+                sent.append(cdb)
+                return real(cdb, **kw)
+            sent = []
+            with mock.patch.object(session, "execute", hangs):
+                result = scan.run_scan(session, driver, DVD, self.BLOCKS)
+        self.assertIn("took too long to answer", result.stopped)
+        self.assertEqual(len(result.samples), 9)
 
     def test_a_stuck_drive_ends_the_scan_and_saves_it(self):
         self.use(FAKE_DRIVE="stuck")
@@ -465,6 +494,20 @@ class TestTimed(Simulated):
         self.assertIn("DOES NOT MATCH", record["image_check"])
         self.assertEqual(record["verdict"]["reason"], "4 blocks could not be read, even slowly.")
 
+    def test_blocks_the_drive_gives_up_on(self):
+        code, record = self.surface("slow")
+        self.assertEqual((code, record["stopped"]), (2, None))
+        self.assertEqual((record["transfer"]["unreadable_blocks"], record["transfer"]["recovered_blocks"]), (2, 0))
+
+    def test_unplugged_halfway(self):
+        class Unplugged:
+            def execute(self, cdb, **_kw):
+                if int.from_bytes(cdb[2:6], "big") >= 2048:
+                    raise drive.NoAnswer(0x04)
+                return drive.Reply(0, b"", bytes(32 * 2048))
+        result = bench.transfer(bench.ScsiReader(Unplugged()), 8192, block=16)
+        self.assertEqual((len(result.steps), result.stopped), (4, "the drive is no longer connected"))
+
     def test_wrong_image(self):
         wrong = bytearray(self.image())
         wrong[1000] ^= 1
@@ -485,7 +528,7 @@ class TestTimed(Simulated):
         self.assertIn("random seek", out)
 
     def test_cache_size(self):
-        self.use(FAKE_PACE=20)
+        self.use(FAKE_PACE=2)       # slow enough that reading the disc again shows, even on a busy computer
         result = json.loads(self.cli("burst", "--json", "--count", "50")[1])
         self.assertEqual(result["cache_repeats_kb"], 1024)
 

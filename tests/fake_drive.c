@@ -15,6 +15,8 @@
  * FAKE_BLOCKS sets its size in 2048-byte sectors (default 65536).
  * FAKE_DRIVE selects a fault:
  *   plain    rejects the Lite-On/MediaTek error-count command
+ *   silent   never answers that command
+ *   slow     never answers for one patch, as if it retried it for too long
  *   stuck    stops advancing part-way through a scan
  *   scratch  has an unreadable patch half-way across the disc
  *   weak     the same patch can be read, but only at 2x or slower
@@ -73,6 +75,11 @@ static int damaged(uint32_t lba) {
     return fault("scratch") || (fault("weak") && (!speed_kbps || speed_kbps > 2 * 1385));
 }
 
+static int never_answers(uint32_t lba) {
+    uint32_t start = disc_blocks() / 2 / 16 * 16;
+    return fault("slow") && lba >= start && lba < start + 32;
+}
+
 /* Sleeps for as long as a real drive would take, divided by FAKE_PACE. */
 static void take_time(double seconds) {
     static double owed;
@@ -97,6 +104,8 @@ static int check_condition(uint8_t sense[18], int key, int asc, int ascq) {
     sense[12] = (uint8_t)asc; sense[13] = (uint8_t)ascq;
     return 0x02;
 }
+
+enum { NO_ANSWER = -1 };
 
 /* Runs one command. Returns the SCSI status and sets *n to the reply length. */
 static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, size_t *n,
@@ -159,6 +168,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
             if (cache_end - cache_start > 512) cache_start = cache_end - 512;
         }
         for (uint32_t i = 0; i < count; i++) {
+            if (never_answers(lba + i)) return NO_ANSWER;
             if (damaged(lba + i)) { take_time(1.5); return check_condition(sense, 3, 0x11, 0); }
             if ((i + 1) * 2048u <= cap) put32(d + i * 2048u, lba + i);
         }
@@ -192,6 +202,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     case 0xF3: {                                          /* Lite-On/MediaTek error counts */
         int cd = disc_is("cd");
         uint32_t step = cd ? 75 : disc_is("bd") ? 32 : 16;
+        if (fault("silent") || never_answers(position)) return NO_ANSWER;
         if (fault("plain") || c[1] != 0x0E || c[8] != (disc_is("dvd") ? 16 : 0))
             return check_condition(sense, 5, 0x20, 0);
         if (position + step > disc_blocks()) return check_condition(sense, 5, 0x21, 0);
@@ -243,13 +254,13 @@ static IOReturn execute(void *self, SCSI_Sense_Data *sense, SCSITaskStatus *stat
     Task *t = self;
     size_t n = 0;
     t->status = drive_command(t->cdb, t->cdb_len, t->data, t->len, &n, (uint8_t *)sense);
-    *status = (SCSITaskStatus)t->status;
+    *status = t->status == NO_ANSWER ? kSCSITaskStatus_TaskTimeoutOccurred : (SCSITaskStatus)t->status;
     *moved = n;
     return kIOReturnSuccess;
 }
 static IOReturn service_response(void *self, SCSIServiceResponse *out) {
-    (void)self;
-    *out = kSCSIServiceResponse_TASK_COMPLETE;
+    *out = ((Task *)self)->status == NO_ANSWER ? kSCSIServiceResponse_SERVICE_DELIVERY_OR_TARGET_FAILURE
+                                               : kSCSIServiceResponse_TASK_COMPLETE;
     return kIOReturnSuccess;
 }
 static SCSITaskInterface task_table = {

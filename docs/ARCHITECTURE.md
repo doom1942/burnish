@@ -93,6 +93,7 @@ drive does not report error counts and gives no grade.
 Seek to the start, then repeat. Each call reads the next stretch and returns its
 counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs. The command only
 reads, but some drives that do not support it may hang until they are unplugged.
+PitGlyph says so if the drive never answers.
 
 These drives have no command for PO failures (DVD) or CU errors (CD) that anyone
 has published. PitGlyph marks places the drive could not read at all instead.
