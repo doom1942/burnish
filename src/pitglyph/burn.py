@@ -134,14 +134,14 @@ def write_test(name, say, speeds=None, megabytes=64, unmount=False, override=Non
     results = []
     for speed in chosen:
         say(f"Simulating {megabytes} MB at {speed}x")
-        run = subprocess.run([tool, f"dev={device}", "-dummy", "-v", f"speed={speed}",
+        run = subprocess.run([tool, f"dev={device}", "-dummy", "-v", "gracetime=2", f"speed={speed}",
                               f"tsize={sectors}s", "-"], input=bytes(sectors * mmc.SECTOR),
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         text = run.stdout.decode("utf-8", "replace")
         average = re.search(r"Average write speed\s+([\d.]+)x", text)
         buffer = re.search(r"Min drive buffer fill was (\d+)%", text)
-        used = re.search(r"at speed (\d+)", text)
-        result = {"requested_x": speed, "used_x": int(used.group(1)) if used else None,
+        used = re.search(r"at speed\s+([\d.]+)", text)
+        result = {"requested_x": speed, "used_x": round(float(used.group(1))) if used else None,
                   "sustained_x": float(average.group(1)) if average else None,
                   "lowest_buffer_pct": int(buffer.group(1)) if buffer else None,
                   "ok": run.returncode == 0}

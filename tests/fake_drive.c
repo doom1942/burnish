@@ -165,20 +165,21 @@ static size_t features(uint8_t *r, uint32_t first, int only) {
 
 /* Mode pages: 5 is how to write, 2Ah is what the drive can do. */
 static uint8_t write_page[52] = { 0x05, 0x32, 0x40, 0x05, 0x08 };
+static uint32_t write_kbps = 8310;
 static size_t mode_page(uint8_t *r, int page) {
     if (page == 0x05) { memcpy(r, write_page, sizeof write_page); return sizeof write_page; }
     if (page != 0x2A) return 0;
     r[0] = 0x2A; r[1] = 0x26; r[2] = 0x3F; r[3] = 0x17; r[4] = 0xF1; r[5] = 0x01; r[6] = 0x29;
     put16(r + 8, 11080); put16(r + 12, 1024); put16(r + 14, 11080);
-    put16(r + 18, 8310); put16(r + 20, 8310); put16(r + 28, 8310); put16(r + 30, 2);
-    put16(r + 34, 8310); put16(r + 38, 2770);
-    return 0x28;
+    put16(r + 18, 8310); put16(r + 20, write_kbps); put16(r + 28, write_kbps); put16(r + 30, 3);
+    put16(r + 34, 8310); put16(r + 38, 5540); put16(r + 42, 2770);
+    r[1] = 0x2A;
+    return 0x2C;
 }
 
 /* The commands that only burning and erasing need. */
 static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, size_t *len, size_t *asked,
                           uint8_t sense[18]) {
-    static uint32_t write_kbps = 5540;
     const char *path = getenv("FAKE_DISC_FILE");
     int pretend = write_page[2] & 0x10;
     if (!path) return NOT_MINE;
@@ -199,7 +200,11 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         memcpy(write_page + 2, d + head + 2, cap - head - 2 < 50 ? cap - head - 2 : 50);
         return 0;
     }
-    case 0xBB: if (c[4] != 0xFF) write_kbps = c[4] << 8 | c[5]; return NOT_MINE;
+    case 0xBB: {                                          /* SET CD SPEED: the next one down that it has */
+        uint32_t asked_for = c[4] << 8 | c[5];
+        write_kbps = asked_for >= 8310 ? 8310 : asked_for >= 5540 ? 5540 : 2770;
+        return NOT_MINE;
+    }
     case 0x53: case 0x5D: return 0;                       /* RESERVE TRACK, SEND CUE SHEET */
     case 0x5C: put16(r, 10); put32(r + 4, 1048576); put32(r + 8, 65536); *len = 12; *asked = c[7] << 8 | c[8]; return 0;
     case 0x2A: {                                          /* WRITE(10) */

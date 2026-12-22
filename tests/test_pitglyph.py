@@ -19,6 +19,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import signal
 import stat
 import struct
@@ -935,6 +936,42 @@ class TestWriting(Simulated):
 
     def test_write_test_needs_a_blank_disc(self):
         self.assertIn("needs a blank disc", self.cli("writetest")[2])
+
+
+@unittest.skipUnless(shutil.which("cdrecord"), "cdrecord is not installed")
+class TestRealCdrecord(Simulated):
+    """Burning and erasing with the cdrecord people use, on the simulated drive."""
+
+    def setUp(self):
+        super().setUp()
+        self.disc, self.image = (os.path.join(self.folder, n) for n in ("disc", "image.iso"))
+        with open(self.image, "wb") as f:
+            f.write(os.urandom(1 << 20))
+
+    def run_tool(self, *args, disc="dvd"):
+        env = {**os.environ, "FAKE_DISC": disc, "FAKE_DISC_FILE": self.disc, "RSH": os.path.join(HERE, "rscsi.py")}
+        return subprocess.run([sys.executable, os.path.join(SRC, "pitglyph.py"), *args,
+                               "--cdrecord-dev", "REMOTE:here:0,0,0"], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120, check=False)
+
+    def test_burn_then_erase(self):
+        for disc in ("dvd", "cdrw"):
+            with self.subTest(disc):
+                burned = self.run_tool("burn", self.image, "--speed", "4", "--yes", disc=disc)
+                self.assertEqual(burned.returncode, 0, burned.stdout)
+                with open(self.disc, "rb") as a, open(self.image, "rb") as b:
+                    self.assertTrue(a.read() == b.read())
+                erased = self.run_tool("erase", "--yes", disc=disc)
+                self.assertIn("The drive confirms the disc is blank", erased.stdout)
+                self.assertFalse(os.path.exists(self.disc))
+
+    def test_a_write_test_writes_nothing(self):
+        for disc in ("dvd", "cdrw"):
+            with self.subTest(disc):
+                tested = self.run_tool("writetest", "--speeds", "2,6", "--mb", "2", disc=disc)
+                self.assertEqual(tested.returncode, 0, tested.stdout)
+                self.assertIn("Simulating 2 MB at 6x", tested.stdout)
+                self.assertFalse(os.path.exists(self.disc))
 
 
 if __name__ == "__main__":
