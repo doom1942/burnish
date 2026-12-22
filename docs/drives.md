@@ -46,10 +46,9 @@ Lite-On drives can measure jitter too, but nobody seems to have published how to
 
 ## What has been tried
 
-| Drive | Firmware | Connection | Disc | Works | PitGlyph |
-|---|---|---|---|---|---|
-| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223`, macOS 15 | DVD+R | Direct connection, disc details, error counts | 0.6.0 |
-| ASUS SDRW-08D2S-U | not recorded | USB | DVD | [Read speed and surface](../examples/sample-transfer-report.html) by `/dev/rdisk`, erase and burn | 0.1.0 |
+| Drive | Firmware | Connection | What works |
+|---|---|---|---|
+| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | It answers the commands for disc details and error counts on a DVD+R, and PitGlyph is [tested against its answers](../tests/replies). A whole scan has not been run yet. [Read speed and surface](../examples/sample-transfer-report.html) by `/dev/rdisk`, erase and burn worked with version 0.1.0 |
 
 ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one you have:
 `1c6b` is Lite-On and `152e` is LG.
@@ -62,10 +61,10 @@ ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one
 
 | | CD | DVD | Blu-ray |
 |---|---|---|---|
-| Disc details | S | R | S |
+| Disc details | S | S | S |
 | Read speed and surface | S | R | S |
 | Seek, burst, spindle | S | S | S |
-| Error counts | S | R | S |
+| Error counts | S | S | S |
 | Jitter | S | S | |
 | Erase | S | R | |
 | Burn | R | R | |

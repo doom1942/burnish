@@ -31,10 +31,10 @@ You only do this once.
 You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.
 
-> **PitGlyph is new.** Error counts have been confirmed on one real drive so far, an
-> ASUS SDRW-08D2S-U. The tests in the app only read, so they cannot harm a disc. If you
-> try it, please run **Drive check** and say how it went with **Help > Report This
-> Drive**.
+> **PitGlyph is new.** One real drive so far is known to report error counts, an ASUS
+> SDRW-08D2S-U, and PitGlyph is tested against what it answered. The tests in the app
+> only read, so they cannot harm a disc. If you try it, please run **Drive check** and
+> say how it went with **Help > Report This Drive**.
 
 ## What it does
 
