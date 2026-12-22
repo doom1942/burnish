@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Timed tests: transfer rate, surface, seek, burst, spin-up and CPU load."""
 
+import contextlib
 import ctypes
 import os
 import random
@@ -10,7 +11,7 @@ import statistics
 import time
 
 from . import mmc
-from .drive import DriveError, NoAnswer
+from .drive import INTERRUPTED, DriveError, NoAnswer
 
 CHUNK = 512             # sectors in one step of a transfer test (1 MiB)
 
@@ -26,18 +27,21 @@ class ReadError(Exception):
 class ScsiReader:
     """Reads through the drive connection. Can also set the read speed."""
     name = "SCSI commands"
-    largest = 32        # sectors per command (64 KiB)
 
     def __init__(self, session):
         self.session = session
         self.timeouts = 0       # in a row
+        self.audio = False      # the disc has audio tracks, which take another command
 
     def read(self, lba, count):
+        # As many sectors per command as fit in 64 KB. Some drives cannot send more
+        most, size = (27, mmc.CD_SECTOR) if self.audio else (32, mmc.SECTOR)
         parts = []
-        for start in range(lba, lba + count, self.largest):
-            n = min(self.largest, lba + count - start)
+        for start in range(lba, lba + count, most):
+            n = min(most, lba + count - start)
+            command = mmc.read_cd(start, n) if self.audio else mmc.read_10(start, n)
             try:
-                r = self.session.execute(mmc.read_10(start, n), alloc=n * mmc.SECTOR)
+                r = self.session.execute(command, alloc=n * size)
             except NoAnswer as e:
                 self.timeouts += 1
                 if not e.timed_out or self.timeouts == 5:       # it has gone, or it has hung
@@ -46,7 +50,10 @@ class ScsiReader:
                 error.timed_out = True
                 raise error from e
             self.timeouts = 0
-            if not r.ok or len(r.data) != n * mmc.SECTOR:
+            if r.asc == 0x64 and not self.audio:        # not a data track
+                self.audio = True
+                return self.read(lba, count)
+            if not r.ok or len(r.data) != n * size:
                 raise ReadError(r.why if not r.ok else "short read")
             parts.append(r.data)
         return b"".join(parts)
@@ -164,13 +171,14 @@ def transfer(reader, end, on_batch=None, digest=None, block=None, set_speed=None
                 on_batch(result, result.steps[sent:])
                 sent, reported = len(result.steps), now
     except KeyboardInterrupt:
-        result.stopped = "stopped before the end"
+        result.stopped = INTERRUPTED
     except DriveError as e:
         result.stopped = str(e)
     if not result.cpu and (load := meter.percent()) is not None:
         result.cpu.append(load)
     if on_batch:
-        on_batch(result, result.steps[sent:])
+        with contextlib.suppress(KeyboardInterrupt):    # it is done, so there is nothing left to stop
+            on_batch(result, result.steps[sent:])
     return result
 
 

@@ -4,12 +4,14 @@
 """Quality scans: reading a drive's error counts across a disc, and judging them.
 drivers.py knows how to get them from each family of drives."""
 
+import contextlib
+import math
 import statistics
 import time
 from typing import NamedTuple
 
 from . import mmc
-from .drive import DriveError, NoAnswer
+from .drive import INTERRUPTED, DriveError, NoAnswer
 from .drivers import NoReading
 
 
@@ -17,7 +19,7 @@ class Kind(NamedTuple):
     """What is measured on one kind of disc."""
     key: str
     name: str
-    step: int               # sectors in one reading
+    step: int               # sectors that one reading counts
     sectors_1x: float       # sectors per second at 1x
     command_kbps_1x: float  # what drives call 1x in a speed command
     first: str              # errors the first stage of correction fixed
@@ -48,13 +50,16 @@ KINDS = {
 # scanning
 
 class Scan:
-    """Readings so far. Each sample is (sector, first, second, seconds)."""
+    """Readings so far. Each sample is (sector, first, second, seconds). `jitter` is
+    what run_jitter() returned, on drives that can measure it."""
 
     def __init__(self, kind):
         self.kind = kind
         self.samples = []
         self.unreadable = []    # [first sector, next sector that could be read]
         self.stopped = None     # why it ended early, if it did
+        self.skipped = 0        # answers that made no sense
+        self.jitter = []
 
     @classmethod
     def load(cls, kind, samples, unreadable=(), stopped=None):
@@ -63,9 +68,9 @@ class Scan:
         return scan
 
 
-def run_scan(session, driver, end, on_batch=None, stall_seconds=15):
-    """Read error counts from the start of the disc up to sector `end`, with a
-    driver that has been started.
+def run_scan(session, driver, end, on_batch=None, stall_seconds=15, start=0):
+    """Read error counts from sector `start` up to sector `end`, with a driver that
+    has been started.
 
     on_batch(scan, new_samples) is called about ten times a second. Unreadable
     patches are recorded and skipped, in growing steps, so one scratch does not
@@ -75,9 +80,10 @@ def run_scan(session, driver, end, on_batch=None, stall_seconds=15):
     kind = driver.kind
     scan = Scan(kind)
     started = moved = reported = time.monotonic()
-    position, failures, timeouts, sent = -kind.step, 0, 0, 0
+    position, failures, timeouts, sent = start - kind.step, 0, 0, 0
+    stride = kind.step      # how far this drive moves on between readings
     try:
-        driver.move(session, 0)
+        driver.move(session, start)
         while position + kind.step < end:
             try:
                 sector, first, second = driver.read(session, position + kind.step)
@@ -90,7 +96,7 @@ def run_scan(session, driver, end, on_batch=None, stall_seconds=15):
                 lost, over, why = True, not e.damage, str(e)
             now = time.monotonic()
             if lost:
-                if end - position < 2 * kind.step and not failures:
+                if end - position < stride + kind.step and not failures:
                     break       # less than one reading was left
                 if over or failures >= 40:
                     scan.stopped = f"the drive stopped at sector {max(position, 0):,}: {why}"
@@ -103,11 +109,18 @@ def run_scan(session, driver, end, on_batch=None, stall_seconds=15):
                 if position + kind.step < end:
                     driver.move(session, position + kind.step)
                 continue
+            if sector >= end:
+                break           # it went past the end, and counted something else there
             if sector > position:
                 if failures:
                     scan.unreadable[-1][1] = sector
+                else:
+                    stride = min(sector - position, 2 * kind.step)
                 position, moved, failures = sector, now, 0
-                scan.samples.append((sector, first, second, now - started))
+                if first is None:
+                    scan.skipped += 1
+                else:
+                    scan.samples.append((sector, first, second, now - started))
             elif now - moved > stall_seconds:
                 scan.stopped = f"the drive stopped moving at sector {sector:,}"
                 break
@@ -115,27 +128,71 @@ def run_scan(session, driver, end, on_batch=None, stall_seconds=15):
                 on_batch(scan, scan.samples[sent:])
                 sent, reported = len(scan.samples), now
     except KeyboardInterrupt:
-        scan.stopped = "stopped before the end"
+        scan.stopped = INTERRUPTED
     except DriveError as e:
         scan.stopped = str(e)
     if on_batch:
-        on_batch(scan, scan.samples[sent:])
+        with contextlib.suppress(KeyboardInterrupt):    # it is done, so there is nothing left to stop
+            on_batch(scan, scan.samples[sent:])
     return scan
+
+
+def run_jitter(session, driver, end, places=400, on_batch=None):
+    """Measure jitter and beta at places spread evenly over the disc, with a driver
+    that can. Returns [(sector, jitter, beta, the drive's own number), ...], which is
+    shorter if it was stopped. on_batch(new samples, share) is called about ten times
+    a second."""
+    samples, sent, reported = [], 0, time.monotonic()
+    apart = max(driver.jitter_sectors, end // places)
+    try:
+        driver.start_jitter(session)
+        for sector in range(0, end - driver.jitter_sectors + 1, apart):
+            try:
+                samples.append((sector, *driver.read_jitter(session, sector)))
+            except NoReading as e:
+                if not e.damage:
+                    raise
+            now = time.monotonic()
+            if on_batch and now - reported > 0.1:
+                on_batch(samples[sent:], sector / end)
+                sent, reported = len(samples), now
+    except KeyboardInterrupt:
+        pass
+    if on_batch:
+        with contextlib.suppress(KeyboardInterrupt):
+            on_batch(samples[sent:], 1)
+    return samples
 
 
 # --------------------------------------------------------------------------
 # results
 
+class Sums:
+    """Adds up first-stage errors over what their limit applies to, which on a DVD
+    is eight readings in a row. It goes by readings and not by sectors, because a
+    drive can move on further than it counts: an ASUS SDRW-08D2S-U counts 16
+    sectors and is 17 further on for the next reading."""
+
+    def __init__(self, kind):
+        self.kind = kind
+        self.start = self.last = None       # the first and the latest sector in this sum
+        self.count = self.total = 0
+
+    def add(self, sector, first):
+        """Take in the next reading. Returns where its sum starts and what it is so far."""
+        kind = self.kind
+        if self.start is None or self.count == kind.group or sector - self.last > kind.group * kind.step:
+            self.start, self.count, self.total = sector, 0, 0       # it is full, or there was a gap
+        self.last = sector
+        self.count += 1
+        self.total += first
+        return self.start, self.total
+
+
 def grouped(scan):
-    """First-stage errors added up over the interval their limit applies to."""
-    kind = scan.kind
-    if kind.group == 1:
-        return [(s[0], s[1]) for s in scan.samples]
-    width = kind.group * kind.step
-    sums = {}
-    for sector, first, _second, _t in scan.samples:
-        sums[sector // width] = sums.get(sector // width, 0) + first
-    return [(group * width, total) for group, total in sorted(sums.items())]
+    """First-stage errors added up over what their limit applies to: [(first sector, sum), ...]"""
+    sums = Sums(scan.kind)
+    return list(dict(sums.add(sector, first) for sector, first, _second, _t in scan.samples).items())
 
 
 def speed_curve(scan, points=300):
@@ -170,7 +227,7 @@ def statistics_of(scan):
         "first": {
             "name": kind.first, "unit": kind.first_unit, "limit": kind.first_limit,
             "total": sum(s[1] for s in samples), "max": max(first),
-            "average": round(statistics.fmean(first), 2),
+            "average": round(kind.group * statistics.fmean(s[1] for s in samples), 2),
             "over_limit": sum(1 for v in first if v > kind.first_limit),
         },
         "second": {
@@ -181,6 +238,22 @@ def statistics_of(scan):
         },
         "unreadable": len(scan.unreadable),
     }
+
+
+def jitter_stats(samples):
+    """Averages and extremes, and how often each value of jitter came up. The bars
+    of the histogram start at "from" and are "width" percent wide."""
+    jitter, beta = [s[1] for s in samples], [s[2] for s in samples]
+    low, high = min(jitter), max(jitter)
+    width = next((w for w in (0.1, 0.2, 0.5, 1) if (high - low) / w < 36), 2)
+    start = math.floor(low / width + 1e-9)
+    counts = [0] * (math.floor(high / width + 1e-9) - start + 1)
+    for value in jitter:
+        counts[math.floor(value / width + 1e-9) - start] += 1
+    return {"places": len(samples),
+            **{name: {"average": round(statistics.fmean(v), 2), "min": round(min(v), 2), "max": round(max(v), 2)}
+               for name, v in (("jitter", jitter), ("beta", beta))},
+            "histogram": {"from": round(start * width, 2), "width": width, "counts": counts}}
 
 
 # Share of each limit that a grade allows: (first stage, second stage)
@@ -213,15 +286,15 @@ def trouble_spots(scan):
     kind = scan.kind
     spots = [{"sector": start, "first": None, "second": None,
               "problem": f"unreadable, up to sector {until}"} for start, until in scan.unreadable]
-    width = kind.group * kind.step
-    heavy = ({sector // width for sector, total in grouped(scan) if total > kind.first_limit}
+    heavy = ({start for start, total in grouped(scan) if total > kind.first_limit}
              if kind.first_uses == "max" else set())
-    over = []
+    sums, over = Sums(kind), []
     for sector, first, second, _t in scan.samples:
+        start, _total = sums.add(sector, first)
         if second > kind.second_limit:
             over.append({"sector": sector, "first": first, "second": second,
                          "problem": f"{kind.second} over {kind.second_limit:g}"})
-        elif sector // width in heavy:
+        elif start in heavy:
             over.append({"sector": sector, "first": first, "second": second,
                          "problem": f"in a stretch with {kind.first} over {kind.first_limit:g}"})
     over.sort(key=lambda s: (-s["second"], -s["first"], s["sector"]))

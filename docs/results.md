@@ -36,6 +36,32 @@ are PitGlyph's own. A disc gets the best grade for which both of its numbers qua
 **Bad** means the drive could not read or correct the disc somewhere, whatever the
 counts are.
 
+### Jitter and beta
+
+A few drives can also measure how evenly the marks were burned. If yours can, the scan
+goes on to measure 400 places. [Drives](drives.md#jitter) says which ones do.
+
+- **Jitter** is how far the edges of the marks are from where they belong. Lower is
+  better. The standards allow [8% on a DVD-R and 9% on a DVD+R](https://cdrinfo.com/d7/content/dvd-media-quality-tests-datarius?page=8),
+  measured in a laboratory. The spread shows how often each value came up. A narrow one
+  means an even burn.
+- **Beta** is the balance between the marks and the gaps, which depends on the power of
+  the laser. A level line is best, and a sudden step is worse than a high value.
+  [QPxTool's guide](https://qpxtool.sourceforge.io/glossar.html) gives -5 to 15% for DVDs
+  and -8 to 8% for CDs.
+
+The drive reports a number of its own, so the percentages are estimates. They do not
+count towards the grade.
+
+## Drive check
+
+**Works** means that the drive did it and the answer made sense. **Not tried** means that
+something was missing, such as a disc, or a known command for that make of drive.
+
+The line on error counts gives the averages at five places on the disc, and what one place
+gave when it was read twice. The two should be close. If they are far apart, the counts
+are not telling you about the disc.
+
 ## Benchmark
 
 - **Read speed** is in x and in MB/s. 1x is 1.385 MB/s for a DVD, 0.15 MB/s for a CD

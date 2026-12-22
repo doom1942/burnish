@@ -13,7 +13,17 @@ import time
 from . import VERSION, bench, mmc
 from .drive import DriveError
 from .info import layer_break
-from .picture import CLASSES, COLUMNS, RINGS, SHAPES, STATES, ScanPicture, TransferPicture
+from .picture import (
+    CLASSES,
+    COLUMNS,
+    RINGS,
+    SHAPES,
+    STATES,
+    ScanPicture,
+    TransferPicture,
+    jitter_lines,
+    jitter_spread,
+)
 from .scan import KINDS, Scan, trouble_patches, trouble_spots, worst_sector
 
 # --------------------------------------------------------------------------
@@ -48,6 +58,11 @@ def save_scan(base, record, scan):
         _write_csv(paths["spots"], ["sector", first, second, "problem"],
                    ((s["sector"], "" if s["first"] is None else s["first"],
                      "" if s["second"] is None else s["second"], s["problem"]) for s in spots))
+    if scan.jitter:
+        paths["jitter"] = base + "-jitter.csv"
+        _write_csv(paths["jitter"], ["sector", "jitter_percent", "beta_percent", "reported_by_drive"],
+                   ((a, f"{j:.3f}", f"{b:.2f}", raw) for a, j, b, raw in scan.jitter))
+        record["jitter_csv"] = os.path.basename(paths["jitter"])
     record.update(csv=os.path.basename(paths["csv"]), unreadable=scan.unreadable,
                   stopped=scan.stopped)
     with open(paths["json"], "w", encoding="utf-8") as f:
@@ -77,6 +92,16 @@ def save_benchmark(base, record, steps=None, seeks=None):
     return paths
 
 
+def save_check(base, record):
+    """Write a drive check as .json and .html. Returns the paths."""
+    paths = {"json": base + ".json", "html": base + ".html"}
+    with open(paths["json"], "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=1)
+    with open(paths["html"], "w", encoding="utf-8") as f:
+        f.write(check_page(record))
+    return paths
+
+
 def _load_old(path):
     """A CSV file from version 0.1, which only timed reads of /dev/rdisk."""
     with open(path, newline="", encoding="utf-8") as f:
@@ -97,9 +122,10 @@ def _load_old(path):
 
 def load(path):
     """Open a saved result from any of its files. Returns (record, data), where
-    data is a Scan for a quality scan, and (steps, seeks) for a timed test."""
+    data is a Scan for a quality scan, (steps, seeks) for a timed test, and None
+    for a drive check."""
     base = path
-    for ending in ("-spots.csv", "-seeks.csv", ".json", ".csv", ".html"):
+    for ending in ("-spots.csv", "-seeks.csv", "-jitter.csv", ".json", ".csv", ".html"):
         if base.endswith(ending):
             base = base[:-len(ending)]
             break
@@ -111,6 +137,8 @@ def load(path):
                     return _load_old(path)
         with open(base + ".json", encoding="utf-8") as f:
             record = json.load(f)
+        if record["test"] == "check":
+            return record, None
         rows = []
         if record.get("csv"):
             with open(os.path.join(folder, record["csv"]), newline="", encoding="utf-8") as f:
@@ -119,6 +147,9 @@ def load(path):
             scan = Scan.load(KINDS[record["disc"]["kind"]],
                              ((int(a), int(b), int(c), float(t)) for a, b, c, t in rows),
                              record.get("unreadable", ()), record.get("stopped"))
+            if record.get("jitter_csv"):
+                with open(os.path.join(folder, record["jitter_csv"]), newline="", encoding="utf-8") as f:
+                    scan.jitter = [(int(a), float(j), float(b), int(raw)) for a, j, b, raw in list(csv.reader(f))[1:]]
             return record, scan
         steps = [[int(a), int(n), float(t), state] for a, n, t, state in rows]
         seeks = {}
@@ -138,13 +169,13 @@ STYLE = """
 :root {
   color-scheme: light dark;
   --page: #fff; --ink: #191919; --soft: #666; --line: #e4e4e4; --track: #ececec;
-  --first: #6a4ce2; --second: #f47230; --speed: #00b894;
+  --first: #6a4ce2; --second: #f47230; --speed: #00b894; --jitter: #b03a86;
   --g1: #d9d1fa; --g2: #a08cf0; --g3: #4b32b5; --over: #dc3c3d; --lost: #191919;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #191919; --ink: #efefef; --soft: #9c9c9c; --line: #333; --track: #2c2c2c;
-    --first: #9887ef; --second: #e76624; --speed: #00a888;
+    --first: #9887ef; --second: #e76624; --speed: #00a888; --jitter: #c03a94;
     --g1: #41376f; --g2: #7a68cf; --g3: #c9bffa; --over: #eb6263; --lost: #efefef;
   }
 }
@@ -408,6 +439,23 @@ def quality_page(record, scan):
         (chart("Read speed", f"{stats['speed_x']['start']:g}x to {stats['speed_x']['end']:g}x", end,
                lines=[("var(--speed)", speeds)], floor=2, height=90, unit=" (x)", tip=tip) if speeds else ""))
     notice = f'<p class="notice">Partial scan: {html.escape(scan.stopped)}.</p>' if scan.stopped else ""
+    jitter_table = ""
+    if scan.jitter:
+        jitter, beta, places = (record["jitter"][k] for k in ("jitter", "beta", "places"))
+        lines = {name: dict(line) for name, line in jitter_lines(scan.jitter, end).items()}
+        tip = {c: [f"jitter {v:g}%, beta {lines['beta'][c]:g}%", _where(c, end)] for c, v in lines["jitter"].items()}
+        bars, ticks = jitter_spread(record["jitter"]["histogram"])
+        charts += (
+            chart("Jitter", f"{jitter['min']:g}% to {jitter['max']:g}%, average {jitter['average']:g}%", end,
+                  lines=[("var(--jitter)", lines["jitter"])], floor=12, height=110, unit=" (%)", tip=tip) +
+            chart("Spread of jitter", f"{places:,} places on the disc", end,
+                  bars=("var(--jitter)", bars), height=90, ticks=ticks))
+        rows = _grid_table(["", "Average", "Lowest", "Highest"], (
+            (name, *(f"{part[k]:g}%" for k in ("average", "min", "max")))
+            for name, part in (("Jitter", jitter), ("Beta", beta))))
+        jitter_table = (f'<section><h2>Jitter and beta</h2>{rows}<p class="soft" style="max-width:70ch;margin-top:8px">'
+                        "These are estimates, worked out from a number of the drive's own. Compare discs on the same "
+                        "drive.</p></section>")
     patches, spot_table = trouble_patches(scan), ""
     if patches:
         shown = patches[:50]
@@ -427,7 +475,7 @@ def quality_page(record, scan):
         (s["name"], num(s["total"]), num(s["average"]), num(s["max"]), f"{s['limit']:g} {s['unit']}",
          f"{s['over_limit']:,}") for s in (first, second)))
     body = (f'{notice}<div class="cols"><div>{charts}</div>{side}</div>'
-            f'<section><h2>Totals</h2>{numbers}</section>{spot_table}'
+            f'<section><h2>Totals</h2>{numbers}</section>{jitter_table}{spot_table}'
             f'<section><h2>Details</h2>{_table(_about(record))}</section>'
             '<section class="soft"><p style="max-width:70ch">The counts come from the drive\'s own error correction. '
             'They vary with the drive and the read speed, so compare discs on the same drive at the same speed.'
@@ -513,6 +561,20 @@ def benchmark_page(record, steps, seeks):
     title = {"surface": "Surface scan", "transfer": "Transfer rate", "seek": "Seek time",
              "burst": "Burst rate", "benchmark": "Drive benchmark"}[record["test"]]
     return _page(title, record["summary"], body)
+
+
+def check_page(record):
+    """What works with a drive."""
+    marks = {True: "Works", False: "Does not work", None: "Not tried"}
+    rows = [(name, marks[works], detail) for name, works, detail in record["rows"]]
+    notice = f'<p class="notice">Partial check: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
+    about = [*_about(record), ("Connection", record["connection"]), ("Mac", record["computer"]),
+             ("PitGlyph", record["version"])]
+    body = (f'{notice}<section>{_grid_table(["", "", ""], rows)}</section>'
+            f"<section><h2>Details</h2>{_table(about)}</section>"
+            '<section class="soft"><p style="max-width:70ch">The .json file next to this page also holds what the '
+            "drive answered, without its serial number or anything from the disc.</p></section>")
+    return _page("Drive check", record["summary"], body)
 
 
 def compare_page(loaded):

@@ -16,6 +16,7 @@ struct RootView: View {
                 case .quality: QualityView()
                 case .surface: SurfaceView()
                 case .info: InfoView()
+                case .check: CheckView()
                 case .saved: SavedView()
                 }
             }
@@ -197,7 +198,9 @@ struct Headline: View {
 
     private func progress(_ shown: Results) -> String {
         if model.stopping { return "Stopping and saving" }
-        guard let sector = shown.now.sector.double else { return shown.stage == "seek" ? "Seeking" : "Getting ready" }
+        guard let sector = shown.now.sector.double else {
+            return ["seek": "Seeking", "jitter": "Measuring jitter"][shown.stage] ?? "Getting ready"
+        }
         var parts = ["\((sector * 2048 / 1e9).formatted(.number.precision(.fractionLength(2)))) GB"]
         if let speed = shown.now.speed_x.double { parts.append("\(speed.formatted(.number.precision(.fractionLength(1))))x") }
         if let left = shown.now.remaining_s.double {
@@ -241,6 +244,13 @@ struct QualityView: View {
                      hint: "Counts the errors the drive has to correct while it reads. Fewer is better.")
             DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
             numbers(shown)
+            if shown.record.jitter.exists {
+                Rows(title: "Jitter") {
+                    Row("Average", percent(shown.record.jitter.jitter.average))
+                    Row("Worst", percent(shown.record.jitter.jitter.max))
+                    Row("Average beta", percent(shown.record.jitter.beta.average))
+                }
+            }
             options
             ReportButtons(path: shown.report)
         }
@@ -274,7 +284,22 @@ struct QualityView: View {
         Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: speedNote(shown),
              marks: [.line(shown.speed, Ink.speed)], floor: 8, unit: "x", ticks: sizes, readout: readout)
             .frame(maxHeight: 140)
+        if !shown.jitter.isEmpty {          // few drives can measure it
+            HStack(spacing: 10) {
+                Plot(names: [.init(text: "Jitter", colour: Ink.jitter)], marks: [.line(shown.jitter, Ink.jitter)],
+                     floor: 12, unit: "%", ticks: sizes) { column in
+                    guard let jitter = shown.jitter[column] else { return [] }
+                    return ["\(jitter.short)%, beta \((shown.beta[column] ?? 0).short)%", Plot.place(column, sectors: shown.end)]
+                }
+                Plot(names: [.init(text: "Spread of jitter", colour: Ink.jitter)], note: "places on the disc",
+                     marks: [.bars(shown.spread, Ink.jitter)], ticks: shown.spreadTicks)
+                    .frame(maxWidth: 330)
+            }
+            .frame(maxHeight: 140)
+        }
     }
+
+    private func percent(_ value: JSON) -> String? { value.double.map { "\($0.short)%" } }
 
     private func note(_ measure: JSON, _ live: JSON, _ final: JSON) -> String {
         guard let limit = measure.limit.double else { return "" }
@@ -552,6 +577,80 @@ struct InfoView: View {
                     .accessibilityValue(item.current.bool ? "in use now" : "")
                 }
             }
+        }
+    }
+}
+
+// MARK: - Drive check
+
+/// What works with a drive, with a line for each thing that was tried.
+struct CheckView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let shown = model.results[.check] ?? Results()
+        if shown.checks.isEmpty {
+            VStack(spacing: 8) {
+                if model.running == .check {
+                    ProgressView()
+                    Text("Opening the drive").foregroundStyle(.secondary)
+                } else {
+                    Text(shown.problem?.sentence ?? "Press Start to find out what works with your drive. Put in a disc with "
+                         + "something on it first. It is only read, and it takes one to two minutes.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                }
+            }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    heading(shown)
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
+                        ForEach(Array(shown.checks.enumerated()), id: \.offset) { _, row in line(row) }
+                    }
+                    if let report = shown.report {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Your report tells others whether their drive will work. You see it before it is sent.")
+                                .foregroundStyle(.secondary)
+                            HStack {
+                                Button("Report this drive…") { Help.reportDrive() }
+                                Button("Open as a page") { NSWorkspace.shared.open(URL(fileURLWithPath: report)) }
+                                Button("Show files") { model.reveal([report]) }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(24)
+            }
+        }
+    }
+
+    @ViewBuilder private func heading(_ shown: Results) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if model.running == .check {
+                Text(model.stopping ? "Stopping and saving" : "Trying: \(shown.stage)").font(.system(size: 22, weight: .semibold))
+                ProgressView(value: min(max(shown.share, 0), 1)).frame(maxWidth: 420)
+            } else {
+                Text(shown.record.summary.string ?? shown.problem?.sentence ?? "Could not finish")
+                    .font(.system(size: 22, weight: .semibold))
+                Text(shown.record.drive.string ?? "").foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }
+        .frame(minHeight: 50, alignment: .top)
+    }
+
+    private func line(_ row: JSON) -> some View {
+        let works = row[1].exists ? row[1].bool : nil
+        return GridRow {
+            Image(systemName: works == nil ? "minus.circle" : works == true ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundColor(works == nil ? .secondary : works == true ? Ink.good : Ink.bad)
+                .accessibilityLabel(works == nil ? "Not tried" : works == true ? "Works" : "Does not work")
+            Text(row[0].string ?? "").fontWeight(.medium)
+            Text(row[2].string ?? "").foregroundStyle(.secondary).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

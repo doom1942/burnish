@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thank you. These reports become the [list of drives](https://github.com/doom1942/pitglyph/blob/main/docs/drives.md).
-        The app fills this in for you: run Disc info and Disc quality, then choose Help > Report This Drive.
+        The app fills this in for you: run Drive check, then choose Help > Report This Drive.
   - type: input
     id: drive
     attributes:
@@ -19,7 +19,7 @@ body:
     id: firmware
     attributes:
       label: Firmware
-      description: Shown on the Disc info screen.
+      description: Shown on the Disc info and Drive check screens.
     validations:
       required: true
   - type: input
@@ -31,15 +31,15 @@ body:
     id: counts
     attributes:
       label: Does it report error counts?
-      description: Press Start on the Disc quality screen to find out.
+      description: Press Start on the Drive check screen to find out.
       placeholder: Yes, no, or it stopped responding
     validations:
       required: true
   - type: textarea
     id: results
     attributes:
-      label: What the tests said
-      description: One line for each test you ran, and the kind of disc.
+      label: What Drive check said
+      description: One line for each thing it tried. If something fails, attach the .json file that it saved.
   - type: input
     id: version
     attributes:

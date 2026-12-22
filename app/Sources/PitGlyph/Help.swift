@@ -38,40 +38,33 @@ enum Help {
     static func reportDrive() {
         guard let report = driveReport() else {
             let alert = NSAlert()
-            alert.messageText = "Read a disc first"
-            alert.informativeText = "Press Start on Disc info, and on Disc quality if you can. "
-                + "The report is then filled in with what your drive said."
+            alert.messageText = "Check the drive first"
+            alert.informativeText = "Put in a disc and press Start on Drive check. "
+                + "The report is then filled in with what works."
             alert.runModal()
+            AppModel.shared.tab = .check
             return
         }
         open(report)
     }
 
-    /// The drive report form, filled in with what the tests found. Nil before Disc info has run.
+    /// The drive report form, filled in with what the drive check found. Nil if there has not been one.
     static func driveReport() -> URL? {
-        let model = AppModel.shared
-        guard let info = model.results[.info]?.info, info.drive.exists else { return nil }
-        let drive = info.drive
-        var lines = ["Disc: " + [info.disc.type.string, info.disc.manufacturer_code.string].compactMap { $0 }.joined(separator: ", ")]
-        for tab in [Tab.quality, .benchmark, .surface] {
-            guard let shown = model.results[tab] else { continue }
-            let record = shown.record
-            let result = shown.unsupported ?? shown.problem
-                ?? [record.grade.grade.string, record.grade.reason.string, record.verdict.title.string,
-                    record.verdict.reason.string, record.summary.string, record.speed.text.string]
-                    .compactMap { $0 }.joined(separator: ". ").replacingOccurrences(of: "..", with: ".")
-            if !result.isEmpty { lines.append("\(tab.rawValue): \(result)") }
-        }
-        let driver = model.results[.quality]?.record.driver.string
+        guard let check = AppModel.shared.results[.check]?.record, check.rows.exists else { return nil }
+        let drive = check.details.drive
+        let name = [drive.vendor.string, drive.product.string].compactMap { $0 }.joined(separator: " ")
+        let marks = { (works: JSON) in works.exists ? (works.bool ? "yes" : "no") : "not tried" }
+        let counts = check.rows.array.first { $0[0].string == "Error counts" }?[1] ?? JSON(nil)
         return form("drive.yml", [
-            "title": "Drive report: " + [drive.vendor.string, drive.product.string].compactMap { $0 }.joined(separator: " "),
-            "drive": [drive.vendor.string, drive.product.string].compactMap { $0 }.joined(separator: " "),
+            "title": "Drive report: " + name,
+            "drive": name,
             "firmware": drive.revision.string ?? "",
-            "connection": model.drives.first { $0.id == model.driveID }?.connection ?? "",
-            "version": version,
-            "mac": mac,
-            "counts": driver.map { "Yes (\($0))" } ?? (model.results[.quality]?.unsupported == nil ? "Not tried" : "No"),
-            "results": lines.joined(separator: "\n"),
+            "connection": check.connection.string ?? "",
+            "version": check.version.string ?? version,
+            "mac": check.computer.string ?? mac,
+            "counts": marks(counts),
+            "results": check.rows.array.map { "\($0[0].string ?? ""): \(marks($0[1])). \($0[2].string ?? "")" }
+                .joined(separator: "\n"),
         ])
     }
 

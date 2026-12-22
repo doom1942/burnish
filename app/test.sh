@@ -25,7 +25,8 @@ case $target in
 *) app=$target ;;
 esac
 
-MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$root/build/tour \
+# A Plextor, because the app can show the most with one
+MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$root/build/tour \
     "$app/Contents/MacOS/PitGlyph"
 # One full scan, one that was stopped, and one that was cut short by quitting
 test "$(find build/tour/scans -name 'pitglyph-quality-*.json' | wc -l)" -eq 3

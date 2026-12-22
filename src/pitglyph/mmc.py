@@ -283,6 +283,12 @@ def parse_media_id_blu_ray(data):
     return f"{_ascii(data[104:110])}-{_ascii(data[110:113])}-{data[115]:03d}"
 
 
+def parse_layers_blu_ray(data):
+    """The same: how many layers it has."""
+    _need(data, 17, "Blu-ray disc information")
+    return data[16] >> 4 or 1
+
+
 def parse_atip(data):
     """Manufacturer code of a CD-R or CD-RW: the start time of its lead-in."""
     _need(data, 11, "ATIP")
@@ -308,7 +314,7 @@ def sense_text(sense):
         (0x21, 0x00): "past the end of the disc", (0x24, 0x00): "option not supported",
         (0x30, None): "wrong kind of disc", (0x04, 0x01): "still spinning up",
         (0x57, 0x00): "could not read the table of contents",
-        (0x6F, None): "copy protected",
+        (0x64, 0x00): "not a data track", (0x6F, None): "copy protected",
     }
     text = known.get((asc, ascq)) or known.get((asc, None))
     codes = f"{key:X}/{asc:02X}/{ascq:02X}"

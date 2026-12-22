@@ -52,7 +52,8 @@ is installed, and says that it did.
 | `src/pitglyph/drive.py` | Chooses a drive, unmounts, and holds the connection |
 | `src/pitglyph/info.py` | Drive and disc details |
 | `src/pitglyph/drivers.py` | Getting error counts from each family of drives |
-| `src/pitglyph/scan.py` | Reading error counts across a disc, and grading it |
+| `src/pitglyph/scan.py` | Reading error counts and jitter across a disc, and grading it |
+| `src/pitglyph/check.py` | Trying everything once, and noting what the drive answered |
 | `src/pitglyph/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
 | `src/pitglyph/burn.py` | Erasing, burning and simulated writes through `cdrecord` |
 | `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
@@ -84,25 +85,32 @@ knows how to start, take one reading, go past a damaged place, and put the drive
 to normal. A scan uses the first family the drive answers. If there is none, it says
 that the drive does not report error counts, and gives no grade.
 
+A drive can also take a command it does not really know, and give the same empty answer
+every time. So a family only counts if the second reading comes from further on.
+
 | Family | Tried on drives named | Commands | What moves the laser |
 |---|---|---|---|
 | Plextor | `PLEXTOR` | `EA 15`, `EA 16`, `EA 17`, around ordinary reads | The computer |
 | BenQ | `BENQ` | `FD F1`, `F9`, `F8`, `FD F2` | The drive |
 | NEC / Optiarc | `NEC`, `_NEC`, `Optiarc` | `F3 01`, `F3 02`, `F3 03`, `F3 0F` | The drive |
 | ASUS | `ASUS` | `5A`, with the letters `AS` in it | The drive on CDs, the computer on DVDs |
+| Pioneer, CDs only | `PIONEER` | `3B 02 E1`, `3C 02 E1` | The drive, to where it is told |
 | LG | `HL-DT-ST` | `F3 0E`, after `F8 0F` if needed | The drive |
-| Lite-On / MediaTek | anything, last of all | `F3 0E` | The drive |
+| Lite-On / MediaTek | anything | `F3 0E` | The drive |
+| Lite-On, older, CDs only | names that Lite-On made drives for | `DF A3`, `DF A0`, `DF 82`, `DF 97`, around ordinary reads | The computer |
 
 A maker's own commands only go to its own drives. `F3 0E` goes to any drive. It only
 reads, but some drives that do not know it may hang until they are unplugged. PitGlyph
 says so if the drive never answers.
 
-The formats were learned from QPxTool's plug-ins. The code here was written separately.
-QPxTool is GPL and this project is Apache-2.0, so its code must not be copied in.
+The formats were learned from QPxTool's plug-ins, and for the older Lite-On and the
+Pioneer commands from [OptiScan](https://github.com/dhucul/OptiScan) too, which tried them
+on real drives. The code here was written separately. Both are GPL and this project is
+Apache-2.0, so their code must not be copied in.
 
-QPxTool also has a plug-in for Pioneer drives (`3B` and `3C`, WRITE BUFFER and READ
-BUFFER). It scales what they return by rough factors, so PitGlyph would not know what
-it is showing, and leaves them out.
+Pioneer drives answer for DVDs as well. QPxTool scales those numbers by rough factors, and
+Pioneer's own manuals only say that the command is "vendor unique", so PitGlyph would not
+know what it is showing, and leaves them out.
 
 ### The Lite-On command
 
@@ -117,9 +125,33 @@ it is showing, and leaves them out.
 Seek to the start, then repeat. Each call reads the next stretch and returns its
 counts: 16 sectors on DVDs, 75 on CDs, 32 on Blu-ray discs.
 
+**The next stretch does not start where the last one ended.** An ASUS SDRW-08D2S-U
+(firmware BA01, made by Lite-On) moves on 16 to 19 sectors on a DVD, mostly 17, and its
+first position after a seek to 0 is 1. So it counts about 94% of the disc. PI errors are
+therefore added up over eight readings in a row and not over 128 sectors, which would hold
+seven or eight. What this drive answered is in `tests/replies`.
+
+### Jitter
+
+| Family | Commands | One reading |
+|---|---|---|
+| Plextor | `EA 15 10` starts, `EA 16 10` returns 16 bytes, `EA 17` ends | 256 sectors on DVDs, 75 on CDs, read by the computer |
+
+Beta is in bytes 10-11, in tenths of a percent, and can be negative. Bytes 12-13 are a
+number that falls as jitter rises. QPxTool turns it into percent with 32 - 0.024 x number
+on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. PitGlyph does the
+same and saves the number itself too. Nobody has checked it against a known disc.
+
+**Lite-On** drives can measure jitter, but their command has never been published. OptiScan
+asks for it on CDs with `DF 1B A1` and `DF 1B A2`, or `DF 1B 80`, and calls the meaning of
+the answers provisional. `pitglyph check --untested` sends the same commands at six places
+and saves the answers without showing them as jitter. Comparing them with a drive or
+program that is known to be right would settle it.
+
 ### Adding a family
 
-1. Write a `Driver` in `drivers.py` and add it to `DRIVERS`.
+1. Write a `Driver` in `drivers.py` and add it to `DRIVERS`. Give it `jitter_sectors`,
+   `start_jitter` and `read_jitter` if it can measure jitter.
 2. Teach `tests/fake_drive.c` its commands, under a new `FAKE_MAKER`.
 3. Add it to `TestDrivers.MAKERS`. The tests then check that it finds the same errors as
    every other family, and that it leaves the drive as it was.
@@ -139,6 +171,10 @@ expects to find there.
 None of this proves that a real drive behaves the same way. What has been tried on real
 ones is in [drives.md](drives.md).
 
+`tests/replies` holds what real drives answered, and the tests decode it. To add a drive,
+take the answers from the `commands` part of the JSON file that Drive check saves. It
+leaves out the serial number and the contents of the disc.
+
 ## Events
 
 With `--events`, a command prints one JSON object per line, for programs that
@@ -154,15 +190,17 @@ analysis of its own. Every object has an `event`:
 | `unsupported` | the drive does not report error counts | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x` |
-| `stage` | `benchmark` moves on | `stage`: `transfer`, then `seek` |
+| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` after a scan, or what `check` tries next |
+| `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
 | `done` | the end | `record`, and `paths` of the saved files |
 | `error` | it could not go on | `message` |
 
-In `progress`, `first`, `second`, `speed`, `rate` and `state` are lists of
+In `progress`, `first`, `second`, `speed`, `jitter`, `beta`, `rate` and `state` are lists of
 `[column, value]`. A chart has `columns` columns from the start of the disc to
 the end. `lost` is the columns with a place that could not be read. `rings` is a
-list of `[ring, class]` for the disc map, from the hub outwards.
+list of `[ring, class]` for the disc map, from the hub outwards. `spread` comes last, and
+is the histogram of jitter as `bars` in those columns, with `ticks` to label them.
 
 SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`.

@@ -11,7 +11,7 @@ disc to the end. The disc map has rings from the hub to the edge.
 import math
 
 from . import mmc
-from .scan import GRADES
+from .scan import GRADES, Sums
 
 COLUMNS = 720
 RINGS = 40
@@ -53,7 +53,7 @@ class ScanPicture:
         self.first, self.second, self.speed, self.lost = {}, {}, {}, set()
         self.rings = [None] * RINGS
         self.first_total = self.second_total = self.first_max = self.second_max = 0
-        self._groups = {}       # running sums, for limits that cover several readings
+        self._sums = Sums(kind)
         self._means = {}        # column -> [sum, count], for limits on an average
         self._pace = {}         # column -> [sectors, seconds]
         self._last = None
@@ -62,7 +62,6 @@ class ScanPicture:
     def add(self, samples, unreadable=()):
         """Take in new readings. Returns only what changed, ready to send."""
         kind, changed, rings = self.kind, {"first": set(), "second": set(), "speed": set()}, set()
-        width = kind.group * kind.step
         averaged = kind.first_uses == "avg"
         first_shares, second_shares = [g[1] for g in GRADES], [g[2] for g in GRADES]
 
@@ -83,9 +82,8 @@ class ScanPicture:
                 self.first[column] = round(mean[0] / mean[1], 2)
                 self.first_max = max(self.first_max, first)
             else:
-                group = sector // width
-                total = self._groups[group] = self._groups.get(group, 0) + first
-                column_first = column_of(group * width, self.end)
+                start, total = self._sums.add(sector, first)
+                column_first = column_of(start, self.end)
                 self.first[column_first] = max(self.first.get(column_first, 0), total)
                 self.first_max = max(self.first_max, total)
                 changed["first"].add(column_first)
@@ -118,6 +116,26 @@ class ScanPicture:
             "first_max": self.first_max, "second_max": self.second_max,
             "first_total": self.first_total, "second_total": self.second_total,
         }
+
+
+def jitter_lines(samples, end):
+    """Jitter and beta by column, for a chart."""
+    return {name: [[column_of(s[0], end), round(s[at], 2)] for s in samples]
+            for name, at in (("jitter", 1), ("beta", 2))}
+
+
+def jitter_spread(histogram):
+    """How often each value of jitter came up, as {column: places} and labels at
+    [(share across, percent), ...]."""
+    counts, step = histogram["counts"], histogram["width"]
+    slots = max(len(counts), 12)        # so that a few values do not become a few huge bars
+    width, first = COLUMNS // slots, (slots - len(counts)) // 2
+    bars = {(first + i) * width + column: n for i, n in enumerate(counts) if n
+            for column in range(width // 8, width)}
+    every = math.ceil(len(counts) / 8)
+    ticks = [(round((first + i + 0.5) * width / COLUMNS, 4), f"{histogram['from'] + i * step:.3g}%")
+             for i in range(0, len(counts), every)]
+    return bars, ticks
 
 
 class TransferPicture:

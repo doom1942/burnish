@@ -15,6 +15,7 @@ from typing import NamedTuple, Optional
 from . import mmc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+INTERRUPTED = "stopped before the end"      # why a test ended early, if a person stopped it
 
 
 class DriveError(RuntimeError):

@@ -3,6 +3,22 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.6.0 (22 December 2026)
+
+- **Drive check** finds out what works with your drive in one to two minutes. It then
+  fills in the report that tells others with the same drive.
+- **PI errors came out about 7% too low** on drives that move on further than they count.
+  The first real drive that was tried turned out to be one. A scan of a whole disc could
+  also be called a partial one. Scan a disc again before you compare it with an older
+  scan.
+- **Jitter and beta**, with a histogram, on Plextor drives up to the PX-716.
+- Disc quality for CDs in Pioneer drives, and in Lite-On drives that need an older
+  command for them.
+- Benchmark and Surface work with audio CDs.
+- Disc info shows how many layers a Blu-ray disc has.
+- Fixed: a drive that takes the command for error counts without knowing it was taken
+  for one that can report them.
+
 ## 0.5.0 (22 December 2026)
 
 - **Disc quality on more drives.** Until now it only knew the command that Lite-On

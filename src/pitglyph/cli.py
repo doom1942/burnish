@@ -15,9 +15,18 @@ import signal
 import sys
 import time
 
-from . import VERSION, bench, burn, drivers, info, mmc, report, scan
+from . import VERSION, bench, burn, check, drivers, info, mmc, report, scan
 from .drive import DriveError, Session, disc_sectors, list_drives, mount_points, pick_drive, release_from_macos
-from .picture import CLASSES, COLUMNS, RINGS, STATES, ScanPicture, TransferPicture
+from .picture import (
+    CLASSES,
+    COLUMNS,
+    RINGS,
+    STATES,
+    ScanPicture,
+    TransferPicture,
+    jitter_lines,
+    jitter_spread,
+)
 
 
 class Output:
@@ -188,6 +197,37 @@ def cmd_info(args, out):
 
 
 # --------------------------------------------------------------------------
+# everything, briefly
+
+VERDICTS = {True: "yes", False: "no", None: "-"}
+
+
+def cmd_check(args, out):
+    """Find out what works with a drive. The result can be sent to someone else."""
+    drive = _claim(args, out)
+    out.say(f"Drive: {drive.name}\nThis takes one to two minutes. The disc is only read.")
+    with Session(drive.selector) as session:
+        out.event("start", record={"test": "check", "drive": drive.name})
+
+        def begin(name, share):
+            out.event("stage", stage=name)
+            out.event("progress", share=round(share, 4))
+
+        def tell(name, works, detail):
+            out.event("check", row=[name, works, detail])
+            out.hint(f"{VERDICTS[works]:4} {name:18} {detail}")
+        result, checked = check.run(session, drive, begin, tell, args.untested)
+        out.saving = True
+    disc = (result["details"] or {}).get("disc") or {"type": "no disc"}
+    record = {**_record("check", drive.name, disc, checked.blocks), **result}
+    out.say(record["summary"])
+    if result["stopped"]:
+        out.say(f"Partial check: {result['stopped']}")
+    _finish(out, record, report.save_check(report.base_name(args.out_dir, "check"), record))
+    return 0
+
+
+# --------------------------------------------------------------------------
 # quality
 
 def cmd_quality(args, out):
@@ -246,6 +286,8 @@ def cmd_quality(args, out):
                          sector=at, speed_x=round(pace / kind.sectors_1x, 2),
                          remaining_s=round(left) if left is not None else None, **changes)
         result = scan.run_scan(session, driver, end, on_batch=show)
+        if driver.jitter_sectors and not result.stopped:
+            _measure_jitter(session, driver, end, result, out)
         out.saving = True
     out.end_progress()
     if len(result.samples) < 2:
@@ -258,18 +300,50 @@ def cmd_quality(args, out):
     record.update(stats=stats, grade=grade, speed={
         "requested_x": x, "mode": "CAV" if args.cav else "CLV", "accepted": accepted,
         "text": _speed_text(x, args.cav, accepted, stats["speed_x"])})
+    if result.jitter:
+        record["jitter"] = scan.jitter_stats(result.jitter)
     paths = report.save_scan(report.base_name(args.out_dir, "quality"), record, result)
     if result.stopped:
         out.say(f"Partial scan: {result.stopped}")
+    if result.skipped > 1:
+        out.say(f"The drive gave no usable count in {result.skipped:,} places. They may be bad ones.")
     for part in ("first", "second"):
         s = stats[part]
         out.say(f"{s['name']}: total {s['total']:,}, average {s['average']:g}, worst {s['max']:,} "
                 f"{s['unit']} (limit {s['limit']:g})")
+    if result.jitter:
+        jitter = record["jitter"]["jitter"]
+        out.say(f"Jitter: average {jitter['average']:g}%, worst {jitter['max']:g}%. "
+                f"Beta: average {record['jitter']['beta']['average']:g}%")
     out.say(f"Speed: {record['speed']['text']}")
     out.say(f"Grade: {grade['grade']}. {grade['reason']}"
             + (f" Covers {grade['covers']}." if grade.get("covers") else ""))
     _finish(out, record, paths)
     return 0
+
+
+def _measure_jitter(session, driver, end, result, out):
+    """The second part of a quality scan, on drives that can do it. Whatever goes
+    wrong here, the scan is still saved."""
+    def show(new, share):
+        out.progress(share, f"{new[-1][1]:.1f}% jitter" if new else "", **jitter_lines(new, end))
+    try:
+        out.end_progress()
+        out.say("Measuring jitter")
+        out.event("stage", stage="jitter")
+        driver.stop(session)
+        result.jitter = scan.run_jitter(session, driver, end, on_batch=show)
+        if result.jitter:
+            out.event("progress", share=1, spread=_spread(result.jitter))
+    except DriveError as e:
+        out.say(f"Jitter could not be measured: {e}")
+    except KeyboardInterrupt:
+        pass
+
+
+def _spread(samples):
+    bars, ticks = jitter_spread(scan.jitter_stats(samples)["histogram"])
+    return {"bars": sorted(bars.items()), "ticks": ticks}
 
 
 # --------------------------------------------------------------------------
@@ -544,13 +618,21 @@ def cmd_compare(args, out):
 def cmd_show(args, out):
     """Load a saved result. Prints a summary, or everything a chart needs."""
     record, data = report.load(args.result)
-    if record["test"] == "quality":
+    if record["test"] == "check":
+        out.event("start", record=record)
+        for name, works, detail in record["rows"]:
+            out.event("check", row=[name, works, detail])
+            out.hint(f"{VERDICTS[works]:4} {name:18} {detail}")
+        out.hint(record["summary"])
+    elif record["test"] == "quality":
         kind = data.kind
         picture = ScanPicture(kind, record["end"], info.layer_break(record["disc"]))
         changes = picture.add(data.samples, data.unreadable)
         out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
                   **_measures(kind))
         out.event("progress", share=1, **changes)
+        if data.jitter:
+            out.event("progress", share=1, **jitter_lines(data.jitter, record["end"]), spread=_spread(data.jitter))
         out.hint(f"{record['date']}  {record['drive']}\n{record['grade']['grade']}. {record['grade']['reason']}")
     else:
         steps, seeks = data
@@ -572,8 +654,8 @@ def cmd_show(args, out):
 def cmd_report(args, out):
     """Rebuild the HTML page of a saved result."""
     record, data = report.load(args.result)
-    page = report.quality_page(record, data) if record["test"] == "quality" else \
-        report.benchmark_page(record, *data)
+    page = report.check_page(record) if record["test"] == "check" else \
+        report.quality_page(record, data) if record["test"] == "quality" else report.benchmark_page(record, *data)
     path = args.out or os.path.splitext(args.result)[0] + ".html"
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
@@ -652,6 +734,10 @@ def build_parser():
     c = command("info", cmd_info, "drive and disc details")
     c.add_argument("--json", action="store_true")
     c.add_argument("--timing", action="store_true", help="also time spin-up and spin-down")
+
+    c = command("check", cmd_check, "try everything briefly, to see what works with a drive", saves=True)
+    c.add_argument("--untested", action="store_true",
+                   help="also try a jitter command nobody has confirmed. If the drive hangs, unplug it")
 
     c = command("quality", cmd_quality, "error counts across the disc, with a grade", saves=True)
     c.add_argument("--probe-only", action="store_true", help="only check whether the drive can do this")

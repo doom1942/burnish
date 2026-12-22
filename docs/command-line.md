@@ -25,13 +25,15 @@ None of these change the disc.
 |---|---|
 | `list` | Drives, and the discs in them |
 | `info` | What the drive and the disc say about themselves. `--timing` adds spin-up and spin-down |
-| `quality` | Error counts across the disc, with a grade |
+| `check` | What works with this drive. Tries everything briefly, in one to two minutes |
+| `quality` | Error counts across the disc, with a grade. Jitter too, if the drive can measure it |
 | `benchmark` | Spin-up, burst rate, read speed and seek times in one go |
 | `transfer`, `seek`, `burst`, `spin` | The parts of the benchmark on their own |
 | `surface` | Slow and unreadable areas |
 
 ```sh
 pitglyph info --unmount
+pitglyph check --unmount
 pitglyph quality --unmount
 pitglyph quality --unmount --speed 8 --mb 500     # at 8x, the first 500 MB only
 pitglyph quality --unmount --probe-only           # can this drive do it at all?
@@ -42,6 +44,13 @@ Each test saves a web page with graphs, the readings as CSV, and a summary as JS
 `--out-dir` says where. Ctrl-C stops a test and saves what there is so far.
 
 `pitglyph <command> --help` lists every option.
+
+The JSON file from `check` also holds each command and what the drive answered, which is
+what a developer needs to find out why something fails. The drive's serial number and the
+contents of the disc are left out.
+
+`check --untested` also asks Lite-On drives for jitter, with a command that another
+program uses and nobody has confirmed. If the drive hangs, unplug it and plug it in again.
 
 ## Saved results
 
