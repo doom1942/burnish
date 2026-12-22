@@ -207,7 +207,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
     case 0x5C: put16(r, 10); put32(r + 4, 1048576); put32(r + 8, 65536); *len = 12; *asked = c[7] << 8 | c[8]; return 0;
     case 0x2A: {                                          /* WRITE(10) */
         uint32_t lba = get32(c + 2), count = c[7] << 8 | c[8];
-        if (cap != count * 2048u) return check_condition(sense, 5, 0x24, 0);
+        if (cap != (size_t)count * 2048) return check_condition(sense, 5, 0x24, 0);
         take_time(count * 2.048 / write_kbps);
         if (pretend || lba > 0xFF000000) return 0;        /* before the start is the gap */
         FILE *f = fopen(path, access(path, F_OK) ? "wb" : "r+b");
@@ -270,7 +270,8 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         len = 36; asked = c[7] << 8 | c[8]; break;
     case 0x28: case 0xBE: {                               /* READ(10), READ CD */
         int whole = c[0] == 0xBE;
-        uint32_t lba = get32(c + 2), count = c[7] << 8 | c[8], size = whole ? 2352 : 2048;
+        uint32_t lba = get32(c + 2), count = c[7] << 8 | c[8];
+        size_t size = whole ? 2352 : 2048;
         if (whole && (!disc_is("cd") || c[9] != 0xF8)) return check_condition(sense, 5, 0x24, 0);
         if (fault("blank") || lba + count > disc_blocks()) return check_condition(sense, 5, 0x21, 0);
         int cached = lba >= cache_start && lba + count <= cache_end;
