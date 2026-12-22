@@ -10,6 +10,7 @@ talks to a drive. Layouts are from MMC-6.
 import struct
 
 SECTOR = 2048
+CD_SECTOR = 2352         # with the parts around the data, or all of an audio sector
 
 
 # --------------------------------------------------------------------------
@@ -55,6 +56,11 @@ def seek(lba):
 
 def read_10(lba, count):
     return struct.pack(">BBIBHB", 0x28, 0, lba, 0, count, 0)
+
+
+def read_cd(lba, count):
+    """Whole CD sectors, data or audio."""
+    return struct.pack(">BBI", 0xBE, 0, lba) + count.to_bytes(3, "big") + bytes([0xF8, 0, 0])
 
 
 def start_stop(start):

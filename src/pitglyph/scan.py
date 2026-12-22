@@ -1,20 +1,16 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""Quality scans: the error counts a drive's own error correction reports.
-
-MMC has no command for these, so every chipset maker added one. Each family is
-a Driver here. A driver only has to say which discs it handles, start at a given
-sector, and return one reading at a time.
-"""
+"""Quality scans: reading a drive's error counts across a disc, and judging them.
+drivers.py knows how to get them from each family of drives."""
 
 import statistics
-import struct
 import time
 from typing import NamedTuple
 
 from . import mmc
 from .drive import DriveError, NoAnswer
+from .drivers import NoReading
 
 
 class Kind(NamedTuple):
@@ -49,84 +45,6 @@ KINDS = {
 
 
 # --------------------------------------------------------------------------
-# drivers
-
-class NotSupported(DriveError):
-    """This drive does not answer this driver's command."""
-
-
-class Driver:
-    name = ""
-    kinds = ()
-
-    def command(self, kind):
-        """The CDB for one reading, and the length of its reply."""
-        raise NotImplementedError
-
-    def decode(self, kind, data):
-        """(sector, first-stage errors, second-stage errors)"""
-        raise NotImplementedError
-
-    def probe(self, session, kind):
-        """Take one reading at the start of the disc, or raise NotSupported."""
-        session.do(mmc.seek(0), "moving to the start of the disc", direction="none")
-        cdb, size = self.command(kind)
-        try:
-            r = session.execute(cdb, alloc=size)
-        except NoAnswer as e:
-            raise DriveError("the drive did not answer when asked for error counts, so it may not support them. "
-                             "If it has stopped responding, unplug it and plug it in again.") from e
-        if not r.ok:
-            raise NotSupported(r.why)
-        return self.decode(kind, r.data), r.data
-
-
-class MediaTek(Driver):
-    """Lite-On drives, and many others built on MediaTek chips.
-
-    F3 0E reads one interval and returns its position (4 bytes) and two error
-    counts (2 bytes each), big-endian. Byte 8 is the interval in sectors on
-    DVDs, and zero on other discs. On CDs the position is minutes, seconds and
-    frames. The format was learned from QPxTool's Lite-On plug-in. This code was
-    written separately.
-    """
-    name = "Lite-On / MediaTek"
-    kinds = ("dvd", "cd", "bd")
-
-    def command(self, kind):
-        interval = kind.step if kind.key == "dvd" else 0
-        return bytes([0xF3, 0x0E, 0, 0, 0, 0, 0, 0, interval, 0, 0, 0]), 16
-
-    def decode(self, kind, data):
-        if len(data) < 8:
-            raise NotSupported(f"unexpected reply: {data.hex() or 'empty'}")
-        sector, first, second = struct.unpack(">IHH", data[:8])
-        if kind.key == "cd":
-            minute, second_, frame = data[1:4]
-            if second_ > 59 or frame > 74:
-                raise NotSupported(f"unexpected reply: {data[:8].hex()}")
-            sector = (minute * 60 + second_) * 75 + frame
-        return sector, first, second
-
-
-DRIVERS = (MediaTek(),)
-
-
-def find_driver(session, kind):
-    """The driver this drive answers, with its first reading. Raises NotSupported."""
-    refusals = []
-    for driver in DRIVERS:
-        if kind.key not in driver.kinds:
-            continue
-        try:
-            reading, raw = driver.probe(session, kind)
-            return driver, reading, raw
-        except NotSupported as e:
-            refusals.append(f"{driver.name}: {e}")
-    raise NotSupported("; ".join(refusals) or f"no driver covers {kind.name}")
-
-
-# --------------------------------------------------------------------------
 # scanning
 
 class Scan:
@@ -145,30 +63,35 @@ class Scan:
         return scan
 
 
-def run_scan(session, driver, kind, end, on_batch=None, stall_seconds=15):
-    """Read error counts from the start of the disc up to sector `end`.
+def run_scan(session, driver, end, on_batch=None, stall_seconds=15):
+    """Read error counts from the start of the disc up to sector `end`, with a
+    driver that has been started.
 
     on_batch(scan, new_samples) is called about ten times a second. Unreadable
     patches are recorded and skipped, in growing steps, so one scratch does not
     end the scan. A drive can also run out of time on one, but if that happens
     three times in a row it has hung.
     """
+    kind = driver.kind
     scan = Scan(kind)
-    cdb, size = driver.command(kind)
     started = moved = reported = time.monotonic()
     position, failures, timeouts, sent = -kind.step, 0, 0, 0
     try:
-        session.do(mmc.seek(0), "moving to the start of the disc", direction="none")
+        driver.move(session, 0)
         while position + kind.step < end:
             try:
-                r = session.execute(cdb, alloc=size)
-                lost, over, why = not r.ok, r.sense_key != 0x03, r.why
+                sector, first, second = driver.read(session, position + kind.step)
+                lost, over, why = False, False, None
                 timeouts = 0
             except NoAnswer as e:
                 timeouts += 1
                 lost, over, why = True, not e.timed_out or timeouts == 3, str(e)
+            except NoReading as e:
+                lost, over, why = True, not e.damage, str(e)
             now = time.monotonic()
             if lost:
+                if end - position < 2 * kind.step and not failures:
+                    break       # less than one reading was left
                 if over or failures >= 40:
                     scan.stopped = f"the drive stopped at sector {max(position, 0):,}: {why}"
                     break
@@ -178,10 +101,8 @@ def run_scan(session, driver, kind, end, on_batch=None, stall_seconds=15):
                 failures += 1
                 moved = now
                 if position + kind.step < end:
-                    session.do(mmc.seek(position + kind.step), "moving past a damaged patch",
-                               direction="none")
+                    driver.move(session, position + kind.step)
                 continue
-            sector, first, second = driver.decode(kind, r.data)
             if sector > position:
                 if failures:
                     scan.unreadable[-1][1] = sector

@@ -15,7 +15,7 @@ import signal
 import sys
 import time
 
-from . import VERSION, bench, burn, info, mmc, report, scan
+from . import VERSION, bench, burn, drivers, info, mmc, report, scan
 from .drive import DriveError, Session, disc_sectors, list_drives, mount_points, pick_drive, release_from_macos
 from .picture import CLASSES, COLUMNS, RINGS, STATES, ScanPicture, TransferPicture
 
@@ -201,8 +201,8 @@ def cmd_quality(args, out):
         out.say(f"Drive: {drive.name}\nDisc:  {disc['type']}, "
                 f"{disc['manufacturer_code'] or 'no manufacturer code'}, {_gb(disc['blocks'])}")
         try:
-            driver, (sector, first, second), raw = scan.find_driver(session, kind)
-        except scan.NotSupported as e:
+            driver, reading = drivers.find_driver(session, kind, drive.vendor, disc["blocks"])
+        except drivers.NotSupported as e:
             message = ("This drive does not report error counts, so PitGlyph cannot grade a disc in it. "
                        "The speed and surface tests still work.")
             out.event("unsupported", message=message, detail=str(e))
@@ -210,18 +210,18 @@ def cmd_quality(args, out):
             return 2
         out.say(f"Error counts: supported ({driver.name})")
         if args.probe_only:
-            out.hint(f"First reading: {raw.hex()} = sector {sector}, {first} {kind.first}, {second} {kind.second}")
-        if args.probe_only:
-            out.event("supported", driver=driver.name, reading=[sector, first, second], raw=raw.hex())
+            out.hint("First reading: " + (f"sector {reading[0]}, {reading[1]} {kind.first}, {reading[2]} {kind.second}"
+                                          if reading else "the disc is damaged at the start"))
+            out.event("supported", driver=driver.name, reading=reading)
             return 0
-        if sector >= disc["blocks"]:
-            raise DriveError("the drive reports a position that is not on the disc, so its replies use a "
-                             f"format PitGlyph does not know ({raw.hex()})")
+        if reading and reading[0] >= disc["blocks"]:
+            raise DriveError(f"the drive says it is at sector {reading[0]:,}, which is not on the disc, so its "
+                             "replies use a format PitGlyph does not know")
 
         blocks = disc["blocks"]
         end = min(blocks, args.mb * 512) if args.mb else blocks
         x = args.speed or kind.speed
-        accepted = session.set_read_speed(round(x * kind.command_kbps_1x), blocks - 1, args.cav)
+        accepted = driver.set_speed(session, x, args.cav)
         if not accepted:
             out.say(f"The drive refused {x:g}x, so it will read at its own speed.")
         out.say(f"Scanning {_gb(end)}")
@@ -245,7 +245,7 @@ def cmd_quality(args, out):
                                 f"{_minutes(left) if left is not None else ''}",
                          sector=at, speed_x=round(pace / kind.sectors_1x, 2),
                          remaining_s=round(left) if left is not None else None, **changes)
-        result = scan.run_scan(session, driver, kind, end, on_batch=show)
+        result = scan.run_scan(session, driver, end, on_batch=show)
         out.saving = True
     out.end_progress()
     if len(result.samples) < 2:
