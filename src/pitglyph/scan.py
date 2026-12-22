@@ -4,6 +4,7 @@
 """Quality scans: reading a drive's error counts across a disc, and judging them.
 drivers.py knows how to get them from each family of drives."""
 
+import contextlib
 import math
 import statistics
 import time
@@ -131,7 +132,8 @@ def run_scan(session, driver, end, on_batch=None, stall_seconds=15, start=0):
     except DriveError as e:
         scan.stopped = str(e)
     if on_batch:
-        on_batch(scan, scan.samples[sent:])
+        with contextlib.suppress(KeyboardInterrupt):    # it is done, so there is nothing left to stop
+            on_batch(scan, scan.samples[sent:])
     return scan
 
 
@@ -157,7 +159,8 @@ def run_jitter(session, driver, end, places=400, on_batch=None):
     except KeyboardInterrupt:
         pass
     if on_batch:
-        on_batch(samples[sent:], 1)
+        with contextlib.suppress(KeyboardInterrupt):
+            on_batch(samples[sent:], 1)
     return samples
 
 

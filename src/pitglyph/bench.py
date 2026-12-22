@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Timed tests: transfer rate, surface, seek, burst, spin-up and CPU load."""
 
+import contextlib
 import ctypes
 import os
 import random
@@ -176,7 +177,8 @@ def transfer(reader, end, on_batch=None, digest=None, block=None, set_speed=None
     if not result.cpu and (load := meter.percent()) is not None:
         result.cpu.append(load)
     if on_batch:
-        on_batch(result, result.steps[sent:])
+        with contextlib.suppress(KeyboardInterrupt):    # it is done, so there is nothing left to stop
+            on_batch(result, result.steps[sent:])
     return result
 
 

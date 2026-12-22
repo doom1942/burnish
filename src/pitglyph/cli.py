@@ -323,20 +323,22 @@ def cmd_quality(args, out):
 
 
 def _measure_jitter(session, driver, end, result, out):
-    """The second part of a quality scan, on drives that can do it."""
-    out.end_progress()
-    out.say("Measuring jitter")
-    out.event("stage", stage="jitter")
-
+    """The second part of a quality scan, on drives that can do it. Whatever goes
+    wrong here, the scan is still saved."""
     def show(new, share):
         out.progress(share, f"{new[-1][1]:.1f}% jitter" if new else "", **jitter_lines(new, end))
     try:
+        out.end_progress()
+        out.say("Measuring jitter")
+        out.event("stage", stage="jitter")
         driver.stop(session)
         result.jitter = scan.run_jitter(session, driver, end, on_batch=show)
         if result.jitter:
             out.event("progress", share=1, spread=_spread(result.jitter))
     except DriveError as e:
         out.say(f"Jitter could not be measured: {e}")
+    except KeyboardInterrupt:
+        pass
 
 
 def _spread(samples):

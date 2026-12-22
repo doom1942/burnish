@@ -1022,6 +1022,21 @@ class TestEvents(Simulated):
         self.assertEqual(live[-1]["spread"], shown[0]["spread"])
         self.assertEqual({len(live[-1]["spread"]["bars"][0]), len(live[-1]["spread"]["ticks"][0])}, {2})
 
+    def test_stop_at_the_last_moment_loses_nothing(self):
+        """Stop may arrive while the last event of a part is being printed."""
+        for maker, last in (("", "progress"), ("plextor", "stage"), ("plextor", "spread")):
+            self.use(FAKE_MAKER=maker, FAKE_BLOCKS=8192)
+            real, told = cli.Output.event, []
+
+            def event(out, name, told=told, last=last, real=real, **data):
+                real(out, name, **data)
+                if not told and (last in (name, *data)) and data.get("share", 1) == 1:
+                    told.append(name)
+                    raise KeyboardInterrupt
+            with self.subTest(last=last), mock.patch.object(cli.Output, "event", event):
+                self.assertEqual(self.events("quality", "--out-dir", self.folder)[-1]["event"], "done")
+                self.assertTrue(told)
+
     def test_unreadable_places_are_marked_where_they_are(self):
         self.use(FAKE_DRIVE="scratch")
         done = self.events("quality", "--out-dir", self.folder)
