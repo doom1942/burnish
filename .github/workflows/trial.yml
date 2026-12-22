@@ -1,0 +1,24 @@
+# Temporary: builds the app while it is being written. Removed before merging.
+name: trial
+on:
+  push:
+    branches: [app]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - run: make && make build/macscsi-fake && swift --version
+      - name: Build
+        run: (make app 2>&1 | tail -200) || true
+      - name: Tour
+        run: (make app-test 2>&1 | tail -60) || true
+      - run: ls -la build/tour || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tour
+          path: build/tour/*.png
+          if-no-files-found: ignore

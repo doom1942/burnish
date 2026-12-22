@@ -16,8 +16,7 @@ import sys
 import time
 
 from . import VERSION, bench, burn, info, mmc, report, scan
-from .drive import (DriveError, Session, disc_sectors, list_drives, mount_points, open_drive,
-                    pick_drive, release_from_macos)
+from .drive import DriveError, Session, disc_sectors, list_drives, mount_points, pick_drive, release_from_macos
 from .picture import CLASSES, COLUMNS, RINGS, STATES, ScanPicture, TransferPicture
 
 
@@ -26,16 +25,42 @@ class Output:
 
     def __init__(self, events):
         self.events = events
+        self.saving = False         # the test is over, so it is too late to stop it
         self._progress = False
+        self._printing = self._pending = False
+        self._stopped_at = None
+
+    def interrupt(self, *_signal):
+        """Ctrl-C or Stop. The first one ends the test, which then saves what it
+        has. More of them are ignored for a while, so they cannot cut that short."""
+        now = time.monotonic()
+        if self.saving or (self._stopped_at and now - self._stopped_at < 10):
+            return
+        self._stopped_at = now
+        if self._printing:          # half an event would be no use to anyone
+            self._pending = True
+        else:
+            raise KeyboardInterrupt
 
     def say(self, text):
+        self.event("log", text=text)
+        self.hint(text)
+
+    def hint(self, text):
+        """Something only a person at a terminal needs to know."""
         if not self.events:
             self.end_progress()
             print(text, flush=True)
 
     def event(self, name, **data):
         if self.events:
-            print(json.dumps({"event": name, **data}, separators=(",", ":")), flush=True)
+            line = json.dumps({"event": name, **data}, separators=(",", ":"))
+            self._printing = True
+            print(line, flush=True)
+            self._printing = False
+            if self._pending:
+                self._pending = False
+                raise KeyboardInterrupt
 
     def progress(self, share, text, **data):
         if self.events:
@@ -97,7 +122,15 @@ def _speed_text(requested, cav, accepted, measured=None):
 def _finish(out, record, paths):
     out.end_progress()
     out.event("done", record=record, paths={k: os.path.abspath(p) for k, p in paths.items()})
-    out.say(f"Report: {paths['html']}")
+    out.hint(f"Report: {paths['html']}")
+
+
+def _claim(args, out):
+    """Find the drive and take the disc from macOS."""
+    drive = pick_drive(args.device)
+    for point in release_from_macos(drive, args.unmount):
+        out.say(f"Unmounted {point} so the test can have the drive. The disc stays in.")
+    return drive
 
 
 # --------------------------------------------------------------------------
@@ -108,7 +141,9 @@ def cmd_list(args, out):
     for d in list_drives():
         points = mount_points(d.bsd) if d.bsd else []
         drives.append({**d._asdict(), "name": d.name, "mounted_at": points[0] if points else None})
-    out.event("drives", drives=drives)
+    if args.events:
+        out.event("drives", drives=drives)
+        return 0
     if args.json:
         print(json.dumps(drives, indent=2))
         return 0
@@ -121,8 +156,7 @@ def cmd_list(args, out):
 
 
 def cmd_info(args, out):
-    drive = pick_drive(args.device)
-    release_from_macos(drive, args.unmount)
+    drive = _claim(args, out)
     try:
         session = Session(drive.selector)
     except DriveError as e:
@@ -138,14 +172,9 @@ def cmd_info(args, out):
         if args.timing and details["disc"]:
             details["spindle"] = bench.spin_test(session)
     if args.events:
-        out.event("info", info=details)
-    elif args.json:
-        print(json.dumps(details, indent=2))
+        out.event("info", info=details, panel=info.panel(details))
     else:
-        out.say(info.as_text(details))
-        if "spindle" in details:
-            s = details["spindle"]
-            out.say(f"\nSpin up and read  {s['spin_up_s']:g} s\nSpin down         {s['spin_down_s']:g} s")
+        print(json.dumps(details, indent=2) if args.json else info.as_text(details))
     return 0
 
 
@@ -153,8 +182,8 @@ def cmd_info(args, out):
 # quality
 
 def cmd_quality(args, out):
-    drive, session = open_drive(args.device, args.unmount)
-    with session:
+    drive = _claim(args, out)
+    with Session(drive.selector) as session:
         out.event("opening", drive=drive.name)
         disc = _readable_disc(info.gather(session))
         kind = scan.KINDS.get(disc["kind"])
@@ -168,10 +197,11 @@ def cmd_quality(args, out):
             message = ("This drive does not report error counts, so PitGlyph cannot grade a disc in it. "
                        "The speed and surface tests still work.")
             out.event("unsupported", message=message, detail=str(e))
-            out.say(f"{message}\n({e})")
+            out.hint(f"{message}\n({e})")
             return 2
-        out.say(f"Error counts: supported ({driver.name}). First reading: {raw.hex()} = sector {sector}, "
-                f"{first} {kind.first}, {second} {kind.second}")
+        out.say(f"Error counts: supported ({driver.name})")
+        if args.probe_only:
+            out.hint(f"First reading: {raw.hex()} = sector {sector}, {first} {kind.first}, {second} {kind.second}")
         if args.probe_only:
             out.event("supported", driver=driver.name, reading=[sector, first, second], raw=raw.hex())
             return 0
@@ -185,7 +215,8 @@ def cmd_quality(args, out):
         accepted = session.set_read_speed(round(x * kind.command_kbps_1x), blocks - 1, args.cav)
         if not accepted:
             out.say(f"The drive refused {x:g}x, so it will read at its own speed.")
-        out.say(f"Scanning {_gb(end)}. Ctrl-C stops and saves what there is.")
+        out.say(f"Scanning {_gb(end)}")
+        out.hint("Ctrl-C stops and saves what there is.")
         record = _record("quality", drive.name, disc, end, driver=driver.name)
         out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
                   speed_accepted=accepted, requested_x=x,
@@ -208,6 +239,7 @@ def cmd_quality(args, out):
                          sector=at, speed_x=round(pace / kind.sectors_1x, 2),
                          remaining_s=round(left) if left is not None else None, **changes)
         result = scan.run_scan(session, driver, kind, end, on_batch=show)
+        out.saving = True
     out.end_progress()
     if len(result.samples) < 2:
         raise DriveError(result.stopped or "the drive returned no readings")
@@ -243,6 +275,7 @@ class Bench:
         self.drive, self.disc, self.reader, self.session = drive, disc, reader, session
         self.kind = scan.KINDS[disc["kind"] or "dvd"]
         self.end = min(disc["blocks"], megabytes * 512) if megabytes else disc["blocks"]
+        self.mb_s_1x = round(self.kind.sectors_1x * mmc.SECTOR / 1e6, 4)
 
     def set_speed(self, x, cav=False):
         """Ask for x, or for full speed if x is 0. None if there is no way to ask."""
@@ -259,8 +292,7 @@ class Bench:
 
 
 def open_bench(args, out):
-    drive = pick_drive(args.device)
-    release_from_macos(drive, args.unmount)
+    drive = _claim(args, out)
     megabytes = getattr(args, "mb", 0)
     if args.via != "raw":
         try:
@@ -346,13 +378,18 @@ def cmd_transfer(args, out):
         if iso:
             b.end = min(b.end, os.path.getsize(iso) // mmc.SECTOR)
         out.say(f"Drive: {b.drive.name}\nDisc:  {b.disc['type']}, {_gb(b.disc['blocks'])}\n"
-                f"Reading {_gb(b.end)} with {b.reader.name}. Ctrl-C stops and saves what there is.")
+                f"Reading {_gb(b.end)} with {b.reader.name}")
+        out.hint("Ctrl-C stops and saves what there is.")
         record = _record(test, b.drive.name, b.disc, b.end, reader=b.reader.name)
-        out.event("start", record=record, columns=COLUMNS, states=STATES)
+        out.event("start", record=record, columns=COLUMNS, states=STATES, mb_s_1x=b.mb_s_1x)
         result, stats, speed, digest = _run_transfer(b, args, out, test)
+        out.saving = True
     if not result.steps:
         raise DriveError(result.stopped or "nothing could be read")
     record.update(transfer=stats, speed=speed, stopped=result.stopped)
+    if test == "surface":
+        record["verdict"] = bench.surface_verdict(stats)
+        out.say(f"{record['verdict']['title']}. {record['verdict']['reason']}")
     if digest:
         record["image"] = os.path.basename(iso)
         record["image_check"] = _image_check(iso, digest, b.end, not result.stopped)
@@ -369,14 +406,16 @@ def cmd_transfer(args, out):
 
 
 def _run_seeks(b, args, out):
-    total = args.samples + args.strokes * 2
+    total, sent = args.samples + args.strokes * 2, dict.fromkeys(bench.SEEKS, 0)
 
     def show(results):
         done = sum(map(len, results.values()))
         name = next((n for n in reversed(list(bench.SEEKS)) if results[n]), "random")
+        new = [[round(abs(t - f) / b.end, 4), round(ms, 2), n]
+               for n, rows in results.items() for f, t, ms in rows[sent[n]:]]
+        sent.update((n, len(rows)) for n, rows in results.items())
         out.progress(min(1.0, done / total), f"{bench.SEEKS[name]}: {results[name][-1][2] if results[name] else 0:.0f} ms",
-                     category=name, seeks=[[round(abs(t - f) / b.end, 4), round(ms, 2), n]
-                                           for n, rows in results.items() for f, t, ms in rows[-10:]] if args.events else None)
+                     category=name, seeks=new)
     seeks = bench.seek_test(b.reader, b.end, args.samples, args.strokes, on_batch=show)
     out.end_progress()
     return seeks, bench.seek_stats(seeks)
@@ -392,6 +431,7 @@ def cmd_seek(args, out):
     with open_bench(args, out) as b:
         out.event("start", record=_record("seek", b.drive.name, b.disc, b.end), categories=bench.SEEKS)
         seeks, stats = _run_seeks(b, args, out)
+        out.saving = True
         record = _record("seek", b.drive.name, b.disc, b.end, reader=b.reader.name, seek=stats)
     if not stats:
         raise DriveError("no seek could be timed")
@@ -418,8 +458,7 @@ def cmd_burst(args, out):
 
 
 def cmd_spin(args, out):
-    _drive, session = open_drive(args.device, args.unmount)
-    with session:
+    with Session(_claim(args, out).selector) as session:
         result = bench.spin_test(session)
     out.event("spin", result=result)
     if args.json:
@@ -434,7 +473,7 @@ def cmd_benchmark(args, out):
     with open_bench(args, out) as b:
         out.say(f"Drive: {b.drive.name}\nDisc:  {b.disc['type']}, {_gb(b.disc['blocks'])}")
         record = _record("benchmark", b.drive.name, b.disc, b.end, reader=b.reader.name)
-        out.event("start", record=record, columns=COLUMNS, states=STATES, categories=bench.SEEKS)
+        out.event("start", record=record, columns=COLUMNS, states=STATES, categories=bench.SEEKS, mb_s_1x=b.mb_s_1x)
         if b.session:
             record["spin"] = bench.spin_test(b.session)
             out.event("spin", result=record["spin"])
@@ -442,16 +481,20 @@ def cmd_benchmark(args, out):
         record["burst"] = bench.burst_test(b.reader, b.end)
         out.event("burst", result=record["burst"])
         _say_burst(out, record["burst"])
-        out.event("stage", stage="seek")
-        seeks, record["seek"] = _run_seeks(b, args, out)
-        _say_seeks(out, record["seek"])
         out.event("stage", stage="transfer")
         result, record["transfer"], record["speed"], _digest = _run_transfer(b, args, out, "transfer")
-    record["stopped"] = result.stopped
-    t = record["transfer"]
+        seeks, record["stopped"] = {}, result.stopped
+        if not result.stopped:
+            out.event("stage", stage="seek", transfer=record["transfer"])
+            seeks, record["seek"] = _run_seeks(b, args, out)
+        out.saving = True
+        _say_seeks(out, record.get("seek", {}))
+    t, random_seek = record["transfer"], record.get("seek", {}).get("random")
     record["summary"] = (f"Average {t['average']['mb_s']:g} MB/s ({t['average']['x']:g}x), "
-                         f"{record['seek'].get('random', {}).get('average_ms', 0):g} ms random seek, "
-                         f"{record['burst']['burst_mb_s']:g} MB/s burst.")
+                         + (f"{random_seek['average_ms']:g} ms random seek, " if random_seek else "")
+                         + f"{record['burst']['burst_mb_s']:g} MB/s burst.")
+    if result.stopped:
+        out.say(f"Partial test: {result.stopped}")
     out.say(record["summary"])
     _finish(out, record, report.save_benchmark(report.base_name(args.out_dir, "benchmark"), record,
                                                result.steps, seeks))
@@ -483,7 +526,7 @@ def cmd_compare(args, out):
         s = record["stats"]
         out.say(f"{name:32} {record['grade']['grade']:11} {s['first']['name']} worst {s['first']['max']:,}, "
                 f"{s['second']['name']} worst {s['second']['max']:,}")
-    out.say(f"Report: {path}")
+    out.hint(f"Report: {path}")
     return 0
 
 
@@ -498,16 +541,18 @@ def cmd_show(args, out):
                   first={"name": kind.first, "unit": kind.first_unit, "limit": kind.first_limit, "uses": kind.first_uses},
                   second={"name": kind.second, "unit": kind.second_unit, "limit": kind.second_limit})
         out.event("progress", share=1, **changes)
-        out.say(f"{record['date']}  {record['drive']}\n{record['grade']['grade']}. {record['grade']['reason']}")
+        out.hint(f"{record['date']}  {record['drive']}\n{record['grade']['grade']}. {record['grade']['reason']}")
     else:
         steps, seeks = data
-        out.event("start", record=record, columns=COLUMNS, states=STATES, categories=bench.SEEKS)
+        one_x = scan.KINDS[record["disc"].get("kind") or "dvd"].sectors_1x
+        out.event("start", record=record, columns=COLUMNS, states=STATES, categories=bench.SEEKS,
+                  mb_s_1x=round(one_x * mmc.SECTOR / 1e6, 4))
         if steps:
             out.event("progress", share=1, **TransferPicture(record["end"]).add(steps))
         if seeks:
             out.event("progress", share=1, seeks=[[round(abs(b - a) / record["end"], 4), ms, n]
                                                   for n, rows in seeks.items() for a, b, ms in rows])
-        out.say(f"{record['date']}  {record['drive']}\n{record['summary']}")
+        out.hint(f"{record['date']}  {record['drive']}\n{record['summary']}")
     base = os.path.splitext(args.result)[0]
     paths = {k: f"{base}.{k}" for k in ("html", "csv", "json") if os.path.exists(f"{base}.{k}")}
     out.event("done", record=record, paths={k: os.path.abspath(p) for k, p in paths.items()})
@@ -655,8 +700,9 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     out = Output(args.events)
-    # A program that started us stops a test with SIGTERM or SIGINT. Both save.
-    signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))
+    signal.signal(signal.SIGTERM, out.interrupt)
+    if args.events or signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+        signal.signal(signal.SIGINT, out.interrupt)
     try:
         return args.fn(args, out)
     except DriveError as e:

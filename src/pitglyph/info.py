@@ -93,14 +93,15 @@ def layer_break(disc):
     return disc["layer_0_end_sector"] - disc["data_start_sector"] + 1
 
 
-def as_text(info):
-    """The panel `pitglyph info` prints."""
+def panel(info):
+    """The details as rows of (label, value), ready to show."""
     drive, disc = info["drive"], info["disc"]
-    lines = [f"Drive            {drive['vendor']} {drive['product']} {drive['revision']}"]
+    rows = {"drive": [("Drive", f"{drive['vendor']} {drive['product']}"), ("Firmware", drive["revision"])],
+            "disc": []}
 
     def row(label, value):
         if value not in (None, "", []):
-            lines.append(f"{label:16} {value}")
+            rows["disc"].append((label, str(value)))
     if not disc:
         row("Disc", info["state"])
     else:
@@ -110,7 +111,7 @@ def as_text(info):
             row("Size", f"{disc['blocks'] * 2048 / 1e9:.2f} GB ({disc['blocks']:,} sectors)")
         row("Status", disc.get("disc_status"))
         if disc.get("last_session") == "reserved/damaged":
-            row("", "The last session is reserved or damaged. A full erase usually recovers it.")
+            row("Problem", "The last session is reserved or damaged. A full erase usually recovers it.")
         row("Book type", disc.get("book_type"))
         row("Layers", disc.get("layers"))
         row("Copy protection", disc.get("copy_protection"))
@@ -119,8 +120,19 @@ def as_text(info):
         row("BCA", disc.get("bca"))
         one_x = {"cd": 176.4, "bd": 4495.5}.get(disc["kind"], 1385)
         row("Write speeds", ", ".join(f"{s / one_x:.0f}x" for s in disc["write_speeds_kbps"]))
+    if info.get("spindle"):
+        rows["drive"] += [("Spin up and read", f"{info['spindle']['spin_up_s']:g} s"),
+                          ("Spin down", f"{info['spindle']['spin_down_s']:g} s")]
+    return rows
+
+
+def as_text(info):
+    """The panel `pitglyph info` prints."""
+    rows = panel(info)
+    lines = [f"{label:16} {value}" for label, value in rows["drive"] + rows["disc"]]
     if info["profiles"]:
-        row("Discs supported", ", ".join(p["name"] for p in info["profiles"]))
+        lines += ["", "Discs supported (* in the drive now)"]
+        lines += [f"  {'*' if p['current'] else ' '} {p['name']}" for p in info["profiles"]]
     if info["features"]:
         lines += ["", "Features (* active with this disc)"]
         lines += [f"  {'*' if f['current'] else ' '} {f['name']}" for f in info["features"]]

@@ -1,0 +1,97 @@
+// Copyright 2026 Lance D'Souza
+// Licensed under the Apache License, Version 2.0. See LICENSE.
+// SPDX-License-Identifier: Apache-2.0
+
+import AppKit
+
+/// Runs every test once, takes a picture of each screen, and quits. This is how
+/// the app is checked without a drive: see "make app-test".
+@MainActor
+enum Tour {
+    static func beginIfAsked() {
+        guard let folder = ProcessInfo.processInfo.environment["PITGLYPH_TOUR"] else { return }
+        Task {
+            let failures = await walk(URL(fileURLWithPath: folder, isDirectory: true))
+            for failure in failures { print("FAILED: \(failure)") }
+            print(failures.isEmpty ? "The tour finished without problems." : "The tour found problems.")
+            exit(failures.isEmpty ? 0 : 1)
+        }
+    }
+
+    private static func walk(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard await wait(seconds: 30, until: { !model.drives.isEmpty }) else {
+            return ["no drive was found. The log says: \(model.log.map(\.text))"]
+        }
+        await picture("0 before a test", folder)
+
+        for (number, tab) in [Tab.info, .quality, .benchmark, .surface].enumerated() {
+            let name = "\(number + 1) \(tab.rawValue.lowercased())"
+            model.tab = tab
+            model.start()
+            if tab != .info {
+                _ = await wait(seconds: 60) { (model.results[tab]?.share ?? 0) > 0.6 || model.running == nil }
+                await picture(name + ", running", folder)
+            }
+            guard await wait(seconds: 180, until: { model.running == nil }) else {
+                failures.append("\(tab.rawValue) did not finish")
+                model.stop()
+                break
+            }
+            await picture(name, folder)
+            let shown = model.results[tab] ?? Results()
+            if let problem = shown.problem ?? shown.unsupported { failures.append("\(tab.rawValue): \(problem)") }
+            if tab == .info, !shown.panel.exists { failures.append("Disc info: nothing to show") }
+            if tab != .info, shown.report == nil { failures.append("\(tab.rawValue): no report was saved") }
+        }
+
+        // Stopping early has to keep what was read
+        model.tab = .quality
+        model.start()
+        _ = await wait(seconds: 60) { (model.results[.quality]?.share ?? 0) > 0.1 }
+        model.stop()
+        _ = await wait(seconds: 30) { model.running == nil }
+        if model.results[.quality]?.record.stopped.string == nil { failures.append("a stopped scan was not saved") }
+        await picture("5 stopped early", folder)
+
+        model.tab = .saved
+        await picture("6 saved", folder)
+        if model.saved.count != 4 { failures.append("\(model.saved.count) results were saved instead of 4") }
+        if let scan = model.saved.last(where: { $0.test == "quality" }) {
+            model.open(scan.id)
+            _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
+        }
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        await picture("7 opened again, dark", folder)
+        if model.tab != .quality { failures.append("a saved scan did not open") }
+        return failures
+    }
+
+    private static func wait(seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() > deadline { return false }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return true
+    }
+
+    private static func picture(_ name: String, _ folder: URL) async {
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        let file = folder.appendingPathComponent(name + ".png")
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
+        try? capture.run()
+        capture.waitUntilExit()
+        if FileManager.default.fileExists(atPath: file.path) { return }
+        // Without permission to record the screen, draw the window again instead
+        guard let view = window.contentView?.superview,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
+        try? image.representation(using: .png, properties: [:])?.write(to: file)
+    }
+}

@@ -114,10 +114,9 @@ def disc_sectors(bsd):
 
 
 def release_from_macos(drive, unmount):
-    """Make sure macOS is not using the disc. Unmounts it if allowed to."""
-    if not drive.bsd:
-        return
-    points = mount_points(drive.bsd)
+    """Make sure macOS is not using the disc. Unmounts it if allowed to, and
+    returns where it was mounted."""
+    points = mount_points(drive.bsd) if drive.bsd else []
     if points and not unmount:
         raise DriveError(f"the disc is mounted at {points[0]}. Add --unmount to unmount it first. "
                          "The disc stays in the drive.")
@@ -126,6 +125,7 @@ def release_from_macos(drive, unmount):
         if out.returncode:
             raise DriveError("the disc could not be unmounted, so something is using it. "
                              f"Close any open files on it and try again. {out.stdout.decode().strip()}")
+    return points
 
 
 # --------------------------------------------------------------------------
@@ -243,10 +243,3 @@ class Session:
             if r.ok:
                 return True
         return self.execute(mmc.set_cd_speed(kbps, cav), direction="none").ok
-
-
-def open_drive(text, unmount=False):
-    """Find the drive, release it from macOS, and open it."""
-    drive = pick_drive(text)
-    release_from_macos(drive, unmount)
-    return drive, Session(drive.selector)

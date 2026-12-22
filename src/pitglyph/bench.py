@@ -236,6 +236,19 @@ def transfer_summary(stats):
             + (", ".join(trouble) + "." if trouble else "Everything could be read."))
 
 
+def surface_verdict(stats):
+    regions, lost = stats["regions"], stats["unreadable_blocks"]
+    if regions["bad"]:
+        reason = f"{lost:,} block{'s' if lost != 1 else ''} could not be read, even slowly." if lost else \
+            f"{regions['bad']:,} MB could not be read."
+        return {"title": "Damaged", "reason": reason}
+    if regions["recovered"]:
+        return {"title": "Readable", "reason": f"{regions['recovered']:,} MB needed a second, slower read."}
+    if regions["slow"]:
+        return {"title": "Readable", "reason": f"{regions['slow']:,} MB was slow to read."}
+    return {"title": "Readable", "reason": "Everything was read at the first try."}
+
+
 # --------------------------------------------------------------------------
 # seek, burst, spindle
 

@@ -1,0 +1,421 @@
+// Copyright 2026 Lance D'Souza
+// Licensed under the Apache License, Version 2.0. See LICENSE.
+// SPDX-License-Identifier: Apache-2.0
+
+import AppKit
+import DiskArbitration
+import SwiftUI
+
+enum Tab: String, CaseIterable, Identifiable {
+    case benchmark = "Benchmark"
+    case quality = "Disc quality"
+    case surface = "Surface"
+    case info = "Disc info"
+    case saved = "Saved"
+
+    var id: Self { self }
+
+    /// The tool's name for the test behind this tab.
+    var command: String {
+        switch self {
+        case .benchmark: return "benchmark"
+        case .quality: return "quality"
+        case .surface: return "surface"
+        case .info: return "info"
+        case .saved: return "show"
+        }
+    }
+
+    /// Where a saved result belongs.
+    init(test: String) {
+        switch test {
+        case "quality": self = .quality
+        case "surface": self = .surface
+        default: self = .benchmark
+        }
+    }
+}
+
+struct Drive: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let disc: String?
+
+    init(_ json: JSON) {
+        id = json.selector.string ?? ""
+        name = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        let hasDisc = !(json.bsd.string ?? "").isEmpty
+        let type = json.disc_type.string ?? ""
+        disc = hasDisc ? (type.isEmpty ? "disc" : type) : nil
+    }
+
+    var label: String { "\(name), \(disc ?? "no disc")" }
+}
+
+/// Everything a test has shown so far. The tool sends it ready to draw: a chart
+/// has 720 columns, and a dictionary here holds the value of each.
+struct Results {
+    struct Seek {
+        let share: Double
+        let milliseconds: Double
+        let kind: String
+    }
+
+    var start = JSON(nil)
+    var record = JSON(nil)
+    var now = JSON(nil)
+    var stage = ""
+    var share = 0.0
+    var first: [Int: Double] = [:]
+    var second: [Int: Double] = [:]
+    var speed: [Int: Double] = [:]
+    var rate: [Int: Double] = [:]
+    var state: [Int: Int] = [:]
+    var rings: [Int: Int] = [:]
+    var counts = JSON(nil)
+    var seeks: [Seek] = []
+    var transfer = JSON(nil)
+    var burst = JSON(nil)
+    var spin = JSON(nil)
+    var info = JSON(nil)
+    var panel = JSON(nil)
+    var report: String?
+    var unsupported: String?
+    var problem: String?
+
+    /// Sectors from one side of a chart to the other. A full DVD until known.
+    var end: Int { record.end.int ?? 2_295_104 }
+    /// MB/s at 1x for this kind of disc.
+    var oneX: Double { start.mb_s_1x.double ?? 1.385 }
+
+    mutating func take(_ event: JSON) {
+        switch event.event.string {
+        case "start":
+            start = event
+            record = event.record
+        case "stage":
+            stage = event.stage.string ?? ""
+            if event.transfer.exists { transfer = event.transfer }
+        case "progress":
+            now = event
+            share = event.share.double ?? share
+            Self.merge(event["first"], into: &first)
+            Self.merge(event["second"], into: &second)
+            Self.merge(event["speed"], into: &speed)
+            Self.merge(event["rate"], into: &rate)
+            for item in event.state.array { if let column = item[0].int { state[column] = item[1].int } }
+            for item in event.rings.array { if let ring = item[0].int { rings[ring] = item[1].int } }
+            if event.counts.exists { counts = event.counts }
+            for item in event.seeks.array {
+                seeks.append(Seek(share: item[0].double ?? 0, milliseconds: item[1].double ?? 0,
+                                  kind: item[2].string ?? ""))
+            }
+        case "burst":
+            burst = event.result
+        case "spin":
+            spin = event.result
+        case "info":
+            info = event.info
+            panel = event.panel
+        case "unsupported":
+            unsupported = event.message.string
+        case "error":
+            problem = event.message.string
+        case "done":
+            record = event.record
+            report = event.paths.html.string
+            if record.transfer.exists { transfer = record.transfer }
+            if record.burst.exists { burst = record.burst }
+            if record.spin.exists { spin = record.spin }
+        default:
+            break
+        }
+    }
+
+    private static func merge(_ changes: JSON, into columns: inout [Int: Double]) {
+        for item in changes.array {
+            if let column = item[0].int, let value = item[1].double { columns[column] = value }
+        }
+    }
+}
+
+struct SavedResult: Identifiable {
+    let id: String          // the path of its .json file
+    let date: String
+    let test: String
+    let disc: String
+    let drive: String
+    let verdict: String
+
+    init?(_ url: URL) {
+        guard let data = try? Data(contentsOf: url),
+              let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        let record = JSON(value)
+        guard let kind = record.test.string else { return nil }
+        id = url.path
+        test = kind
+        date = (record.date.string ?? "").replacingOccurrences(of: "T", with: " ")
+        drive = record.drive.string ?? ""
+        let type = record.disc.type.string ?? ""
+        disc = [record.disc.manufacturer_code.string, type].compactMap { $0 }.joined(separator: ", ")
+        verdict = record.grade.grade.string ?? record.verdict.title.string ?? record.summary.string ?? ""
+    }
+
+    var testName: String {
+        ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark",
+         "transfer": "Read speed", "seek": "Seek time"][test] ?? test
+    }
+}
+
+struct LogLine: Identifiable {
+    let id: Int
+    let time: String
+    let text: String
+}
+
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    @Published var tab = Tab.quality
+    @Published var drives: [Drive] = []
+    @Published var driveID = ""
+    @Published var results: [Tab: Results] = [:]
+    @Published var log: [LogLine] = []
+    @Published var running: Tab?
+    @Published var stopping = false
+    @Published var saved: [SavedResult] = []
+    @Published var chosen = Set<String>()
+
+    // What the next test should do. Zero means the usual.
+    @Published var scanSpeed = 0
+    @Published var scanMegabytes = 0
+    @Published var image: URL?
+
+    private var run: Run?
+    private var side: [Run] = []            // short runs that are not tests
+    private var watcher: DiscWatcher?
+    private var refreshing = false
+    private var awake: NSObjectProtocol?
+    private var whenIdle: (() -> Void)?
+    private let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    func begin() {
+        refresh()
+        reloadSaved()
+        watcher = DiscWatcher { [weak self] in self?.refreshSoon() }
+    }
+
+    // MARK: drives
+
+    private func refreshSoon() {
+        guard !refreshing else { return }
+        refreshing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.refreshing = false
+            self?.refresh()
+        }
+    }
+
+    func refresh() {
+        guard running == nil else { return }
+        quietly(["list"]) { [weak self] event in
+            guard let self, event.event.string == "drives" else { return }
+            self.drives = event.drives.array.map { Drive($0) }
+            if !self.drives.contains(where: { $0.id == self.driveID }) {
+                self.driveID = self.drives.first?.id ?? ""
+            }
+        }
+    }
+
+    // MARK: tests
+
+    var canStart: Bool { running == nil && !drives.isEmpty && tab != .saved }
+
+    func start() {
+        guard canStart else { return }
+        var arguments = [tab.command, driveID, "--unmount"]
+        if tab != .info { arguments += ["--out-dir", Core.folder.path] }
+        if tab == .quality {
+            if scanSpeed > 0 { arguments += ["--speed", String(scanSpeed)] }
+            if scanMegabytes > 0 { arguments += ["--mb", String(scanMegabytes)] }
+        }
+        if tab == .surface, let image { arguments += ["--iso", image.path] }
+
+        let test = tab
+        results[test] = Results()
+        running = test
+        stopping = false
+        say("\(test.rawValue) started")
+        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                      reason: "Testing a disc")
+        do {
+            run = try Run(arguments, onEvent: { [weak self] in self?.take($0, in: test) },
+                          onEnd: { [weak self] in self?.ended(test, code: $0, errors: $1) })
+        } catch {
+            ended(test, code: 1, errors: error.localizedDescription)
+        }
+    }
+
+    func stop() {
+        guard running != nil, !stopping else { return }
+        stopping = true
+        run?.stop()
+    }
+
+    private func take(_ event: JSON, in tab: Tab) {
+        var shown = results[tab] ?? Results()
+        shown.take(event)
+        results[tab] = shown
+        switch event.event.string {
+        case "log": say(event.text.string ?? "")
+        case "error", "unsupported": say(event.message.string ?? "")
+        default: break
+        }
+    }
+
+    private func ended(_ tab: Tab, code: Int32, errors: String) {
+        let shown = results[tab] ?? Results()
+        if code != 0, !shown.record.exists || shown.report == nil, shown.problem == nil, shown.unsupported == nil {
+            let reason = errors.split(separator: "\n").last.map(String.init) ?? "no reason was given"
+            results[tab, default: Results()].problem = "The test ended unexpectedly: \(reason)"
+            say("The test ended unexpectedly: \(errors)")
+        }
+        run = nil
+        running = nil
+        stopping = false
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
+        reloadSaved()
+        refreshSoon()
+        whenIdle?()
+    }
+
+    /// Stops a running test and calls back once it has saved. False if nothing runs.
+    func stop(then done: @escaping () -> Void) -> Bool {
+        guard running != nil else { return false }
+        whenIdle = done
+        stop()
+        return true
+    }
+
+    func say(_ text: String) {
+        for line in text.split(separator: "\n") {
+            log.append(LogLine(id: (log.last?.id ?? 0) + 1, time: clock.string(from: Date()),
+                               text: line.split(separator: " ").joined(separator: " ")))
+        }
+        if log.count > 500 { log.removeFirst(log.count - 500) }
+    }
+
+    /// Runs a command that is not a test, such as listing drives.
+    private func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void) {
+        do {
+            var mine: Run?
+            mine = try Run(arguments, onEvent: onEvent) { [weak self] code, errors in
+                if code != 0, !errors.isEmpty { self?.say(errors) }
+                self?.side.removeAll { $0 === mine }
+            }
+            if let mine { side.append(mine) }
+        } catch {
+            say(error.localizedDescription)
+        }
+    }
+
+    // MARK: saved results
+
+    func reloadSaved() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: Core.folder, includingPropertiesForKeys: nil)) ?? []
+        saved = files.filter { $0.pathExtension == "json" }.compactMap { SavedResult($0) }.sorted { $0.date > $1.date }
+        chosen.formIntersection(saved.map(\.id))
+    }
+
+    func open(_ path: String) {
+        guard running == nil else { return }
+        var target: Tab?
+        quietly(["show", path]) { [weak self] event in
+            guard let self else { return }
+            if event.event.string == "start" {
+                let tab = Tab(test: event.record.test.string ?? "")
+                target = tab
+                self.results[tab] = Results()
+                self.tab = tab
+            }
+            if let target {
+                self.take(event, in: target)
+            } else if event.event.string == "error" {
+                self.say(event.message.string ?? "")
+            }
+        }
+    }
+
+    func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a saved PitGlyph result"
+        panel.directoryURL = Core.folder
+        if panel.runModal() == .OK, let url = panel.url { open(url.path) }
+    }
+
+    func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose the image this disc was burned from"
+        if panel.runModal() == .OK { image = panel.url }
+    }
+
+    /// The scans that can be put on one graph: two to four of the chosen ones.
+    var comparable: [String] {
+        let scans = saved.filter { chosen.contains($0.id) && $0.test == "quality" }
+        return scans.count == chosen.count && (2...4).contains(scans.count) ? scans.reversed().map(\.id) : []
+    }
+
+    func compare() {
+        quietly(["compare"] + comparable + ["--out-dir", FileManager.default.temporaryDirectory.path]) { [weak self] event in
+            if let page = event.paths.html.string { NSWorkspace.shared.open(URL(fileURLWithPath: page)) }
+            if event.event.string == "error" { self?.say(event.message.string ?? "") }
+        }
+    }
+
+    func reveal(_ paths: some Sequence<String>) {
+        NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(fileURLWithPath: $0) })
+    }
+
+    /// Moves a result and the files that belong to it to the Trash.
+    func trash(_ paths: some Sequence<String>) {
+        for path in paths {
+            let base = String(path.dropLast(".json".count))
+            for ending in [".json", ".html", ".csv", "-spots.csv", "-seeks.csv"] {
+                let url = URL(fileURLWithPath: base + ending)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                }
+            }
+        }
+        reloadSaved()
+    }
+}
+
+/// Calls back when a disc or drive comes or goes.
+final class DiscWatcher {
+    private let session = DASessionCreate(kCFAllocatorDefault)
+    private let changed: () -> Void
+
+    init(_ changed: @escaping () -> Void) {
+        self.changed = changed
+        guard let session else { return }
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        DARegisterDiskAppearedCallback(session, nil, { _, context in DiscWatcher.notify(context) }, me)
+        DARegisterDiskDisappearedCallback(session, nil, { _, context in DiscWatcher.notify(context) }, me)
+        DASessionSetDispatchQueue(session, DispatchQueue.main)
+    }
+
+    private static func notify(_ context: UnsafeMutableRawPointer?) {
+        guard let context else { return }
+        Unmanaged<DiscWatcher>.fromOpaque(context).takeUnretainedValue().changed()
+    }
+
+    deinit {
+        if let session { DASessionSetDispatchQueue(session, nil) }
+    }
+}
