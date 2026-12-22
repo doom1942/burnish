@@ -236,10 +236,10 @@ def _gb_ticks(end):
 
 
 def chart(title, note, end, lines=(), bars=None, limit=None, floor=0, height=150, unit="",
-          ticks=None, dots=(), tip=None):
+          ticks=None, dots=(), tip=None, lost=()):
     """One plot. `bars` is (colour, {column: value}). `lines` is a list of the same.
     `dots` is [(colour, [(share across, value)])]. `tip` maps a column to lines
-    of text for the readout."""
+    of text for the readout. `lost` is columns to mark as unreadable."""
     base = TOP + height
     values = [v for _c, line in [*lines, *([bars] if bars else [])] for v in line.values()] + \
              [v for _c, pts in dots for _x, v in pts]
@@ -267,6 +267,9 @@ def chart(title, note, end, lines=(), bars=None, limit=None, floor=0, height=150
     for colour, pts in dots:
         out.append(f'<g fill="{colour}" fill-opacity=".55">' + "".join(
             f'<circle cx="{LEFT + share * span:.1f}" cy="{y(v):.1f}" r="2.5"/>' for share, v in pts) + "</g>")
+    if lost:
+        path = "".join(f"M{x(c):.1f},{TOP}V{base}" for c in sorted(lost))
+        out.append(f'<path d="{path}" stroke="var(--lost)" stroke-width="2"/>')
     if limit is not None and limit <= top:
         out.append(f'<line class="limit" x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{y(limit):.1f}" y2="{y(limit):.1f}"/>')
     for share, label in ticks or _gb_ticks(end):
@@ -333,14 +336,15 @@ def quality_page(record, scan):
     tip = {c: [f"{kind.first} {num(firsts.get(c, 0))}, {kind.second} {num(seconds.get(c, 0))}",
                _where(c, end)] + ([f"read at {speeds[c]:.1f}x"] if c in speeds else [])
            for c in sorted(firsts)}
+    tip.update((c, ["Unreadable", _where(c, end)]) for c in picture.lost)
     averaged = kind.first_uses == "avg"
     charts = (
         chart(kind.first, f"{'average' if averaged else 'worst'} "
                           f"{num(first['average' if averaged else 'max'])} {kind.first_unit}, limit {kind.first_limit:g}",
-              end, bars=("var(--first)", firsts), limit=kind.first_limit, floor=10, tip=tip) +
+              end, bars=("var(--first)", firsts), limit=kind.first_limit, floor=10, tip=tip, lost=picture.lost) +
         chart(kind.second, f"worst {second['max']:,} {kind.second_unit}, limit {kind.second_limit:g}",
               end, bars=("var(--second)", seconds), limit=kind.second_limit or None,
-              floor=kind.second_limit + 1, height=110, tip=tip) +
+              floor=kind.second_limit + 1, height=110, tip=tip, lost=picture.lost) +
         (chart("Read speed", f"{stats['speed_x']['start']:g}x to {stats['speed_x']['end']:g}x", end,
                lines=[("var(--speed)", speeds)], floor=2, height=90, unit=" (x)", tip=tip) if speeds else ""))
     notice = f'<p class="notice">Partial scan: {html.escape(scan.stopped)}.</p>' if scan.stopped else ""
@@ -433,7 +437,8 @@ def benchmark_page(record, steps, seeks):
     burst, spin = record.get("burst"), record.get("spin")
     if burst:
         tables.append(("Burst rate", _table([("From the drive's cache", f"{burst['burst_mb_s']:g} MB/s"),
-                                             ("Largest repeat served from cache", f"{burst['cache_repeats_kb']} KB")])))
+                                             ("Largest repeat served from cache",
+                                              f"{burst['cache_repeats_kb']:,} KB" if burst["cache_repeats_kb"] else None)])))
     if spin:
         tables.append(("Spindle", _table([("Spin up and read", f"{spin['spin_up_s']:g} s"),
                                           ("Spin down", f"{spin['spin_down_s']:g} s")])))

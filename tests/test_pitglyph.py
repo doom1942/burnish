@@ -413,7 +413,9 @@ class TestQuality(Simulated):
         self.assertEqual(record["unreadable"], [[32768, 32880]])
         self.assertEqual(record["grade"]["grade"], "Bad")
         self.assertIsNone(record["stopped"])
-        self.assertIn("Unreadable", self.saved(".html"))
+        page = self.saved(".html")
+        self.assertIn('stroke="var(--lost)" stroke-width="2"', page)
+        self.assertIn("Unreadable", page)
 
     def test_running_out_of_time_does_not_end_the_scan(self):
         self.use(FAKE_DRIVE="slow")
@@ -528,9 +530,11 @@ class TestTimed(Simulated):
         self.assertIn("random seek", out)
 
     def test_cache_size(self):
-        self.use(FAKE_PACE=2)       # slow enough that reading the disc again shows, even on a busy computer
+        self.use(FAKE_PACE=1)       # real time, so that a busy computer does not blur the difference
         result = json.loads(self.cli("burst", "--json", "--count", "50")[1])
-        self.assertEqual(result["cache_repeats_kb"], 1024)
+        self.assertEqual(result["cache_repeats_kb"], 1024, result)
+        self.use(FAKE_BLOCKS=8000)
+        self.assertIn("MB/s from the drive's cache\n", self.cli("burst")[1])
 
     def test_seek_strokes_cover_their_distance(self):
         class Still:
@@ -648,6 +652,13 @@ class TestEvents(Simulated):
         shown = self.events("show", done["paths"]["json"])
         self.assertEqual([e["event"] for e in shown], ["start", "progress", "done"])
         self.assertEqual(shown[2]["record"]["grade"], done["record"]["grade"])
+
+    def test_unreadable_places_are_marked_where_they_are(self):
+        self.use(FAKE_DRIVE="scratch")
+        done = self.events("quality", "--out-dir", self.folder)
+        for events in (done, self.events("show", done[-1]["paths"]["json"])):
+            lost = [c for e in events if e["event"] == "progress" for c in e["lost"]]
+            self.assertEqual(lost, [360, 361])      # of 720 columns: halfway
 
     def test_transfer_stream(self):
         events = self.events("transfer", "--out-dir", self.folder)

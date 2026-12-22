@@ -181,7 +181,7 @@ struct Headline: View {
                 Text(progress(shown)).foregroundStyle(.secondary).monospacedDigit()
             } else if let problem = shown.problem {
                 Text("Could not finish").font(.system(size: 22, weight: .semibold))
-                Text(problem).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(problem.sentence).foregroundStyle(.secondary).textSelection(.enabled)
             } else if let title {
                 Text(title).font(.system(size: 30, weight: .semibold))
                 Text(detail ?? "").foregroundStyle(.secondary).textSelection(.enabled)
@@ -257,6 +257,7 @@ struct QualityView: View {
         let firstName = first.name.string ?? "PI errors", secondName = second.name.string ?? "PI failures"
         let sizes = Plot.sizes(sectors: shown.end)
         let readout: (Int) -> [String] = { column in
+            if shown.lost.contains(column) { return ["Unreadable", Plot.place(column, sectors: shown.end)] }
             guard let errors = shown.first[column] ?? shown.second[column].map({ _ in 0 }) else { return [] }
             var lines = ["\(firstName) \(errors.short), \(secondName) \((shown.second[column] ?? 0).short)",
                          Plot.place(column, sectors: shown.end)]
@@ -265,10 +266,10 @@ struct QualityView: View {
         }
         Plot(names: [.init(text: firstName, colour: Ink.first)], note: note(first, shown.now.first_max, shown.record.stats["first"]),
              marks: [.bars(shown.first, Ink.first)], floor: 40, limit: first.uses.string == "avg" ? nil : first.limit.double ?? 280,
-             ticks: sizes, readout: readout)
+             lost: shown.lost, ticks: sizes, readout: readout)
         Plot(names: [.init(text: secondName, colour: Ink.second)], note: note(second, shown.now.second_max, shown.record.stats["second"]),
              marks: [.bars(shown.second, Ink.second)], floor: (second.limit.double ?? 4) + 1, limit: second.limit.double ?? 4,
-             ticks: sizes, readout: readout)
+             lost: shown.lost, ticks: sizes, readout: readout)
             .frame(maxHeight: 190)
         Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: speedNote(shown),
              marks: [.line(shown.speed, Ink.speed)], floor: 8, unit: "x", ticks: sizes, readout: readout)
@@ -407,7 +408,7 @@ struct BenchmarkView: View {
             }
             Rows(title: "Drive") {
                 Row("Burst rate", shown.burst.burst_mb_s.double.map { "\($0.short) MB/s" })
-                Row("Cache", shown.burst.cache_repeats_kb.int.map { "\($0.formatted()) KB" })
+                Row("Cache", shown.burst.cache_repeats_kb.int.flatMap { $0 > 0 ? "\($0.formatted()) KB" : nil })
                 Row("CPU load", (shown.transfer.cpu_pct.double ?? shown.now.cpu_pct.double).map { "\($0.short)%" })
                 Row("Spin up", shown.spin.spin_up_s.double.map { "\($0.short) s" })
                 Row("Spin down", shown.spin.spin_down_s.double.map { "\($0.short) s" })
@@ -511,7 +512,7 @@ struct InfoView: View {
                     ProgressView()
                     Text("Reading the disc").foregroundStyle(.secondary)
                 } else {
-                    Text(shown.problem ?? "Press Start to read what the disc and the drive say about themselves.")
+                    Text(shown.problem?.sentence ?? "Press Start to read what the disc and the drive say about themselves.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)

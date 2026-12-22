@@ -197,8 +197,8 @@ analysis of its own. Every object has an `event`:
 
 In `progress`, `first`, `second`, `speed`, `rate` and `state` are lists of
 `[column, value]`. A chart has `columns` columns from the start of the disc to
-the end. `rings` is a list of `[ring, class]` for the disc map, from the hub
-outwards.
+the end. `lost` is the columns with a place that could not be read. `rings` is a
+list of `[ring, class]` for the disc map, from the hub outwards.
 
 SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`.
 

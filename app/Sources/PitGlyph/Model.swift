@@ -73,6 +73,7 @@ struct Results {
     var rate: [Int: Double] = [:]
     var state: [Int: Int] = [:]
     var rings: [Int: Int] = [:]
+    var lost = Set<Int>()               // columns with a place that could not be read
     var counts = JSON(nil)
     var seeks: [Seek] = []
     var transfer = JSON(nil)
@@ -105,6 +106,7 @@ struct Results {
             Self.merge(event["speed"], into: &speed)
             Self.merge(event["rate"], into: &rate)
             for item in event.state.array { if let column = item[0].int { state[column] = item[1].int } }
+            lost.formUnion(event.lost.array.compactMap(\.int))
             for item in event.rings.array { if let ring = item[0].int { rings[ring] = item[1].int } }
             if event.counts.exists { counts = event.counts }
             for item in event.seeks.array {
@@ -165,6 +167,14 @@ struct SavedResult: Identifiable {
     var testName: String {
         ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark",
          "transfer": "Read speed", "seek": "Seek time"][test] ?? test
+    }
+}
+
+extension String {
+    /// The tool writes its messages to follow "error:". This makes one stand alone.
+    var sentence: String {
+        let start = hasPrefix("macOS") ? self : prefix(1).uppercased() + dropFirst()
+        return start.hasSuffix(".") || start.hasSuffix(")") ? start : start + "."
     }
 }
 
@@ -285,7 +295,7 @@ final class AppModel: ObservableObject {
         results[tab] = shown
         switch event.event.string {
         case "log": say(event.text.string ?? "")
-        case "error", "unsupported": say(event.message.string ?? "")
+        case "error", "unsupported": say(event.message.string?.sentence ?? "")
         default: break
         }
     }
@@ -359,7 +369,7 @@ final class AppModel: ObservableObject {
             if let target {
                 self.take(event, in: target)
             } else if event.event.string == "error" {
-                self.say(event.message.string ?? "")
+                self.say(event.message.string?.sentence ?? "")
             }
         }
     }
@@ -404,7 +414,7 @@ final class AppModel: ObservableObject {
     func compare() {
         quietly(["compare"] + comparable + ["--out-dir", FileManager.default.temporaryDirectory.path]) { [weak self] event in
             if let page = event.paths.html.string { NSWorkspace.shared.open(URL(fileURLWithPath: page)) }
-            if event.event.string == "error" { self?.say(event.message.string ?? "") }
+            if event.event.string == "error" { self?.say(event.message.string?.sentence ?? "") }
         }
     }
 

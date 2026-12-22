@@ -56,6 +56,8 @@ struct Plot: View {
     /// What one unit on the left is worth on the right, if there is a right scale.
     var right: Double?
     var limit: Double?
+    /// Columns to mark because something in them could not be read.
+    var lost = Set<Int>()
     var ticks: [(share: Double, text: String)]
     /// What to say about a column when the pointer is on it.
     var readout: ((Int) -> [String])?
@@ -182,6 +184,14 @@ struct Plot: View {
             }
         }
 
+        if !lost.isEmpty {
+            var path = Path()
+            for column in lost {
+                path.move(to: CGPoint(x: box.across(column), y: box.minY))
+                path.addLine(to: CGPoint(x: box.across(column), y: box.maxY))
+            }
+            pen.bars(path, Ink.rings[4], width: 2)
+        }
         if let limit, limit <= top {
             var line = Path()
             line.move(to: CGPoint(x: box.minX, y: height(limit)))

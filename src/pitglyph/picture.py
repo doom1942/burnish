@@ -44,19 +44,20 @@ def _level(value, limit, shares):
 
 
 class ScanPicture:
-    """first, second and speed are {column: value}. rings is a list of indexes
-    into CLASSES, from the hub outwards, or None where nothing has been read."""
+    """first, second and speed are {column: value}. lost is the columns with a
+    place that could not be read. rings is a list of indexes into CLASSES, from
+    the hub outwards, or None where nothing has been read."""
 
     def __init__(self, kind, end, layer_break=None):
         self.kind, self.end, self.layer_break = kind, end, layer_break
-        self.first, self.second, self.speed = {}, {}, {}
+        self.first, self.second, self.speed, self.lost = {}, {}, {}, set()
         self.rings = [None] * RINGS
         self.first_total = self.second_total = self.first_max = self.second_max = 0
         self._groups = {}       # running sums, for limits that cover several readings
         self._means = {}        # column -> [sum, count], for limits on an average
         self._pace = {}         # column -> [sectors, seconds]
         self._last = None
-        self._lost = 0          # unreadable patches already drawn
+        self._patches = 0       # unreadable patches already drawn
 
     def add(self, samples, unreadable=()):
         """Take in new readings. Returns only what changed, ready to send."""
@@ -101,15 +102,19 @@ class ScanPicture:
                 self.speed[column] = round(pace[0] / pace[1] / kind.sectors_1x, 2)
                 changed["speed"].add(column)
             self._last = (sector, seconds)
-        for start, until in list(unreadable)[self._lost:]:
+        lost = set()
+        for start, until in list(unreadable)[self._patches:]:
             for sector in range(start, max(until, start + 1), kind.step):
                 stain(sector, len(CLASSES) - 1)
-            self._lost += 1
+                lost.add(column_of(sector, self.end))
+            self._patches += 1
+        self.lost |= lost
         return {
             "first": [[c, self.first[c]] for c in sorted(changed["first"]) if c in self.first],
             "second": [[c, self.second[c]] for c in sorted(changed["second"])],
             "speed": [[c, self.speed[c]] for c in sorted(changed["speed"])],
             "rings": [[r, self.rings[r]] for r in sorted(rings)],
+            "lost": sorted(lost),
             "first_max": self.first_max, "second_max": self.second_max,
             "first_total": self.first_total, "second_total": self.second_total,
         }
