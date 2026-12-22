@@ -311,13 +311,19 @@ struct QualityView: View {
         }
     }
 
+    /// Speeds that make sense for the disc in the drive.
+    private var speeds: [Int] {
+        let disc = model.disc ?? ""
+        return disc.hasPrefix("CD") ? [8, 16, 24, 32, 40, 48] : disc.hasPrefix("BD") ? [2, 4, 6, 8] : [2, 4, 6, 8, 12, 16]
+    }
+
     private var options: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
             GridRow {
                 Text("Speed").foregroundStyle(.secondary)
                 Picker("Speed", selection: $model.scanSpeed) {
                     Text("Recommended").tag(0)
-                    ForEach([2, 4, 6, 8, 12, 16, 24, 32, 48], id: \.self) { Text("\($0)x").tag($0) }
+                    ForEach(speeds, id: \.self) { Text("\($0)x").tag($0) }
                 }
                 .labelsHidden()
             }

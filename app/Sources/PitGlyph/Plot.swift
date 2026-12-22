@@ -215,7 +215,7 @@ struct Plot: View {
     @ViewBuilder private func bubble(_ size: CGSize) -> some View {
         let box = area(size)
         if let readout, let column = hovered(pointer, box) {
-            let x = CGFloat(box.across(column))
+            let x = CGFloat(box.across(column)), after = x <= size.width / 2
             let lines = readout(column)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
@@ -228,7 +228,9 @@ struct Plot: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(Ink.grid, in: RoundedRectangle(cornerRadius: 6))
-            .alignmentGuide(.leading) { bubble in x > size.width / 2 ? bubble.width + 12 - x : -x - 12 }
+            // To the right of the line in the left half, and the other way round
+            .frame(width: after ? nil : max(x - 12, 0), alignment: .trailing)
+            .padding(.leading, after ? x + 12 : 0)
             .padding(.top, 40)
             .allowsHitTesting(false)
         }

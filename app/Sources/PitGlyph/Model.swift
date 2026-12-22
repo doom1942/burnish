@@ -179,7 +179,9 @@ final class AppModel: ObservableObject {
 
     @Published var tab = Tab.quality
     @Published var drives: [Drive] = []
-    @Published var driveID = ""
+    @Published var driveID = "" {
+        didSet { if driveID != oldValue { scanSpeed = 0 } }
+    }
     @Published var results: [Tab: Results] = [:]
     @Published var log: [LogLine] = []
     @Published var running: Tab?
@@ -230,12 +232,17 @@ final class AppModel: ObservableObject {
                 self.say("No drive is connected. Plug one in and it appears here.")
             }
             for drive in found where !self.drives.contains(drive) { self.say("Found \(drive.label)") }
+            let before = self.disc
             self.drives = found
+            if self.disc != before { self.scanSpeed = 0 }      // the choice was for another disc
             if !self.drives.contains(where: { $0.id == self.driveID }) {
                 self.driveID = self.drives.first?.id ?? ""
             }
         }
     }
+
+    /// What macOS calls the disc in the chosen drive, such as DVD-RW.
+    var disc: String? { drives.first { $0.id == driveID }?.disc }
 
     // MARK: tests
 
