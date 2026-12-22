@@ -1,0 +1,10 @@
+build/
+__pycache__/
+*.pyc
+.DS_Store
+# scan outputs (keep examples/ committed samples only)
+discspeed-*.csv
+discspeed-*.json
+discspeed-*.html
+*.csv
+!examples/*.csv
