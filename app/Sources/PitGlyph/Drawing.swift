@@ -5,8 +5,8 @@
 import AppKit
 import SwiftUI
 
-/// A view that draws itself. SwiftUI's Canvas does the same, but it crashes on
-/// Macs without a Metal graphics card, such as most virtual machines.
+/// A view that draws itself. SwiftUI's Canvas does the same, but it needs a Metal
+/// graphics card, which many virtual machines lack.
 struct Drawing: NSViewRepresentable {
     let paint: (Pen, CGSize) -> Void
 

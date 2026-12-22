@@ -16,9 +16,10 @@ jobs:
       - name: Tour
         run: (make app-test 2>&1 | tail -60) || true
       - run: ls -la build/tour || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tour
-          path: build/tour/*.png
-          if-no-files-found: ignore
+      - name: Pictures
+        run: |
+          cd build/tour || exit 0
+          for f in *.png; do
+            sips -Z 1500 -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            echo "PICTURE $f"; base64 -b 4000 -i picture.jpg; echo "END"
+          done
