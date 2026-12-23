@@ -7,7 +7,7 @@ Please report security problems privately, with
 Only the maintainer can see it. Include what an attacker could do, and how to
 reproduce it.
 
-PitGlyph is looked after by one person in their spare time. You will get an
+Pit Tools is looked after by one person in their spare time. You will get an
 answer, but it may take some days. You will be credited in the release notes
 unless you would rather not be.
 
@@ -15,7 +15,7 @@ unless you would rather not be.
 
 Fixes go into the newest release only.
 
-## What to know about PitGlyph
+## What to know about Pit Tools
 
 - It runs as you, never as root, and installs nothing in the background. The one
   exception is `burn --with growisofs`, which uses `sudo` and says so.
@@ -25,4 +25,4 @@ Fixes go into the newest release only.
   newest version number.
 - Each download has a checksum next to it, and a signed record of the source it was
   built from. To check one:
-  `gh attestation verify PitGlyph.dmg --repo doom1942/pitglyph`
+  `gh attestation verify PitTools.dmg --repo doom1942/pitglyph`

@@ -64,7 +64,7 @@ def correct(path, record, scan):
 def base_name(folder, test, when=None):
     os.makedirs(folder, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", when or time.localtime())
-    base = os.path.join(folder, f"pitglyph-{test}-{stamp}")
+    base = os.path.join(folder, f"pittools-{test}-{stamp}")
     path, n = base, 2
     while os.path.exists(path + ".json"):
         path, n = f"{base}-{n}", n + 1
@@ -188,6 +188,10 @@ def load(path):
                     return _load_old(path)
         with open(base + ".json", encoding="utf-8") as f:
             record = json.load(f)
+        after = record.get("after")
+        if isinstance(after, dict):                     # version 0.7.0 could only do one thing after a burn
+            title, _, reason = after["summary"].partition(". ")
+            record["after"] = [{**after, "title": title, "reason": reason}]
         if record["test"] == "check":
             return record, None
         rows = []
@@ -215,4 +219,4 @@ def load(path):
                     seeks.setdefault(name, []).append((int(a), int(b), float(ms)))
         return record, (steps, seeks)
     except (OSError, LookupError, ValueError, TypeError) as e:
-        raise DriveError(f"{path} is not a saved PitGlyph result ({e})") from e
+        raise DriveError(f"{path} is not a saved Pit Tools result ({e})") from e

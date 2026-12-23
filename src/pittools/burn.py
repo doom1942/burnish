@@ -1,7 +1,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""Disc images, and burning them: what can go on a disc, and how fast.
+"""Around a burn: whether it fits, how fast it can go, and simulated writes.
 
 writer.py does the work. cdrecord and growisofs can still do it instead, for discs that
 writer.py does not cover.
@@ -12,69 +12,8 @@ import os
 import shutil
 import subprocess
 
-from . import files, mmc, writer
+from . import mmc, writer
 from .drive import DriveError, list_drives, release_from_macos
-
-# --------------------------------------------------------------------------
-# images
-
-OTHER_KINDS = {".cue", ".toc", ".nrg", ".mds", ".mdf", ".ccd", ".cdi", ".b5t", ".b6t", ".isz",
-               ".zip", ".rar", ".7z", ".gz", ".bz2", ".xz"}
-
-
-def _apple(f, size):
-    """What Apple's own file systems and partition maps start with."""
-    f.seek(0)
-    start = f.read(4096)
-    return start[:2] == b"ER" or start[512:520] == b"EFI PART" or start[1024:1026] in (b"H+", b"HX", b"BD")
-
-
-def describe(path):
-    """An image, with what is on it: {"name", "size", "sectors", "label", "system", "count",
-    "note"}. Raises DriveError if burning it would only waste a disc."""
-    name = os.path.basename(path)
-    if os.path.isdir(path):
-        raise DriveError(f"{name} is a folder. PitGlyph burns disc images. To make one from a folder, run: "
-                         "hdiutil makehybrid -udf -iso -joliet -o IMAGE.iso FOLDER")
-    try:
-        size = os.path.getsize(path)
-        with open(path, "rb") as f:
-            return _describe(f, name, size)
-    except OSError as e:
-        raise DriveError(f"{name} could not be opened: {e.strerror}") from e
-
-
-def _describe(f, name, size):
-    ending = os.path.splitext(name)[1].lower()
-    if not size:
-        raise DriveError(f"{name} is empty")
-    f.seek(max(0, size - 512))
-    if f.read(4) == b"koly":
-        raise DriveError(f"{name} is a compressed Mac disk image, and nothing could read a disc of it. Turn it into a "
-                         "plain one first: hdiutil convert IMAGE.dmg -format UDTO -o IMAGE")
-    f.seek(0)
-    if f.read(12) == b"\0" + b"\xff" * 10 + b"\0":
-        raise DriveError(f"{name} is a raw CD image, with 2,352 bytes in every sector. PitGlyph burns plain images, "
-                         "with 2,048. Convert it to an .iso first.")
-    tree = files.read_tree(files.ImageReader(f), -(-size // mmc.SECTOR))
-    if not tree and ending in OTHER_KINDS:
-        raise DriveError(f"{name} is not a plain disc image. PitGlyph burns .iso, .cdr, .img and .dmg images "
-                         "that are not compressed.")
-    known = tree or _apple(f, size)
-    return {"name": name, "size": size, "sectors": -(-size // mmc.SECTOR),
-            "label": tree.label if tree else "", "system": tree.system if tree else "",
-            "count": len(tree.files) if tree else None,
-            "note": None if known else "PitGlyph does not recognise what is in this file. If it is not a disc "
-                                       "image, the disc will not be readable."}
-
-
-def source_of(f):
-    """Hands out an image sector by sector, filled up with zeros at the end."""
-    def source(sector, count):
-        f.seek(sector * mmc.SECTOR)
-        return f.read(count * mmc.SECTOR).ljust(count * mmc.SECTOR, b"\0")
-    return source
-
 
 # --------------------------------------------------------------------------
 # before burning
@@ -93,11 +32,15 @@ class HasContent(DriveError):
     """There is something on the disc, and nobody has said that it can go."""
 
 
-def ready(disc, sectors, may_erase):
+def ready(disc, sectors, may_erase, simulate=False):
     """Check that this many sectors can go on this disc. Returns writer.target()."""
     target, name = writer.target(disc), mmc.short_name(disc["type"])
     if target["problem"]:
         raise DriveError(target["problem"])
+    if simulate and not target["simulates"]:
+        raise DriveError(f"a {name} has no simulation mode, so it would really be written")
+    if simulate and target["replaces"]:
+        raise DriveError(f"a simulation needs a blank disc, and this {name} has something on it. Erase it first")
     if target["replaces"] and not may_erase:
         raise HasContent(f"this {name} already has something on it")
     if target["room"] and sectors > target["room"]:
@@ -145,7 +88,8 @@ def write_test(session, disc, say, speeds=None, megabytes=64, on_result=None):
     for speed in chosen:
         kbps, used = pick_speed(disc, speed)
         say(f"Simulating {megabytes} MB at {speed:g}x")
-        burn = writer.run(session, disc, sectors, lambda _sector, count: bytes(count * mmc.SECTOR), kbps, simulate=True)
+        burn = writer.run(session, disc, sectors, lambda _sector, count: bytes(count * mmc.SECTOR), kbps,
+                          writer.Way(simulate=True))
         stats = writer.stats_of(burn, disc["kind"])
         result = {"requested_x": speed, "used_x": used, "sustained_x": stats.get("average", {}).get("x"),
                   "lowest_buffer_pct": stats["lowest_buffer_pct"], "ok": not burn.stopped}

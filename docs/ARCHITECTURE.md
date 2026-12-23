@@ -1,4 +1,4 @@
-# How PitGlyph works
+# How Pit Tools works
 
 For developers. If you want to know what the numbers mean, see [results.md](results.md).
 
@@ -35,7 +35,7 @@ up the underlying error and says so.
 
 ### Holding the drive
 
-Step 4 fails while the disc is mounted, so PitGlyph unmounts it first. When a
+Step 4 fails while the disc is mounted, so Pit Tools unmounts it first. When a
 program releases the drive, macOS sees the disc again and mounts it. A test
 therefore has to keep one connection from start to finish, which is what
 `macscsi --session` is for: commands in on stdin, replies out on stdout.
@@ -57,38 +57,47 @@ is installed, and says that it did.
 | File | What it does |
 |---|---|
 | `src/macscsi.c` | Talks to IOKit. Lists drives and sends commands |
-| `src/pitglyph/mmc.py` | Builds commands and decodes replies. No I/O |
-| `src/pitglyph/drive.py` | Chooses a drive, unmounts, and holds the connection |
-| `src/pitglyph/info.py` | Drive and disc details |
-| `src/pitglyph/drivers.py` | Getting error counts from each family of drives |
-| `src/pitglyph/scan.py` | Reading error counts and jitter across a disc, and grading it |
-| `src/pitglyph/check.py` | Trying everything once, and noting what the drive answered |
-| `src/pitglyph/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
-| `src/pitglyph/blank.py` | Focus and tracking errors on a blank disc |
-| `src/pitglyph/files.py` | Which files are on a disc, and which of them are on bad spots |
-| `src/pitglyph/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
-| `src/pitglyph/burn.py` | Disc images, choosing a speed, simulated writes, and handing over to `cdrecord` |
-| `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
-| `src/pitglyph/report.py` | Judges, saves and loads results |
-| `src/pitglyph/pages.py` | Draws the web pages |
-| `src/pitglyph/cli.py` | The commands |
+| `src/pittools/mmc.py` | Builds commands and decodes replies. No I/O |
+| `src/pittools/drive.py` | Chooses a drive, unmounts, and holds the connection |
+| `src/pittools/info.py` | Drive and disc details |
+| `src/pittools/drivers.py` | Getting error counts from each family of drives |
+| `src/pittools/scan.py` | Reading error counts and jitter across a disc, and grading it |
+| `src/pittools/check.py` | Trying everything once, and noting what the drive answered |
+| `src/pittools/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
+| `src/pittools/blank.py` | Focus and tracking errors on a blank disc |
+| `src/pittools/files.py` | Which files are on a disc, and which of them are on bad spots |
+| `src/pittools/images.py` | Reads disc images in their various forms, and writes new ones |
+| `src/pittools/build.py` | Makes a disc out of files and folders |
+| `src/pittools/video.py` | DVD-Video: where its files have to be, and where a second layer can start |
+| `src/pittools/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
+| `src/pittools/booktype.py` | Telling a drive what a DVD+R should call itself |
+| `src/pittools/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
+| `src/pittools/picture.py` | Turns readings into what a chart can show, while they arrive |
+| `src/pittools/report.py` | Judges, saves and loads results |
+| `src/pittools/pages.py` | Draws the web pages |
+| `src/pittools/output.py` | Text for people or events for programs, and the steps that commands share |
+| `src/pittools/pitburn.py`, `src/pittools/pitglyph.py` | The commands of each part |
+| `src/pittools/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
 
 ### The app
 
-The app holds no measuring or judging of its own. It carries `macscsi` and the
-Python files inside it, runs a command with `--events` for each test, and draws
+The app holds no burning, measuring or judging of its own. It carries `macscsi` and the
+Python files inside it, runs a command with `--events` for each task, and draws
 what comes back. A saved result is opened the same way, with `show`, so it looks
 exactly as it did live. Stop sends SIGINT.
 
 The downloaded app carries its own Python. One built with `make app` uses the Python 3
 that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
-python.org. Results are kept in `~/Library/Application Support/PitGlyph/Scans`.
+python.org. Results are kept in `~/Library/Application Support/Pit Tools/Results`. Those of
+PitGlyph, as the app was called before 0.8.0, are moved there when it starts.
 
-`make app-test` starts the app with `PITGLYPH_TOUR` set. It then runs every test
-on the simulated drive, stops one halfway, erases and burns a disc, opens a saved
-result, takes a picture of each screen, and fails if anything went wrong.
+`make app-test` starts the app with `PITTOOLS_TOUR` set. It then runs every test
+on the simulated drive, stops one halfway, erases, burns, compares and copies a disc,
+burns files on two more, opens a saved result, takes a picture of each screen, and fails if
+anything went wrong. Afterwards macOS mounts an image that it made, to see that all files
+are in it.
 
 ## Error counts
 
@@ -113,7 +122,7 @@ every time. So a family only counts if the second reading comes from further on.
 | Lite-On, older, CDs only | names that Lite-On made drives for | `DF A3`, `DF A0`, `DF 82`, `DF 97`, around ordinary reads | The computer |
 
 A maker's own commands only go to its own drives. `F3 0E` goes to any drive. It only
-reads, but some drives that do not know it may hang until they are unplugged. PitGlyph
+reads, but some drives that do not know it may hang until they are unplugged. Pit Tools
 says so if the drive never answers.
 
 The formats were learned from QPxTool's plug-ins, and for the older Lite-On and the
@@ -122,7 +131,7 @@ on real drives. The code here was written separately. Both are GPL and this proj
 Apache-2.0, so their code must not be copied in.
 
 Pioneer drives answer for DVDs as well. QPxTool scales those numbers by rough factors, and
-Pioneer's own manuals only say that the command is "vendor unique", so PitGlyph would not
+Pioneer's own manuals only say that the command is "vendor unique", so Pit Tools would not
 know what it is showing, and leaves them out.
 
 ### The Lite-On command
@@ -152,12 +161,12 @@ seven or eight. What this drive answered is in `tests/replies`.
 
 Beta is in bytes 10-11, in tenths of a percent, and can be negative. Bytes 12-13 are a
 number that falls as jitter rises. QPxTool turns it into percent with 32 - 0.024 x number
-on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. PitGlyph does the
+on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. Pit Tools does the
 same and saves the number itself too. Nobody has checked it against a known disc.
 
 **Lite-On** drives can measure jitter, but their command has never been published. OptiScan
 asks for it on CDs with `DF 1B A1` and `DF 1B A2`, or `DF 1B 80`, and calls the meaning of
-the answers provisional. `pitglyph check --untested` sends the same commands at six places
+the answers provisional. `pittools check --untested` sends the same commands at six places
 and saves the answers without showing them as jitter. Comparing them with a drive or
 program that is known to be right would settle it.
 
@@ -179,7 +188,7 @@ has `sampled`, and no totals.
 ## Blank discs
 
 `blank.py` has a class for each maker. The commands are the ones QPxTool sends. None has
-been tried on a real drive with PitGlyph, so the JSON file keeps some of the drive's
+been tried on a real drive with Pit Tools, so the JSON file keeps some of the drive's
 answers in `answers`.
 
 | Family | Commands |
@@ -195,9 +204,8 @@ answers in `answers`.
 of a Windows disc often holds nothing but a note. Directories are read 64 KB at a time,
 for at most 20 seconds, and a damaged one only costs what is in it.
 
-It is only done after a scan or a surface test that found bad spots, on the same
-connection. File names are kept in the result and never in the log, because a problem
-report quotes the log.
+It is only done after a test that found bad spots, on the same connection. File names are
+kept in the result and never in the log, because a problem report quotes the log.
 
 ## Burning
 
@@ -221,8 +229,44 @@ either.
 - The clock for the write speed starts when the drive has taken more than its buffer can
   hold. Until then nothing has to have reached the disc.
 - Drives differ in how they want a DVD+R to be closed, so three ways are tried in turn.
-- The scan afterwards happens on the same connection. A drive that still thinks the disc
+- What comes afterwards happens on the same connection. A drive that still thinks the disc
   is blank is made to stop and start it first.
+- For several copies the connection is kept as well, so macOS never sees the discs in
+  between. `wait_for_disc()` asks once a second, and only believes in a new disc after the
+  drive has said that there was none.
+
+### The book type
+
+A DVD+R says in its lead-in what it is, and a drive can write DVD-ROM there. MMC has no
+command for this. Those of the makers were taken from `dvd+rw-booktype` by Andy Polyakov,
+which is in the public domain. As that does, `booktype.py` first asks a question that only
+the right make of drive answers, and sets nothing if it does not.
+
+| Made by | Asks | Sets |
+|---|---|---|
+| Lite-On | `DF 00 0F`, 128 bytes in | `DF 00 0F 01`, with 1 in byte 4 for DVD-ROM |
+| LG | `FA`, 4 bytes in | `FC 00 "+RTB"`, with 4 bytes out: zeros for DVD-ROM, or `A0 E0 00 00` |
+| Plextor | `E9 00 22 0A`, or `0E` for two layers | `E9 10 22 0A`, with 1 in byte 5 for DVD-ROM |
+| BenQ | `FD F1 "BENQ"`, which also opens its settings | `FE 05`, with the book type in byte 2. Then `FD F2 "BENQ"` |
+| Ricoh | Whether there is a mode page 30h | `F9 14`, with the book type in byte 2 |
+
+## Making a disc of files
+
+`build.py` works out where everything goes before anything is written. After that,
+`Plan.source(sector, count)` gives any part of the disc, so a disc is burned straight from
+the files, and compared with them afterwards, without an image in between.
+
+The disc has three directories for the same files: UDF 1.02, ISO 9660 and Joliet. UDF 1.02
+is what DVD players and every system since the 1990s can read. Names keep all their
+characters in UDF. In Joliet they have at most 64, and in ISO 9660 at most 31 plain ones.
+Files over 4 GB are written in several stretches, which not every old system understands.
+
+In a DVD-Video folder, each `.IFO` file says how far away its `.VOB` files are, and players
+go by that. `video.py` puts them there. On a disc with two layers, it moves a title set by
+up to 15 sectors, so that a scene in the second half of the disc starts with a block of 16
+sectors, and the second layer starts with that scene.
+
+What comes out was compared with what `genisoimage`, 7-Zip, `xorriso` and macOS make of it.
 
 ## The simulated drive
 
@@ -232,11 +276,12 @@ interfaces exist, and it can be scratched, slow, stuck, mounted, silent or empty
 `make test` links it with the real `macscsi.c`, which covers everything from the
 command line to the report.
 
-It is strict about writing. It turns away anything that comes out of order, or before it
-has been told what is coming in the way that kind of disc needs, and it keeps what was
-written in a file. To show that this is fair, the real `cdrecord` burns discs in it too,
-if it is installed. It believes the simulated drive is in another computer, and
-`tests/rscsi.py` plays the program it expects to find there.
+It can open, and then somebody puts in another disc. It is strict about writing. It turns
+away anything that comes out of order, or before it has been told what is coming in the
+way that kind of disc needs, and it keeps what was written in a file. To show that this is
+fair, the real `cdrecord` burns discs in it too, if it is installed. It believes the
+simulated drive is in another computer, and `tests/rscsi.py` plays the program it expects
+to find there.
 
 None of this proves that a real drive behaves the same way. What has been tried on real
 ones is in [drives.md](drives.md).
@@ -255,7 +300,7 @@ analysis of its own. Every object has an `event`:
 |---|---|---|
 | `drives` | `list` | `drives` |
 | `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, and `target`, what can be burned on the disc |
-| `image` | `image` | `image`: its name, size, label and number of files, and `note` if something about it is odd |
+| `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
 | `log` | something worth telling a person happens | `text` |
 | `unsupported` | the drive does not report error counts, or cannot check a blank disc | `message`, `detail` |
@@ -266,8 +311,11 @@ analysis of its own. Every object has an `event`:
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
 | `erased` | `erase` has finished | `target`, as in `info` |
-| `done` | the end | `record`, and `paths` of the saved files |
-| `next` | after `done`, if a burn goes on with a scan | `test`, whose events follow |
+| `ejected` | `eject` has finished | |
+| `built` | `build` has finished | `image`: its name, size and checksum, and `path` |
+| `done` | the end | `record`, and `paths` of the saved files, and of the `image` after `copy` |
+| `next` | after `done`, if a burn goes on | `test`: `verify`, `quality`, or `burn` for another copy. Its events follow |
+| `insert` | another copy needs a disc | `message`, `copy` and `copies`. It goes on by itself once there is one |
 | `error` | it could not go on | `message` |
 
 In `progress`, `first`, `second`, `speed`, `jitter`, `beta`, `rate`, `state`, `buffer`,

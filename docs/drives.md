@@ -1,8 +1,9 @@
 # Drives
 
 Every test except Disc quality uses standard commands that any CD, DVD or Blu-ray
-writer understands. So does Burn. Error counts are different. There is no standard command for them,
-so each maker added its own, and many drives have none.
+writer understands. So does everything in PitBurn except the book type. Error counts are
+different. There is no standard command for them, so each maker added its own, and many
+drives have none.
 
 To find out what works with yours, put in a disc, open **Drive check** and press Start.
 It takes one to two minutes and only reads.
@@ -26,9 +27,9 @@ These will not work:
 
 - **Plextor PX-755 and PX-760.** They only answer after a password.
 - **DVDs in Pioneer drives.** They answer, but in units that nobody has published, so
-  PitGlyph cannot grade a disc by them.
+  Pit Tools cannot grade a disc by them.
 
-[QPxTool](https://github.com/speed47/qpxtool), where PitGlyph learned most of the
+[QPxTool](https://github.com/speed47/qpxtool), where Pit Tools learned most of the
 commands, supports both, and has Mac builds that its maintainer marks as untested.
 
 ## Jitter
@@ -50,7 +51,7 @@ Disc quality checks a blank disc if the drive can say how well its laser stays o
 
 | Made by | Models | Discs |
 |---|---|---|
-| Lite-On, and others with MediaTek chips | Not known. PitGlyph asks, and says so if yours cannot | CD, DVD |
+| Lite-On, and others with MediaTek chips | Not known. Pit Tools asks, and says so if yours cannot | CD, DVD |
 | Plextor | Premium, PX-708A2, PX-712A, PX-714A, PX-716A | CD, DVD |
 | BenQ | DW1620, DW1625, DW1640, DW1650, DW1655 | DVD |
 
@@ -64,13 +65,24 @@ These commands have not been tried on a real drive yet.
 | CD-RW, DVD-RW | Blank or not. What is on them is erased first |
 | DVD+RW | Blank or not. What is on them is written over |
 | DVD+R DL, DVD-R DL | Blank ones, with an image that needs both layers |
-| Blu-ray, DVD-RAM | Not yet. For Blu-ray discs, `pitglyph burn --with growisofs` lets another program do it |
+| Blu-ray, DVD-RAM | Not yet. For Blu-ray discs, `pittools burn --with growisofs` lets another program do it |
+
+## Drives that can be told the book type
+
+| Made by | |
+|---|---|
+| Lite-On, LG, Plextor, BenQ, Ricoh | Most of their DVD writers from about 2004 to 2010 |
+| Others | Drives with one of those inside, under another name |
+
+Newer drives often make every DVD+R a DVD-ROM without being told, and refuse the command.
+None of these commands has been tried on a real drive with Pit Tools yet, except that the
+ASUS below refuses the one for Lite-On.
 
 ## What has been tried
 
 | Drive | Firmware | Connection | What works |
 |---|---|---|---|
-| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | Disc quality has scanned a whole DVD+R, and PitGlyph is [tested against what it answers](../tests/replies). The commands that Burn sends have erased and burned a DVD-RW and burned a DVD+R on it, sent by another program. Burn itself, quick scans and the check of a blank disc have not been tried on it yet. [Read speed and surface](../examples/sample-transfer-report.html) worked by `/dev/rdisk` with version 0.1.0 |
+| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | Disc quality has scanned a whole DVD+R, and Pit Tools is [tested against what it answers](../tests/replies). The commands that PitBurn sends have erased and burned a DVD-RW and burned a DVD+R on it, sent by another program, and the DVD+R became a DVD-ROM. PitBurn itself, quick scans and the check of a blank disc have not been tried on it yet. [Read speed and surface](../examples/sample-transfer-report.html) worked by `/dev/rdisk` with version 0.1.0 |
 
 ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one you have:
 `1c6b` is Lite-On and `152e` is LG.
@@ -89,6 +101,7 @@ ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one
 | Error counts | S | R | S |
 | Jitter | S | S | |
 | Blank discs | S | S | |
+| Copy and compare | S | S | S |
 | Erase | S | S | |
 | Burn | S | S | |
 
@@ -96,5 +109,5 @@ ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one
 
 **Errors that could not be corrected**: PO failures on DVDs and CU errors on CDs. Only
 Plextor and BenQ drives report them, and Lite-On drives that use its older command for
-CDs. PitGlyph marks those places as unreadable. On other drives it marks the places that
+CDs. Pit Tools marks those places as unreadable. On other drives it marks the places that
 could not be read at all.

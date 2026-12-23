@@ -18,7 +18,7 @@ run from there.
 git clone https://github.com/doom1942/pitglyph.git
 cd pitglyph
 make app
-open build/PitGlyph.app
+open "build/Pit Tools.app"
 ```
 
 | Command | |

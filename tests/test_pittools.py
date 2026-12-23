@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PitGlyph tests.
+# Pit Tools tests.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -15,7 +15,6 @@ src/macscsi.c and tests/fake_drive.c.
 """
 import contextlib
 import csv
-import hashlib
 import io
 import json
 import os
@@ -31,8 +30,8 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "src")
 sys.path.insert(0, SRC)
-from pitglyph import bench, check, cli, drive, drivers, info, mmc, pages, report, scan  # noqa: E402
-from pitglyph.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
+from pittools import bench, check, cli, drive, drivers, info, mmc, output, pages, report, scan  # noqa: E402
+from pittools.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
 
 FAKE = os.environ.get("MACSCSI_FAKE", os.path.join(HERE, "..", "build", "macscsi-fake"))
 DVD, CD, BD = scan.KINDS["dvd"], scan.KINDS["cd"], scan.KINDS["bd"]
@@ -822,39 +821,6 @@ class TestTimed(Simulated):
         """What the simulated disc holds: each sector starts with its number."""
         return b"".join(struct.pack(">I", i) + bytes(2044) for i in range(self.BLOCKS))
 
-    def surface(self, fault, data=None):
-        self.use(**({"FAKE_DRIVE": fault} if fault else {}))
-        iso = os.path.join(self.folder, "disc.iso")
-        with open(iso, "wb") as f:
-            f.write(data or self.image())
-        code, _out, _err = self.saving("surface", "--iso", iso)
-        return code, self.saved(".json")
-
-    def test_clean_disc_matches_its_image(self):
-        code, record = self.surface(None)
-        self.assertEqual((code, record["image_check"]), (0, "the disc matches the image"))
-        self.assertEqual(record["transfer"]["read_mb"], 128.0)
-        self.assertIsNotNone(record["transfer"]["cpu_pct"])
-
-    def test_weak_blocks_are_rescued_slowly_and_still_match(self):
-        code, record = self.surface("weak")
-        self.assertEqual((code, record["image_check"]), (0, "the disc matches the image"))
-        self.assertEqual((record["transfer"]["recovered_blocks"], record["transfer"]["unreadable_blocks"]), (4, 0))
-        self.assertEqual(record["verdict"], {"title": "Readable", "reason": "1 MB needed a second, slower read."})
-        self.assertIn("Needed a retry", self.saved(".html"))
-
-    def test_unreadable_blocks_are_counted_once(self):
-        code, record = self.surface("scratch")
-        self.assertEqual((code, record["transfer"]["unreadable_blocks"]), (2, 4))
-        self.assertEqual(record["transfer"]["regions"]["bad"], 1)
-        self.assertIn("DOES NOT MATCH", record["image_check"])
-        self.assertEqual(record["verdict"]["reason"], "4 blocks could not be read, even slowly.")
-
-    def test_blocks_the_drive_gives_up_on(self):
-        code, record = self.surface("slow")
-        self.assertEqual((code, record["stopped"]), (2, None))
-        self.assertEqual((record["transfer"]["unreadable_blocks"], record["transfer"]["recovered_blocks"]), (2, 0))
-
     def test_unplugged_halfway(self):
         class Unplugged:
             def execute(self, cdb, **_kw):
@@ -863,13 +829,6 @@ class TestTimed(Simulated):
                 return drive.Reply(0, b"", bytes(32 * 2048))
         result = bench.transfer(bench.ScsiReader(Unplugged()), 8192, block=16)
         self.assertEqual((len(result.steps), result.stopped), (4, "the drive is no longer connected"))
-
-    def test_wrong_image(self):
-        wrong = bytearray(self.image())
-        wrong[1000] ^= 1
-        code, record = self.surface(None, bytes(wrong))
-        self.assertEqual(code, 2)
-        self.assertIn("DOES NOT MATCH", record["image_check"])
 
     def test_benchmark(self):
         code, out, _err = self.saving("benchmark", "--samples", "30", "--strokes", "10")
@@ -927,9 +886,9 @@ class TestTimed(Simulated):
             f.write(self.image()[:1024 * 2048])
         reader.fd = os.open(path, os.O_RDONLY)
         self.addCleanup(reader.close)
-        digest = hashlib.sha256()
-        result = bench.transfer(reader, 1024, digest=digest, block=16)
-        self.assertEqual(digest.hexdigest(), hashlib.sha256(self.image()[:1024 * 2048]).hexdigest())
+        parts = []
+        result = bench.transfer(reader, 1024, block=16, sink=parts.append)
+        self.assertEqual(b"".join(parts), self.image()[:1024 * 2048])
         self.assertEqual([s[3] for s in result.steps], ["good", "good"])
         with self.assertRaises(bench.ReadError):
             reader.read(1020, 16)
@@ -989,7 +948,7 @@ class TestSavedResults(Simulated):
         path = os.path.join(self.folder, "notes.csv")
         with open(path, "w", encoding="utf-8") as f:
             f.write("a,b\n1,2\n")
-        self.assertIn("not a saved PitGlyph result", self.cli("show", path)[2])
+        self.assertIn("not a saved Pit Tools result", self.cli("show", path)[2])
 
 
 class TestEvents(Simulated):
@@ -1045,14 +1004,14 @@ class TestEvents(Simulated):
         """Stop may arrive while the last event of a part is being printed."""
         for maker, last in (("", "progress"), ("plextor", "stage"), ("plextor", "spread")):
             self.use(FAKE_MAKER=maker, FAKE_BLOCKS=8192)
-            real, told = cli.Output.event, []
+            real, told = output.Output.event, []
 
             def event(out, name, told=told, last=last, real=real, **data):
                 real(out, name, **data)
                 if not told and (last in (name, *data)) and data.get("share", 1) == 1:
                     told.append(name)
                     raise KeyboardInterrupt
-            with self.subTest(last=last), mock.patch.object(cli.Output, "event", event):
+            with self.subTest(last=last), mock.patch.object(output.Output, "event", event):
                 self.assertEqual(self.events("quality", "--out-dir", self.folder)[-1]["event"], "done")
                 self.assertTrue(told)
 
@@ -1093,7 +1052,7 @@ class TestEvents(Simulated):
         self.use(FAKE_PACE=8)
         for test, stop in (("quality", signal.SIGINT), ("quality", signal.SIGTERM), ("benchmark", signal.SIGINT)):
             with self.subTest(test=test, stop=stop):
-                p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), test, "--events",
+                p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), test, "--events",
                                       "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
                 for line in p.stdout:
                     if json.loads(line)["event"] == "progress":

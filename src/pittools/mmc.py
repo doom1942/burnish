@@ -50,6 +50,11 @@ def read_last_session():
     return bytes([0x43, 0, 0x01, 0, 0, 0, 0, 0, 12, 0])
 
 
+def read_toc(alloc=804):
+    """READ TOC format 0: the tracks of the disc."""
+    return struct.pack(">B6xHB", 0x43, alloc, 0)
+
+
 def get_write_speeds(alloc=1032):
     """GET PERFORMANCE type 3: the write speeds this drive offers for this disc."""
     return struct.pack(">BBI2xHBB", 0xAC, 0, 0, (alloc - 8) // 16, 0x03, 0)
@@ -70,6 +75,10 @@ def read_cd(lba, count):
 
 def start_stop(start):
     return bytes([0x1B, 0, 0, 0, 0x01 if start else 0x00, 0])
+
+
+ALLOW_REMOVAL = bytes([0x1E, 0, 0, 0, 0, 0])
+EJECT = bytes([0x1B, 0, 0, 0, 0x02, 0])
 
 
 def set_streaming():
@@ -103,12 +112,13 @@ def write_10(lba, count):
     return struct.pack(">BBIBHB", 0x2A, 0, lba & 0xFFFFFFFF, 0, count, 0)
 
 
-def write_parameters(simulate=False, cd=False):
-    """MODE SELECT with page 05h: the whole disc in one go, and no harm done if the
-    drive's buffer runs empty. CDs, DVD-R and DVD-RW need it. DVD+R must not get it. The
-    cue sheet of a CD has the kind of track and sector. Returns the command and its data."""
+def write_parameters(simulate=False, cd=False, protect=True):
+    """MODE SELECT with page 05h: the whole disc in one go. CDs, DVD-R and DVD-RW need it.
+    DVD+R must not get it. With `protect`, no harm is done if the drive's buffer runs empty.
+    The cue sheet of a CD has the kind of track and sector. Returns the command and its data."""
     page = bytearray(52)
-    page[:5] = 0x05, 50, 0x42 | (0x10 if simulate else 0), 0 if cd else 0x05, 0 if cd else 0x08
+    page[:3] = 0x05, 50, 0x02 | (0x40 if protect else 0) | (0x10 if simulate else 0)
+    page[3:5] = (0, 0) if cd else (0x05, 0x08)
     page[15] = 150                      # frames of silence between tracks, from the days of audio
     data = bytes(8) + bytes(page)
     return struct.pack(">BB5xHB", 0x55, 0x10, len(data), 0), data
@@ -174,6 +184,7 @@ DVD_PLUS = {0x1A, 0x1B, 0x2A, 0x2B}
 DVD = DVD_DASH | DVD_PLUS | {0x10, 0x12}
 BLU_RAY = {0x40, 0x41, 0x42, 0x43}
 REWRITABLE = {0x0A, 0x12, 0x13, 0x14, 0x17, 0x1A, 0x2A, 0x43}
+REWRITTEN_IN_PLACE = {0x12, 0x13, 0x1A, 0x2A, 0x43}
 
 
 def profile_name(number):
@@ -385,6 +396,15 @@ def parse_atip_room(data):
     """The same: how many sectors fit, from the last place its lead-out can start."""
     _need(data, 15, "ATIP")
     return (data[12] * 60 + data[13]) * 75 + data[14] - CD_GAP
+
+
+def parse_toc(data):
+    """The tracks of a disc: [{"track", "data", "start"}, ...]"""
+    _need(data, 4, "READ TOC")
+    end = min(len(data), int.from_bytes(data[:2], "big") + 2)
+    return [{"track": data[at + 2], "data": bool(data[at + 1] & 0x04),
+             "start": int.from_bytes(data[at + 4:at + 8], "big")}
+            for at in range(4, end - 7, 8) if data[at + 2] != 0xAA]
 
 
 def parse_last_session(data):

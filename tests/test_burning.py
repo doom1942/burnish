@@ -1,4 +1,4 @@
-# PitGlyph tests: burning, erasing, blank discs, quick scans and the files on a disc.
+# Pit Tools tests: burning, erasing, blank discs, quick scans and the files on a disc.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -24,10 +24,10 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_pitglyph import DVD, SRC, Simulated, connect  # noqa: E402
+from test_pittools import DVD, SRC, Simulated, connect  # noqa: E402
 
-from pitglyph import blank, burn, drive, files, info, mmc, report, scan, writer  # noqa: E402
-from pitglyph.picture import COLUMNS, ScanPicture  # noqa: E402
+from pittools import blank, burn, drive, files, images, info, mmc, report, scan, writer  # noqa: E402
+from pittools.picture import COLUMNS, ScanPicture  # noqa: E402
 
 EVERY_KIND = ("cd", "cdrw", "dvd-r", "dvd-rdl", "dvd", "dvd+r", "dvd+rw")
 
@@ -147,15 +147,16 @@ class TestBurning(WithDisc):
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(self.disc)
                 self.put_in(kind, FAKE_BUSY=5)
-                code, out, err = self.burn("--after", "compare")
+                code, out, err = self.burn("--compare", "--after", "none")
                 self.assertEqual((code, err), (0, ""))
-                self.assertIn("the disc matches the image", out)
+                self.assertIn("Identical. Every byte on the disc is what it should be", out)
                 self.assertEqual(self.on_disc().rstrip(b"\0"), self.content.rstrip(b"\0"))
                 self.assertFalse(os.path.exists(self.disc + ".open"), "the disc was not finished")
                 record = self.result("burn")
                 self.assertIsNone(record["stopped"])
                 self.assertEqual(record["disc"]["blocks"], record["end"])
-                self.assertIn("matches the image", record["after"]["summary"])
+                self.assertEqual([a["test"] for a in record["after"]], ["verify"])
+                self.assertEqual(record["after"][0]["title"], "Identical")
                 for path in self.paths(".json") + self.paths(".csv") + self.paths(".html"):
                     os.remove(path)
 
@@ -172,8 +173,8 @@ class TestBurning(WithDisc):
         return mock.patch.object(session, "execute", picky)
 
     def write(self, session, disc, sectors=1472):
-        with open(self.image, "rb") as f:
-            return writer.run(session, disc, sectors, burn.source_of(f), 5540)
+        with contextlib.closing(images.Image(self.image)) as image:
+            return writer.run(session, disc, sectors, image.source, 5540)
 
     def test_a_drive_that_says_something_has_changed(self):
         """It has not done the command then, so it has to get it again."""
@@ -217,13 +218,13 @@ class TestBurning(WithDisc):
             return bytes(count * 2048)
         with connect() as session:
             result = writer.run(session, info.gather(session)["disc"], 1472, source, 5540)
-        self.assertEqual(result.stopped, "the image could not be read at sector 1,024: Input/output error")
+        self.assertEqual(result.stopped, "the Mac could not read what goes at sector 1,024: Input/output error")
 
     def test_a_burn_goes_on_if_the_app_has_gone(self):
         self.put_in("dvd", FAKE_PACE=4, FAKE_BLOCKS=16384)
         with open(self.image, "ab") as f:
             f.write(bytes(20_000_000))
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "burn", self.image, "--yes", "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes", "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":
@@ -291,6 +292,11 @@ class TestBurning(WithDisc):
         self.put_in("dvd+r")
         self.assertIn("no simulation mode", self.burn("--simulate")[2])
         self.assertFalse(os.path.exists(self.disc))
+        self.fill()
+        before = self.on_disc()
+        self.put_in("dvd")                          # and it erases nothing, whatever else was said
+        self.assertIn("a simulation needs a blank disc", self.burn("--simulate", "--erase")[2])
+        self.assertEqual(self.on_disc(), before)
 
     def test_a_burn_that_breaks_off(self):
         with open(self.image, "ab") as f:
@@ -317,18 +323,50 @@ class TestBurning(WithDisc):
         self.assertIn("so little on this disc that all of it", out)
         self.assertIn("Grade:", out)
         burned, scanned = self.result("burn"), self.result("quality")
-        self.assertTrue(burned["after"]["summary"].startswith(scanned["grade"]["grade"]))
+        self.assertEqual((burned["after"][0]["title"], burned["after"][0]["reason"]),
+                         (scanned["grade"]["grade"], scanned["grade"]["reason"]))
         self.assertEqual((burned["speed"]["requested_x"], burned["speed"]["offered_x"]), (4.0, [6.0, 4.0, 2.0]))
         page = next(p for p in self.paths(".html") if "burn" in p)
         with open(page, encoding="utf-8") as f:
-            self.assertIn(burned["after"]["html"], f.read())
+            self.assertIn(burned["after"][0]["html"], f.read())
+
+    def test_results_of_older_versions(self):
+        """Version 0.7.0 kept one test after a burn, and the surface test compared with an image."""
+        self.burn("--after", "full")
+        path = next(p for p in self.paths(".json") if "-burn-" in p)
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        record["after"] = {"test": "quality", "json": "q.json", "html": "q.html", "summary": "Good. It is so. Really."}
+        del record["settings"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        self.assertEqual(self.cli("report", path)[0], 0)
+        with open(path.replace(".json", ".html"), encoding="utf-8") as f:
+            self.assertIn("<b>Good.</b> It is so. Really. <a", f.read())
+        done = json.loads(self.cli("show", path, "--events")[1].splitlines()[-1])
+        self.assertEqual([(a["title"], a["reason"]) for a in done["record"]["after"]], [("Good", "It is so. Really.")])
+
+        self.saving("surface")
+        path = next(p for p in self.paths(".json") if "-surface-" in p)
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        record.update(image="old.iso", image_check="the disc matches the image")
+        del record["transfer"]["different_sectors"], record["transfer"]["regions"]["different"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        self.assertEqual(self.cli("report", path)[0], 0)
+        with open(path.replace(".json", ".html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("the disc matches the image", page)
+        self.assertIn("old.iso", page)
 
     def test_a_drive_without_error_counts_compares_instead(self):
         self.put_in("dvd", FAKE_DRIVE="plain")
         code, out, _err = self.burn()
         self.assertEqual(code, 0)
-        self.assertIn("compared with the image instead", out)
-        self.assertIn("the disc matches the image", out)
+        self.assertIn("compared with what was burned instead", out)
+        self.assertIn("Identical", out)
+        self.assertEqual([a["title"] for a in self.result("burn")["after"]], ["Not scanned", "Identical"])
 
     def test_only_what_was_burned_is_scanned(self):
         """A DVD+RW is as big as ever, and still has the rest of what was on it."""
@@ -341,8 +379,10 @@ class TestBurning(WithDisc):
         with mock.patch.object(writer, "fits", return_value=False):
             code, out, _err = self.burn()
         self.assertEqual(code, 0)
-        self.assertIn("look at it afresh", out)
+        self.assertIn("look at the disc afresh", out)
         self.assertEqual(len(self.paths(".json")), 1)
+        self.assertEqual([a["title"] for a in self.saved(".json")["after"]], ["Not tested yet"])
+        self.assertIn("Not tested yet", self.saved(".html"))
 
     def test_speed_and_buffer_are_measured(self):
         self.put_in("dvd+r", FAKE_PACE=10, FAKE_BLOCKS=16384)
@@ -398,13 +438,13 @@ class TestBurning(WithDisc):
         done = next(e for e in events if e["event"] == "done")
         shown = [json.loads(line) for line in self.cli("show", done["paths"]["json"], "--events")[1].splitlines()]
         self.assertEqual([e["event"] for e in shown], ["start", "progress", "done"])
-        self.assertAlmostEqual(shown[1]["rate"][-1][1], progress[-1]["rate"][-1][1], delta=1)
+        self.assertAlmostEqual(shown[1]["rate"][-1][1] / progress[-1]["rate"][-1][1], 1, delta=0.02)
 
     def test_stopping(self):
         self.put_in("dvd", FAKE_PACE=4, FAKE_BLOCKS=65536)
         with open(self.image, "ab") as f:
             f.write(bytes(60_000_000))
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "burn", self.image, "--yes", "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes", "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":
@@ -415,28 +455,6 @@ class TestBurning(WithDisc):
         self.assertEqual((p.wait(timeout=20), events[-1]["event"]), (2, "done"))
         self.assertEqual(events[-1]["record"]["stopped"], "stopped before the end")
         self.assertNotIn("next", [e["event"] for e in events])
-
-
-class TestImages(WithDisc):
-    def test_what_cannot_be_burned(self):
-        def image(name, content):
-            path = os.path.join(self.folder, name)
-            with open(path, "wb") as f:
-                f.write(content)
-            return path
-        for path, message in (
-                (image("empty.iso", b""), "is empty"),
-                (image("mac.dmg", bytes(4096) + b"koly" + bytes(508)), "hdiutil convert"),
-                (image("raw.bin", b"\0" + b"\xff" * 10 + b"\0" + bytes(2340)), "2,352"),
-                (image("disc.cue", b'FILE "disc.bin" BINARY'), "not a plain disc image"),
-                (self.folder, "is a folder"), (os.path.join(self.folder, "none.iso"), "could not be opened")):
-            with self.subTest(message):
-                self.assertIn(message, self.cli("image", path)[2])
-                self.assertIn(message, self.burn(image=path)[2])
-        self.assertFalse(os.path.exists(self.disc))
-        self.assertIn("does not recognise", self.cli("image", self.image)[1])
-        apple = image("mac.img", bytes(1024) + b"H+" + bytes(4096))
-        self.assertIsNone(burn.describe(apple)["note"])
 
 
 class TestErasing(WithDisc):
@@ -476,7 +494,7 @@ class TestErasing(WithDisc):
     def test_an_erase_goes_on_without_the_program(self):
         self.fill()
         self.put_in("dvd", FAKE_PACE=20)            # so that it takes half a minute
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "erase", "--type", "full", "--yes",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "erase", "--type", "full", "--yes",
                               "--events"], stdout=subprocess.PIPE, text=True)
         shares = []
         for line in p.stdout:
@@ -574,7 +592,7 @@ class TestRealCdrecord(WithDisc):
                 os.remove(self.disc)
             self.put_in(kind, RSH=os.path.join(HERE, "rscsi.py"))
             with self.subTest(kind):
-                burned = subprocess.run([sys.executable, os.path.join(SRC, "pitglyph.py"), "burn", self.image, "--yes",
+                burned = subprocess.run([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes",
                                          "--with", "cdrecord", "--speed", "4", "--cdrecord-dev", "REMOTE:here:0,0,0"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                         timeout=120, check=False)

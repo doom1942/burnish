@@ -1,4 +1,4 @@
-# Settings for the linters. PitGlyph is not a Python package: see README.md.
+# Settings for the linters. Pit Tools is not a Python package: see README.md.
 [tool.ruff]
 line-length = 120
 target-version = "py39"     # what comes with Apple's Command Line Tools

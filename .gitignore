@@ -4,6 +4,9 @@ __pycache__/
 *.pyc
 .DS_Store
 # scan outputs (keep examples/ committed samples only)
+pittools-*.csv
+pittools-*.json
+pittools-*.html
 pitglyph-*.csv
 pitglyph-*.json
 pitglyph-*.html

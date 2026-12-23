@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en_GB</string>
 	<key>CFBundleExecutable</key>
-	<string>PitGlyph</string>
+	<string>PitTools</string>
 	<key>CFBundleIconFile</key>
-	<string>PitGlyph</string>
+	<string>PitTools</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.doom1942.pitglyph</string>
+	<string>io.github.doom1942.pittools</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>PitGlyph</string>
+	<string>Pit Tools</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,14 +29,14 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright 2026 Lance D'Souza. Apache License 2.0.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>PitGlyph reads the disc in your drive to test it.</string>
+	<string>Pit Tools reads the disc in your drive to test it.</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<string>Pit Tools reads the disc image you chose, to burn it or to compare a disc with it.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<string>Pit Tools reads the disc image you chose, to burn it or to compare a disc with it.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<string>Pit Tools reads the disc image you chose, to burn it or to compare a disc with it.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<string>Pit Tools reads the disc image you chose, to burn it or to compare a disc with it.</string>
 </dict>
 </plist>

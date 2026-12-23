@@ -3,6 +3,31 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.8.0 (23 December 2026)
+
+PitGlyph is now **Pit Tools**. It has two parts: **PitBurn** burns, copies and compares
+discs, and **PitGlyph** tests them. Your results come along by themselves. The old app is
+no longer needed, so you can put it in the Trash.
+
+- **Burn files and folders**, and not only images. A folder with a `VIDEO_TS` in it becomes
+  a DVD that players can play. You see how much of the disc it takes before you start.
+- **Copy** makes an image of a data disc, with a checksum.
+- **Compare** is a screen of its own. It compares sector by sector, so it says how much is
+  not the same, and in which files.
+- A burn can now be compared and scanned in one go, and that is what it does unless you
+  change it.
+- **Copies**: the drive opens after each disc, and the next one starts by itself.
+- **Advanced settings** for a burn: book type, setting the laser first, underrun protection,
+  a test run with the laser on low, and where the second layer starts.
+- Images can also be `.bin` with `.cue`, and `.dvd` files with a layer break.
+- On a disc with two layers, the second one starts with a new scene of a film.
+- An eject button, a sidebar in place of the tabs, and a sound when something long is done.
+- Nobody has tried any of this on a real drive yet, except the commands that burn a DVD-RW
+  and a DVD+R. Try a rewritable disc first.
+- On the command line, `pitglyph` is now `pittools`, with new commands `copy`, `verify`,
+  `build` and `eject`. `verify disc.iso` replaces `surface --iso disc.iso`, and
+  `burn --compare` replaces `burn --after compare`.
+
 ## 0.7.0 (23 December 2026)
 
 - **Burn** is a new screen. Choose or drop a disc image, and it burns CD-R, CD-RW, DVD-R,

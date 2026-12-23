@@ -1,5 +1,5 @@
 name: Idea
-description: Something PitGlyph should do, or do better
+description: Something Pit Tools should do, or do better
 labels: [enhancement]
 body:
   - type: textarea
@@ -12,4 +12,4 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could PitGlyph help?
+      label: How could Pit Tools help?

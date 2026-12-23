@@ -28,27 +28,43 @@ struct JSON {
     var array: [JSON] { (raw as? [Any] ?? []).map { JSON($0) } }
 }
 
-/// The command line tool inside the app. All reading, measuring and judging
-/// happens there. docs/ARCHITECTURE.md describes the events it prints.
+/// The command line tool inside the app. All burning, reading and judging happens
+/// there. docs/ARCHITECTURE.md describes the events it prints.
 enum Core {
-    static let script = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/core/pitglyph.py")
+    static let script = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/core/pittools.py")
     static let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/macscsi")
+
+    /// Where the self-check works. Nil unless it is running.
+    static let tour = ProcessInfo.processInfo.environment["PITTOOLS_TOUR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+
+    /// Where choices are kept. The self-check always starts with the usual ones.
+    static let defaults: UserDefaults? = tour == nil ? .standard : nil
 
     /// Where results are saved. The self-check keeps its own away from real ones.
     static let folder: URL = {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let tour = ProcessInfo.processInfo.environment["PITGLYPH_TOUR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let folder = tour?.appendingPathComponent("scans", isDirectory: true)
-            ?? support.appendingPathComponent("PitGlyph/Scans", isDirectory: true)
+        let support = tour ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = support.appendingPathComponent(tour == nil ? "Pit Tools/Results" : "results", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        bring(from: support.appendingPathComponent("PitGlyph/Scans", isDirectory: true), to: folder)
         return folder
     }()
+
+    /// The app was called PitGlyph until version 0.8.0. Its results come along, and if a copy
+    /// of it is still used, so do later ones. Nothing is ever replaced.
+    static func bring(from old: URL, to folder: URL) {
+        let files = FileManager.default
+        for name in (try? files.contentsOfDirectory(atPath: old.path)) ?? [] {
+            try? files.moveItem(at: old.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+        }
+        rmdir(old.path)                                         // both of these only work on empty folders
+        rmdir(old.deletingLastPathComponent().path)
+    }
 
     /// The downloaded app carries its own Python. One built with "make app" uses
     /// whichever is on this Mac. /usr/bin/python3 is left out on purpose: without
     /// Apple's tools installed, running it only opens a dialogue.
     static let python: String? = [
-        ProcessInfo.processInfo.environment["PITGLYPH_PYTHON"],
+        ProcessInfo.processInfo.environment["PITTOOLS_PYTHON"],
         Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/python/bin/python3").path,
         "/Library/Developer/CommandLineTools/usr/bin/python3",
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
@@ -68,7 +84,7 @@ enum Core {
 
     struct NoPython: LocalizedError {
         var errorDescription: String? {
-            "PitGlyph needs Python 3, which comes with Apple's Command Line Tools. "
+            "Pit Tools needs Python 3, which comes with Apple's Command Line Tools. "
                 + "To install them, run this in Terminal: xcode-select --install"
         }
     }

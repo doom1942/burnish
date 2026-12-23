@@ -18,8 +18,9 @@ written once. docs/ARCHITECTURE.md says where the recipes come from.
 import contextlib
 import statistics
 import time
+from typing import NamedTuple, Optional
 
-from . import mmc
+from . import booktype, mmc
 from .drive import INTERRUPTED, DriveError
 
 CD_R, CD_RW, DVD_R, DVD_RW_FORMATTED, DVD_RW, DVD_R_DL = 0x09, 0x0A, 0x11, 0x13, 0x14, 0x15
@@ -59,9 +60,11 @@ def target(disc):
     blank = status == "blank"
     result = {"room": disc.get("room"), "speeds_x": [x for x, _kbps in offered_speeds(disc)],
               "erasable": profile in ERASABLE, "erases_first": profile in ERASABLE and not blank,
-              "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None}
+              "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None,
+              "simulates": profile in IN_ONE_GO | ERASABLE, "two_layers": profile == DVD_PLUS_R_DL,
+              "sets_book_type": booktype.can_be_set(profile)}
     if disc["kind"] == "bd" and profile != 0x40:
-        result["problem"] = "PitGlyph cannot burn Blu-ray discs yet"
+        result["problem"] = "Pit Tools cannot burn Blu-ray discs yet"
     elif profile not in BURNABLE:
         result["problem"] = f"a {name} cannot be burned"
     elif profile not in ERASABLE | {DVD_PLUS_RW} and not blank:
@@ -121,21 +124,29 @@ class Burn:
         self.stopped = None         # why it ended early, if it did
 
 
+class Way(NamedTuple):
+    """How to burn a disc, apart from how fast."""
+    simulate: bool = False      # go through it with the laser on low
+    calibrate: bool = True      # have the drive set its laser before it starts
+    protect: bool = True        # let it pause if its buffer runs empty
+    layer_break: Optional[int] = None       # sectors on the first of two layers. None shares them out
+
+
 class Writer:
-    def __init__(self, session, disc):
-        self.session, self.disc, self.profile = session, disc, disc["profile"]
+    def __init__(self, session, disc, way=Way()):       # noqa: B008 - it cannot be changed
+        self.session, self.disc, self.profile, self.way = session, disc, disc["profile"], way
         self.formatting = False     # a DVD+RW is being prepared while it is written
 
     # -- before
 
-    def prepare(self, sectors, kbps, simulate=False, layer_break=None):
+    def prepare(self, sectors, kbps):
         """Tell the drive what is coming, and how fast it should go."""
-        session, profile = self.session, self.profile
+        session, profile, simulate = self.session, self.profile, self.way.simulate
         if simulate and profile not in IN_ONE_GO:
             raise DriveError(f"a {mmc.short_name(self.disc['type'])} has no simulation mode, so it would really be "
                              "written")
         if profile in IN_ONE_GO:
-            cdb, data = mmc.write_parameters(simulate, profile in CDS)
+            cdb, data = mmc.write_parameters(simulate, profile in CDS, self.way.protect)
             session.do(cdb, "setting up the burn", direction="out", data=data)
         if profile in CDS:
             self.set_speed(kbps)
@@ -150,7 +161,7 @@ class Writer:
             if profile == DVD_PLUS_RW:
                 self._format()
             elif profile == DVD_PLUS_R_DL:
-                self._split_layers(sectors, layer_break)
+                self._split_layers(sectors, self.way.layer_break)
             self.set_speed(kbps)
             if profile in PLUS_R:
                 self._calibrate()
@@ -168,6 +179,8 @@ class Writer:
     def _calibrate(self):
         """Have the drive set its laser for this disc. If it does not do that when asked,
         it does it by itself once it has to."""
+        if not self.way.calibrate:
+            return
         r = self.session.insist(mmc.CALIBRATE, direction="none", timeout_ms=PATIENCE * 1000)
         used_up = r.asc == 0x73 and r.ascq in (0x01, 0x02, 0x10, 0x11)      # so it keeps the last result
         if not r.ok and r.sense_key == 0x03 and not used_up:
@@ -215,7 +228,7 @@ class Writer:
             try:
                 data = source(burn.written, count)
             except OSError as e:
-                raise DriveError(f"the image could not be read at sector {burn.written:,}: {e.strerror}") from e
+                raise DriveError(f"the Mac could not read what goes at sector {burn.written:,}: {e.strerror}") from e
             asked = time.monotonic()
             self._send(burn.written, count, data)
             now = time.monotonic()
@@ -293,13 +306,13 @@ class Writer:
         settle(self.session, what, 1800, on_wait)
 
 
-def run(session, disc, sectors, source, kbps, simulate=False, layer_break=None, stage=lambda name: None,
+def run(session, disc, sectors, source, kbps, way=Way(), stage=lambda name: None,       # noqa: B008
         on_batch=None, on_wait=None):
     """The whole of a burn on a disc that is ready for it. What goes wrong is in the
     result, unless it was before the disc was touched."""
-    writer, burn = Writer(session, disc), Burn()
+    writer, burn = Writer(session, disc, way), Burn()
     stage("prepare")
-    writer.prepare(sectors, kbps, simulate, layer_break)
+    writer.prepare(sectors, kbps)
     began = None
     try:
         writer.write(sectors, source, burn, lambda: stage("write"), on_batch)
@@ -330,6 +343,36 @@ def fits(session, sectors):
                 for spin in (False, True):
                     session.execute(mmc.start_stop(spin), direction="none", timeout_ms=60000)
     return False
+
+
+# --------------------------------------------------------------------------
+# changing discs
+
+def eject(session):
+    """Open the drive. The disc must not be mounted."""
+    session.execute(mmc.ALLOW_REMOVAL, direction="none")
+    session.do(mmc.EJECT, "opening the drive", direction="none", timeout_ms=60000)
+
+
+NO_DISC, CHANGED = 0x3A, 0x28
+
+
+def wait_for_disc(session, limit=1800, every=1):
+    """Wait until the disc has been taken out, and there is one in the drive again. That one
+    may be of no use."""
+    deadline, gone = time.monotonic() + limit, False
+    while True:
+        r = session.execute(mmc.TEST_UNIT_READY, direction="none", timeout_ms=60000)
+        if r.asc in (NO_DISC, CHANGED):
+            gone = True
+        elif gone:
+            with contextlib.suppress(DriveError):
+                session.wait_ready()
+            if session.execute(mmc.TEST_UNIT_READY, direction="none", timeout_ms=60000).asc != NO_DISC:
+                return
+        if time.monotonic() > deadline:
+            raise DriveError(f"no other disc was put in for {limit // 60} minutes")
+        time.sleep(every)
 
 
 # --------------------------------------------------------------------------

@@ -1,0 +1,182 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""The pittools command.
+
+With --events, a command prints one JSON object per line instead of text. The
+Mac app is built on that stream. docs/ARCHITECTURE.md describes it.
+"""
+
+import argparse
+import signal
+import sys
+
+from . import VERSION, pitburn, pitglyph, scan
+from .drive import DriveError
+from .output import Output
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="pittools", description="Burn discs, and test drives and discs, on a Mac")
+    p.add_argument("--version", action="version", version=f"pittools {VERSION}")
+    p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
+
+    def command(name, fn, text, device=True, saves=False):
+        c = sub.add_parser(name, help=text, description=text)
+        c.set_defaults(fn=fn)
+        c.add_argument("--events", action="store_true", help="print JSON events, one per line")
+        if device:
+            c.add_argument("device", nargs="?", help="disk5, or leave out if one drive is connected")
+            c.add_argument("--unmount", action="store_true", help="unmount the disc first if it is mounted")
+        if saves:
+            c.add_argument("--out-dir", default=".", help="where to save results (default: here)")
+        return c
+
+    def via(c):
+        c.add_argument("--via", choices=("auto", "scsi", "raw"), default="auto",
+                       help="how to read: SCSI commands, or /dev/rdisk (no speed control)")
+
+    def reads(c, part=False, retries=False):
+        """A command that reads the disc from start to end, or part of it."""
+        c.add_argument("--speed", type=float, default=0, help="read speed in x (default: full speed)")
+        c.add_argument("--cav", action="store_true", help="constant rotation instead of constant speed")
+        if part:
+            c.add_argument("--mb", type=int, default=0, help="stop after this many MB")
+        if retries:
+            c.add_argument("--retry-speed", type=float, default=2, help="speed for retrying bad areas, 0 for no change")
+
+    c = command("list", pitglyph.cmd_list, "list optical drives and the discs in them", device=False)
+    c.add_argument("--json", action="store_true")
+    c = command("info", pitglyph.cmd_info, "drive and disc details")
+    c.add_argument("--json", action="store_true")
+    c.add_argument("--shared", action="store_true", help="leave the disc mounted. Some details are then missing")
+    c.add_argument("--timing", action="store_true", help="also time spin-up and spin-down")
+
+    c = command("check", pitglyph.cmd_check, "try everything briefly, to see what works with a drive", saves=True)
+    c.add_argument("--untested", action="store_true",
+                   help="also try a jitter command nobody has confirmed. If the drive hangs, unplug it")
+
+    c = command("quality", pitglyph.cmd_quality,
+                "error counts across the disc, with a grade, or a check of a blank one", saves=True)
+    c.add_argument("--quick", action="store_true", help=f"look at {scan.PLACES} places, in minutes")
+    c.add_argument("--probe-only", action="store_true", help="only check whether the drive can do this")
+    c.add_argument("--speed", type=float, default=0, help="scan speed in x (default: 4 for DVD and BD, 24 for CD)")
+    c.add_argument("--cav", action="store_true", help="constant rotation instead of constant speed")
+    c.add_argument("--mb", type=int, default=0, help="stop after this many MB")
+
+    c = command("benchmark", pitglyph.cmd_benchmark, "spin-up, burst, seek and transfer rate in one go", saves=True)
+    via(c)
+    reads(c, part=True)
+    c.add_argument("--samples", type=int, default=1000, help="random seeks (default 1000)")
+    c.add_argument("--strokes", type=int, default=200, help="one-third and full seeks (default 200 each)")
+    c = command("transfer", pitglyph.cmd_transfer, "transfer rate from the start of the disc to the end", saves=True)
+    via(c)
+    reads(c, part=True)
+    c = command("surface", pitglyph.cmd_transfer, "find slow and unreadable areas", saves=True)
+    via(c)
+    reads(c, part=True, retries=True)
+    c = command("seek", pitglyph.cmd_seek, "seek times", saves=True)
+    via(c)
+    c.add_argument("--samples", type=int, default=1000, help="random seeks (default 1000)")
+    c.add_argument("--strokes", type=int, default=200, help="one-third and full seeks (default 200 each)")
+    c = command("burst", pitglyph.cmd_burst, "transfer rate from the drive's cache")
+    via(c)
+    c.add_argument("--block-kb", type=int, default=64, choices=(16, 32, 64))
+    c.add_argument("--count", type=int, default=200, help="how many times to read it (default 200)")
+    c.add_argument("--json", action="store_true")
+    c = command("spin", pitglyph.cmd_spin, "spin-up and spin-down time")
+    c.add_argument("--json", action="store_true")
+
+    c = command("compare", pitglyph.cmd_compare, "overlay two to four saved quality scans", device=False, saves=True)
+    c.add_argument("scans", nargs="+", help="saved .json, .csv or .html files")
+    c.add_argument("--out", help="where to write the page")
+    c = command("show", pitglyph.cmd_show, "summarise a saved result", device=False)
+    c.add_argument("result")
+    c = command("report", pitglyph.cmd_report, "rebuild the page of a saved result", device=False)
+    c.add_argument("result")
+    c.add_argument("--out")
+
+    def on_files(name, fn, text, **kw):
+        """A command about files, where naming the drive comes first and is optional."""
+        c = command(name, fn, text, device=False, **kw)
+        c.add_argument("--unmount", action="store_true", help="unmount the disc first if it is mounted")
+        return c
+
+    def paths_from(c):
+        c.add_argument("--paths-from", metavar="FILE", help="a file with more paths, each ending in a zero byte")
+
+    c = command("image", pitburn.cmd_image, "what is in a disc image, or on a disc made of these files", device=False)
+    c.add_argument("paths", nargs="*", metavar="PATH", help="an image, or files and folders")
+    paths_from(c)
+    c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
+    c.add_argument("--name", help="what to call the disc")
+    c = on_files("burn", pitburn.cmd_burn, "burn an image, or files and folders, then test the disc", saves=True)
+    c.add_argument("what", nargs="*", metavar="PATH",
+                   help="a drive if there are more than one (disk5), then an image, or files and folders")
+    paths_from(c)
+    c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
+    c.add_argument("--name", help="what to call a disc made of files")
+    c.add_argument("--speed", type=float, default=0, help="burn speed in x (default: the fastest for this disc)")
+    c.add_argument("--erase", action="store_true", help="replace what is on a rewritable disc")
+    c.add_argument("--compare", action="store_true", help="then compare the disc with what was burned")
+    c.add_argument("--after", choices=("none", "quick", "full"), default="quick",
+                   help="then scan nothing, a few places, or all of it (default: quick)")
+    c.add_argument("--copies", type=int, default=1, help="how many discs to burn, one after the other")
+    c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
+    c.add_argument("--simulate", action="store_true", help="go through it with the laser on low (CD-R/RW, DVD-R/RW)")
+    c.add_argument("--book-type", choices=("rom", "own"),
+                   help="have a DVD+R call itself a DVD-ROM, or what it is (default: up to the drive)")
+    c.add_argument("--layer-break", type=int, help="sectors on the first layer of a DVD+R DL (default: half)")
+    c.add_argument("--no-calibrate", dest="calibrate", action="store_false",
+                   help="do not have the drive set its laser before it starts")
+    c.add_argument("--no-underrun-protection", dest="underrun_protection", action="store_false",
+                   help="spoil the disc rather than pause if the data does not come in time")
+    c.add_argument("--with", dest="tool", choices=("cdrecord", "growisofs"), help="have another program burn it")
+    c.add_argument("--cdrecord-dev", help="cdrecord's own name for the drive")
+    c.add_argument("--yes", action="store_true", help="required: this writes to the disc")
+    c = command("build", pitburn.cmd_build, "make a disc image out of files and folders", device=False)
+    c.add_argument("paths", nargs="*", metavar="PATH", help="files and folders")
+    paths_from(c)
+    c.add_argument("--out", "-o", required=True, metavar="IMAGE", help="where to write the image, such as disc.iso")
+    c.add_argument("--name", help="what to call the disc")
+    c.add_argument("--force", action="store_true", help="replace an image that is there already")
+    c = on_files("copy", pitburn.cmd_copy, "copy a disc to an image", saves=True)
+    c.add_argument("what", nargs="+", metavar="IMAGE",
+                   help="a drive if there are more than one (disk5), then where to write the image, such as disc.iso")
+    c.add_argument("--force", action="store_true", help="replace an image that is there already")
+    reads(c, retries=True)
+    c = on_files("verify", pitburn.cmd_verify, "compare a disc with an image", saves=True)
+    c.add_argument("what", nargs="+", metavar="IMAGE",
+                   help="a drive if there are more than one (disk5), then the image")
+    via(c)
+    reads(c, retries=True)
+    c = command("erase", pitburn.cmd_erase, "erase a CD-RW or DVD-RW")
+    c.add_argument("--type", choices=("quick", "fast", "full", "all"), default="quick")
+    c.add_argument("--force", action="store_true", help="erase even if the disc looks blank or damaged")
+    c.add_argument("--yes", action="store_true", help="required: this destroys the contents")
+    command("eject", pitburn.cmd_eject, "open the drive")
+    c = command("writetest", pitburn.cmd_writetest, "simulate writing at each speed (needs a blank disc)")
+    c.add_argument("--speeds", help="for example 2,4,8 (default: every speed the drive offers)")
+    c.add_argument("--mb", type=int, default=64, help="size of each simulated write (default 64)")
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    out = Output(args.events)
+    signal.signal(signal.SIGTERM, out.interrupt)
+    if args.events or signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+        signal.signal(signal.SIGINT, out.interrupt)
+    try:
+        return args.fn(args, out)
+    except DriveError as e:
+        out.end_progress()
+        out.event("error", message=str(e))
+        if not args.events:
+            print(f"error: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        out.end_progress()
+        out.event("error", message="stopped")
+        return 130

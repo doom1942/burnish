@@ -28,9 +28,10 @@ class ScsiReader:
     """Reads through the drive connection. Can also set the read speed."""
     name = "SCSI commands"
 
-    def __init__(self, session):
+    def __init__(self, session, only_data=False):
         self.session = session
         self.timeouts = 0       # in a row
+        self.only_data = only_data
         self.audio = False      # the disc has audio tracks, which take another command
 
     def read(self, lba, count):
@@ -50,13 +51,52 @@ class ScsiReader:
                 error.timed_out = True
                 raise error from e
             self.timeouts = 0
-            if r.asc == 0x64 and not self.audio:        # not a data track
+            if r.asc == 0x64 and not self.audio and not self.only_data:     # not a data track
                 self.audio = True
                 return self.read(lba, count)
             if not r.ok or len(r.data) != n * size:
                 raise ReadError(r.why if not r.ok else "short read")
             parts.append(r.data)
         return b"".join(parts)
+
+
+def copy_problem(session, disc):
+    """Why a disc cannot be copied to an image, or None."""
+    if disc.get("copy_protection") not in (None, "none"):
+        return "this disc is copy protected, so Pit Tools leaves it alone"
+    if (disc.get("sessions") or 1) > 1:
+        return f"this disc was written in {disc['sessions']} goes, and Pit Tools can only copy one written in one go"
+    if disc["kind"] == "cd":
+        r = session.execute(mmc.read_toc(), alloc=804)
+        tracks = mmc.parse_toc(r.data) if r.ok and len(r.data) >= 4 else []
+        audio = sum(not t["data"] for t in tracks)
+        if audio:
+            return f"this CD has {_count(audio, 'audio track')}, and Pit Tools can only copy data yet"
+        if len(tracks) > 1:
+            return f"this CD has {len(tracks)} tracks, and Pit Tools can only copy CDs with one"
+    return None
+
+
+def end_of_data(reader, disc):
+    """How much of a disc there is to copy, in sectors."""
+    end = disc["blocks"]
+    if disc["profile"] in mmc.REWRITTEN_IN_PLACE:       # these are always full, with old things at the end
+        try:
+            volume = reader.read(16, 1)
+        except ReadError:
+            return end
+        used = int.from_bytes(volume[80:84], "little")
+        if volume[:6] == b"\1CD001" and 0 < used < end:
+            return min(end, -(-used // mmc.ECC) * mmc.ECC)
+    elif disc["kind"] == "cd" and end > 3:              # some have two at the end that are only there to stop at
+        for sector in (end - 1, end - 2):
+            try:
+                reader.read(sector, 1)
+                return end
+            except ReadError:
+                continue
+        return end - 2
+    return end
 
 
 class RawReader:
@@ -128,23 +168,26 @@ class CpuMeter:
 
 class Transfer:
     """A sequential read. Each step is [sector, sectors, seconds, state], where
-    state is good, slow, bad or recovered."""
+    state is good, slow, recovered, bad or different."""
 
     def __init__(self):
         self.steps = []
         self.cpu = []           # percent, about once a second
         self.bad = []           # first sector of each unreadable block
         self.recovered = []     # those that could be read on a slower retry
+        self.different = []     # [first sector, how many] that have something else in them than they should
         self.stopped = None
 
 
-def transfer(reader, end, on_batch=None, digest=None, block=None, set_speed=None, attempts=3):
+def transfer(reader, end, on_batch=None, block=None, set_speed=None, attempts=3, sink=None, expect=None):
     """Read sectors 0 to `end`, timing each step.
 
     With `block`, a step that fails is read again in blocks of that many
     sectors, to find which ones cannot be read. Those get more attempts, slowly
     if `set_speed` is given: it is called with True before them and False after.
-    With `digest`, the data is hashed, with zeros for anything unreadable.
+
+    sink(data) gets everything in order, with zeros for what cannot be read.
+    expect(sector, count) says what should be there. Anything else is noted.
     """
     result, meter = Transfer(), CpuMeter()
     sent, reported, sampled = 0, time.monotonic(), time.monotonic()
@@ -161,8 +204,10 @@ def transfer(reader, end, on_batch=None, digest=None, block=None, set_speed=None
             result.steps.append(step)
             if state == "bad" and block:
                 data = _rescue(reader, result, step, block, set_speed, attempts)
-            if digest is not None:
-                digest.update(data)
+            if expect and (block or state == "good"):
+                _compare(result, step, data, expect(lba, count), block)
+            if sink:
+                sink(data)
             now = time.monotonic()
             if now - sampled >= 1 and (load := meter.percent()) is not None:
                 result.cpu.append(load)
@@ -174,6 +219,8 @@ def transfer(reader, end, on_batch=None, digest=None, block=None, set_speed=None
         result.stopped = INTERRUPTED
     except DriveError as e:
         result.stopped = str(e)
+    except OSError as e:                    # from the image, not from the disc
+        result.stopped = f"the image could not be used: {e.strerror}"
     if not result.cpu and (load := meter.percent()) is not None:
         result.cpu.append(load)
     if on_batch:
@@ -214,6 +261,24 @@ def _rescue(reader, result, step, block, set_speed, attempts):
     return b"".join(pieces[at] for at in sorted(pieces))
 
 
+def _compare(result, step, data, want, block):
+    """Note the sectors that are not what they should be. Unreadable ones are known already."""
+    if data == want:
+        return
+    lba, count = step[0], step[1]
+    lost = {at + i for at in result.bad if lba <= at < lba + count for i in range(block or 0)}
+    for i in range(count):
+        part = slice(i * mmc.SECTOR, (i + 1) * mmc.SECTOR)
+        if data[part] == want[part] or lba + i in lost:
+            continue
+        step[3] = "different"
+        last = result.different[-1] if result.different else (0, 0)
+        if sum(last) == lba + i:
+            last[1] += 1
+        else:
+            result.different.append([lba + i, 1])
+
+
 def mark_slow(result, factor=2.5):
     """Mark steps that took far longer than their neighbours. A drive slows down
     or re-reads where a disc is hard to read, so these are the weak spots. A
@@ -230,6 +295,7 @@ def mark_slow(result, factor=2.5):
 def bad_spots(result, block):
     """What a surface test found, for files.affected(): [(first sector, next sector, what), ...]"""
     return sorted([(at, at + block, "unreadable") for at in result.bad]
+                  + [(at, at + count, "different") for at, count in result.different]
                   + [(at, at + block, "needed a retry") for at in result.recovered]
                   + [(s[0], s[0] + s[1], "slow") for s in result.steps if s[3] == "slow"])
 
@@ -253,31 +319,69 @@ def transfer_stats(result, sectors_1x):
         "start": speed(statistics.median(smooth[:edge])), "end": speed(statistics.median(smooth[-edge:])),
         "min": speed(min(smooth)), "max": speed(max(smooth)),
         "cpu_pct": round(statistics.fmean(result.cpu), 1) if result.cpu else None,
-        "regions": {name: states.count(name) for name in ("good", "slow", "recovered", "bad")},
+        "regions": {name: states.count(name) for name in ("good", "slow", "recovered", "bad", "different")},
         "unreadable_blocks": len(result.bad), "recovered_blocks": len(result.recovered),
+        "different_sectors": sum(count for _at, count in result.different),
     }
 
 
 def transfer_summary(stats):
     regions = stats["regions"]
     trouble = [f"{regions[k]:,} MB {label}" for k, label in
-               (("slow", "slow"), ("recovered", "needed a retry"), ("bad", "unreadable")) if regions[k]]
+               (("slow", "slow"), ("recovered", "needed a retry"), ("bad", "unreadable"),
+                ("different", "not the same")) if regions[k]]
     return (f"Average {stats['average']['mb_s']:g} MB/s ({stats['average']['x']:g}x), from "
             f"{stats['start']['x']:g}x to {stats['end']['x']:g}x. "
             + (", ".join(trouble) + "." if trouble else "Everything could be read."))
 
 
+def _effort(stats):
+    """How hard it was to read, if all of it could be read."""
+    regions = stats["regions"]
+    if regions["recovered"]:
+        return f"{regions['recovered']:,} MB needed a second, slower read."
+    if regions["slow"]:
+        return f"{regions['slow']:,} MB was slow to read."
+    return "Everything was read at the first try."
+
+
+def _count(number, thing):
+    return f"{number:,} {thing}{'s' if number != 1 else ''}"
+
+
 def surface_verdict(stats):
     regions, lost = stats["regions"], stats["unreadable_blocks"]
     if regions["bad"]:
-        reason = f"{lost:,} block{'s' if lost != 1 else ''} could not be read, even slowly." if lost else \
+        reason = f"{_count(lost, 'block')} could not be read, even slowly." if lost else \
             f"{regions['bad']:,} MB could not be read."
         return {"title": "Damaged", "reason": reason}
-    if regions["recovered"]:
-        return {"title": "Readable", "reason": f"{regions['recovered']:,} MB needed a second, slower read."}
-    if regions["slow"]:
-        return {"title": "Readable", "reason": f"{regions['slow']:,} MB was slow to read."}
-    return {"title": "Readable", "reason": "Everything was read at the first try."}
+    return {"title": "Readable", "reason": _effort(stats)}
+
+
+def verify_verdict(stats, block, too_short=False, stopped=None):
+    """What came out of comparing a disc with an image, or with the files that it was made of."""
+    wrong, others = [], stats["different_sectors"]
+    if others:
+        wrong.append(f"{_count(others, 'sector')} on the disc {'is' if others == 1 else 'are'} not what "
+                     f"{'it' if others == 1 else 'they'} should be.")
+    if stats["regions"]["bad"]:
+        wrong.append(f"{_count(stats['unreadable_blocks'] * block, 'sector')} could not be read.")
+    if too_short:
+        wrong.append("The disc is too short to have all of it.")
+    if wrong:
+        return {"title": "Not the same", "reason": " ".join(wrong)}
+    if stopped:
+        return {"title": "Not finished", "reason": "The disc is what it should be, as far as it was read."}
+    return {"title": "Identical", "reason": f"Every byte on the disc is what it should be. {_effort(stats)}"}
+
+
+def copy_verdict(stats, block):
+    """What came out of copying a disc to an image."""
+    if stats["regions"]["bad"]:
+        lost = stats["unreadable_blocks"] * block
+        return {"title": "Damaged", "reason": f"{_count(lost, 'sector')} could not be read, even slowly. The image has "
+                                              "zeros in their place."}
+    return {"title": "Complete", "reason": _effort(stats)}
 
 
 # --------------------------------------------------------------------------

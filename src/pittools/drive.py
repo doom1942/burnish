@@ -103,7 +103,7 @@ def pick_drive(text: Optional[str]) -> Drive:
         same = [d for d in drives if d.iokit_class == m.group(1)]
         if int(m.group(2)) < len(same):
             return same[int(m.group(2))]
-    raise DriveError(f"{text} is not a disc in a connected optical drive (see: pitglyph list)")
+    raise DriveError(f"{text} is not a disc in a connected optical drive (see: pittools list)")
 
 
 # --------------------------------------------------------------------------

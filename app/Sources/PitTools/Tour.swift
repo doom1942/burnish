@@ -4,12 +4,12 @@
 
 import AppKit
 
-/// Runs every test once, takes a picture of each screen, and quits. This is how
-/// the app is checked without a drive: see "make app-test".
+/// Does everything once, takes a picture of each screen, and quits. This is how the
+/// app is checked without a drive: see "make app-test".
 @MainActor
 enum Tour {
     static func beginIfAsked() {
-        guard let folder = ProcessInfo.processInfo.environment["PITGLYPH_TOUR"] else { return }
+        guard let folder = ProcessInfo.processInfo.environment["PITTOOLS_TOUR"] else { return }
         Task {
             let failures = await walk(URL(fileURLWithPath: folder, isDirectory: true))
             for failure in failures { print("FAILED: \(failure)") }
@@ -17,6 +17,7 @@ enum Tour {
             fflush(stdout)
             if !failures.isEmpty { exit(1) }
             // Quitting has to save a running scan too. "make app-test" checks that it did
+            AppModel.shared.tab = .quality
             AppModel.shared.start()
             _ = await wait(seconds: 60) { (AppModel.shared.results[.quality]?.share ?? 0) > 0.1 }
             // From the run loop, as the menu does it. Quitting waits for the main queue,
@@ -32,11 +33,11 @@ enum Tour {
         guard await wait(seconds: 30, until: { !model.drives.isEmpty }) else {
             return ["no drive was found. The log says: \(model.log.map(\.text))"]
         }
-        await picture("0 before a test", folder)
+        await picture("0 at first", folder)
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
-        let image = ProcessInfo.processInfo.environment["PITGLYPH_TOUR_IMAGE"].map { URL(fileURLWithPath: $0) }
+        let image = ProcessInfo.processInfo.environment["PITTOOLS_TOUR_IMAGE"].map { URL(fileURLWithPath: $0) }
         if !given.isEmpty, let image { model.useBurnImage(image) }
         for result in given {
             model.open(result.id)
@@ -46,6 +47,16 @@ enum Tour {
             model.results = [:]
         }
         model.plan = BurnPlan()
+        if let files = ProcessInfo.processInfo.environment["PITTOOLS_TOUR_FILES"] {     // only for pictures of the app
+            let chosen = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: files),
+                                                                      includingPropertiesForKeys: nil)
+            model.tab = .burn
+            model.plan.habits.showsAdvanced = true
+            model.addToBurn((chosen ?? []).sorted { $0.path < $1.path })
+            _ = await wait(seconds: 30) { model.canStart }
+            await picture("given files", folder)
+            exit(0)
+        }
 
         for (number, tab) in [Tab.info, .check, .quality, .benchmark, .surface].enumerated() {
             let name = "\(number + 1) \(tab.rawValue.lowercased())"
@@ -80,16 +91,20 @@ enum Tour {
         model.scanMegabytes = AppModel.quick
         failures += await run("7 quick scan", folder) { $0.record.sampled.exists }
         model.scanMegabytes = 0
-        if let image { failures += await burning(image, folder) }
+        if let image {
+            failures += await burning(image, folder)
+            failures += await copying(image, folder)
+            failures += await burningFiles(folder)
+        }
 
         model.tab = .saved
-        await picture("8 saved", folder)
+        await picture("8 results", folder)
         // What the Help menu would send, in the log for a person to look over
         print("Drive report: \(Help.driveReport()?.absoluteString ?? "nothing")")
         if Help.driveReport() == nil { failures.append("there was no drive report") }
 
         let made = model.saved.count - given.count
-        if made != 9 { failures.append("\(made) results were saved instead of 9") }
+        if made != 16 { failures.append("\(made) results were saved instead of 16") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {
             model.open(scan.id)
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
@@ -124,7 +139,14 @@ enum Tour {
         return worked(shown) ? [] : ["\(name): \(shown.problem ?? shown.unsupported ?? "not as expected")"]
     }
 
-    /// Erases the disc, checks it, burns an image on it and lets it be scanned.
+    /// Waits for what is running to come to its end, whatever screens that goes through.
+    private static func finish(_ what: String) async -> [String] {
+        if await wait(seconds: 180, until: { AppModel.shared.running == nil }) { return [] }
+        AppModel.shared.stop()
+        return ["\(what) did not finish"]
+    }
+
+    /// Erases the disc, checks it, burns an image on it, and lets it be compared and scanned.
     private static func burning(_ image: URL, _ folder: URL) async -> [String] {
         let model = AppModel.shared
         var failures: [String] = []
@@ -133,7 +155,7 @@ enum Tour {
         if !model.plan.target.erases_first.bool { failures.append("the disc does not seem to need erasing") }
         await picture("7a burn, before anything", folder)
         model.erase(whole: false)
-        _ = await wait(seconds: 60) { model.running == nil }
+        failures += await finish("erasing")
         if model.results[.burn]?.erased != true { failures.append("the disc was not erased") }
 
         model.tab = .quality
@@ -148,13 +170,61 @@ enum Tour {
         model.burn(erasing: false)          // it has just been erased
         _ = await wait(seconds: 60) { (model.results[.burn]?.share ?? 0) > 0.5 || model.running == nil }
         await picture("7d burn, running", folder)
-        if !(await wait(seconds: 180) { model.running == nil }) { failures.append("the burn did not finish") }
+        failures += await finish("the burn")
         await picture("7e burn, the scan after it", folder)
         if model.tab != .quality || model.results[.quality]?.report == nil { failures.append("the new disc was not scanned") }
+        if model.results[.compare]?.record.verdict.title.string != "Identical" { failures.append("the new disc is not the same") }
         let burned = model.results[.burn] ?? Results()
         if burned.report == nil || burned.record.stopped.exists { failures.append("burn: \(burned.problem ?? "not finished")") }
+        if burned.record.after.array.count != 2 { failures.append("the burn does not say what came after it") }
         model.tab = .burn
         await picture("7f burned", folder)
+        return failures
+    }
+
+    /// Copies the disc to an image, and compares it with the one that was burned.
+    private static func copying(_ image: URL, _ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .copy
+        model.copy(to: folder.appendingPathComponent("copy.iso"))
+        var failures = await finish("the copy")
+        await picture("7g copied", folder)
+        if model.results[.copy]?.made == nil { failures.append("copy: \(model.results[.copy]?.problem ?? "no image")") }
+        model.tab = .compare
+        model.image = image
+        failures += await run("7h compared", folder) { $0.record.verdict.title.string == "Identical" }
+        return failures
+    }
+
+    /// Burns files and folders on two discs, and makes an image of them.
+    private static func burningFiles(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .burn
+        model.addToBurn([folder.appendingPathComponent("files", isDirectory: true)])
+        model.addToBurn([folder.appendingPathComponent("copy.iso")])
+        model.plan.name = "Two things"
+        model.plan.copies = 2
+        model.plan.habits.scan = .none
+        if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
+            failures.append("the files could not be burned: \(model.plan.problem ?? model.plan.target.problem.string ?? "no reason")")
+        }
+        await picture("7i burn files, ready", folder)
+        model.burn(erasing: true)
+        if !(await wait(seconds: 180) { model.results[.burn]?.insert != nil || model.running == nil }) {
+            failures.append("it did not ask for the second disc")
+        }
+        await picture("7j the next disc", folder, wait: 0.2)
+        failures += await finish("the second disc")
+        if model.results[.burn]?.record.copy[1].int != 2 { failures.append("there was no second disc") }
+        if model.results[.compare]?.record.verdict.title.string != "Identical" { failures.append("the second disc is not the same") }
+
+        model.tab = .burn
+        model.saveImage(to: folder.appendingPathComponent("made.iso"))
+        failures += await finish("the image")
+        await picture("7k image made", folder)
+        if model.results[.burn]?.made == nil { failures.append("image: \(model.results[.burn]?.problem ?? "not made")") }
+        model.plan = BurnPlan()
         return failures
     }
 
@@ -162,7 +232,7 @@ enum Tour {
     private static func pointAtGraph() {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
               let screen = NSScreen.screens.first else { return }
-        let spot = CGPoint(x: window.frame.minX + 590, y: screen.frame.maxY - window.frame.maxY + 220)
+        let spot = CGPoint(x: window.frame.minX + 720, y: screen.frame.maxY - window.frame.maxY + 220)
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: spot, mouseButton: .left)?
             .post(tap: .cghidEventTap)
     }
@@ -176,8 +246,8 @@ enum Tour {
         return true
     }
 
-    private static func picture(_ name: String, _ folder: URL) async {
-        try? await Task.sleep(nanoseconds: 700_000_000)
+    private static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         window.makeKeyAndOrderFront(nil)

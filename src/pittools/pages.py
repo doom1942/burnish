@@ -10,6 +10,7 @@ import math
 from . import VERSION, bench, files, mmc
 from .drive import DriveError
 from .info import layer_break
+from .output import sentence
 from .picture import (
     CLASSES,
     COLUMNS,
@@ -133,7 +134,7 @@ def _page(title, lead, body):
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>'
             f'<style>{STYLE}</style></head>\n<body><main><h1>{e(title)}</h1>'
             f'<p class="soft lead">{e(lead)}</p>\n{body}\n'
-            f'<section class="soft">Made with PitGlyph {VERSION}</section></main>'
+            f'<section class="soft">Made with Pit Tools {VERSION}</section></main>'
             f'<script>{SCRIPT}</script></body></html>\n')
 
 
@@ -274,10 +275,20 @@ def disc_map(picture):
 def _about(record):
     disc, speed = record.get("disc") or {}, record.get("speed") or {}
     return [("Drive", record["drive"]), ("Disc", disc.get("type")),
-            ("Manufacturer code", disc.get("manufacturer_code")),
+            ("Manufacturer code", disc.get("manufacturer_code")), ("Book type", disc.get("book_type")),
             ("Size", f"{disc['blocks'] * mmc.SECTOR / 1e9:.2f} GB" if disc.get("blocks") else None),
             ("Speed", speed.get("text")), ("Error counts from", record.get("driver")),
             ("Read with", record.get("reader")), ("Date", record["date"].replace("T", " "))]
+
+
+def _about_image(record):
+    """The image that was burned, made or compared with. Before 0.8.0 it was only a name."""
+    image = record.get("image")
+    if not isinstance(image, dict):
+        return [("Image", image), ("Image check", record.get("image_check"))]
+    label = image.get("label")
+    return [("Image", image["name"]), ("Name of the disc", label if label != image["name"] else None),
+            ("Image size", _size(image["size"])), ("SHA-256", image.get("sha256"))]
 
 
 def quality_page(record, scan):
@@ -371,7 +382,8 @@ def _size(size):
 
 
 STATE_STYLE = {"good": ("Read normally", "--g1"), "slow": ("Slow", "--g3"),
-               "recovered": ("Needed a retry", "--second"), "bad": ("Unreadable", "--over")}
+               "recovered": ("Needed a retry", "--second"), "bad": ("Unreadable", "--over"),
+               "different": ("Not the same", "--lost")}
 
 
 def surface_strip(picture):
@@ -408,7 +420,7 @@ def benchmark_page(record, steps, seeks):
         parts.append(chart("Transfer rate", f"average {average['mb_s']:g} MB/s ({average['x']:g}x)",
                            end, lines=[("var(--speed)", line)], unit=" (MB/s)", height=200,
                            tip={c: [f"{v:.2f} MB/s ({v / x1:.1f}x)", _where(c, end)] for c, v in line.items()}))
-        if record["test"] == "surface" or any(s[3] != "good" for s in steps):
+        if record["test"] in ("surface", "verify", "copy") or any(s[3] != "good" for s in steps):
             parts.append(surface_strip(picture))
         tables.append(("Transfer rate", _table([
             *((name.capitalize(), f"{transfer[name]['mb_s']:g} MB/s ({transfer[name]['x']:g}x)")
@@ -417,7 +429,8 @@ def benchmark_page(record, steps, seeks):
             ("Unreadable blocks", f"{transfer['unreadable_blocks']:,}"),
             ("Blocks that needed a retry",
              f"{transfer['recovered_blocks']:,}" if transfer["recovered_blocks"] else None),
-            ("Image check", record.get("image_check"))])))
+            ("Sectors that are not the same",
+             f"{transfer['different_sectors']:,}" if transfer.get("different_sectors") else None)])))
     if seeks:
         colours = ("var(--first)", "var(--second)", "var(--speed)")
         dot = "height:8px;width:8px;border-radius:50%"
@@ -441,10 +454,11 @@ def benchmark_page(record, steps, seeks):
                                           ("Spin down", f"{spin['spin_down_s']:g} s")])))
     notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     body = notice + "".join(parts) + "".join(f"<section><h2>{t}</h2>{b}</section>" for t, b in tables) + \
-        f"{_files_section(record)}<section><h2>Details</h2>{_table(_about(record))}</section>"
-    title = {"surface": "Surface scan", "transfer": "Transfer rate", "seek": "Seek time",
-             "burst": "Burst rate", "benchmark": "Drive benchmark"}[record["test"]]
-    return _page(title, record["summary"], body)
+        f"{_files_section(record)}<section><h2>Details</h2>{_table(_about_image(record) + _about(record))}</section>"
+    title = {"surface": "Surface scan", "transfer": "Transfer rate", "seek": "Seek time", "burst": "Burst rate",
+             "benchmark": "Drive benchmark", "verify": "Comparison", "copy": "Disc copy"}[record["test"]]
+    verdict = record.get("verdict")
+    return _page(title, f"{verdict['title']}. {verdict['reason']}" if verdict else record["summary"], body)
 
 
 def burn_page(record, steps):
@@ -465,15 +479,18 @@ def burn_page(record, steps):
 
     def seconds(value):
         return None if value is None else f"{value / 60:.1f} minutes" if value >= 90 else f"{value:g} seconds"
-    image, after = record["image"], record.get("after")
     paused = f"{stats['pauses']:,} times, {stats['paused_s']:g} seconds in all" if stats["pauses"] else None
-    then = (f'<section><h2>Afterwards</h2><p>{html.escape(after["summary"])} '
-            f'<a href="{html.escape(after["html"], quote=True)}">Open the page</a></p></section>') if after else ""
+    then = "".join(f'<p><b>{html.escape(a["title"])}.</b> {html.escape(a["reason"])}'
+                   + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
+                   + "</p>" for a in record.get("after") or ())
+    then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
                     ("Getting the laser ready", seconds(stats["ready_s"])), ("Writing", seconds(stats["write_s"])),
                     ("Closing the disc", seconds(stats["close_s"])), ("Paused while writing", paused)])
-    about = [("Image", image["name"]), ("Name of the disc", image.get("label")), ("Image size", _size(image["size"])),
+    copy = record.get("copy")
+    about = [*_about_image(record), ("Copy", f"{copy[0]} of {copy[1]}" if copy else None),
+             ("Settings", sentence(", ".join(record["settings"])) if record.get("settings") else None),
              *_about({**record, "disc": {**record["disc"], "blocks": end}})]
     body = (f"{notice}{charts}{then}<section><h2>Time</h2>{times}</section>"
             f"<section><h2>Details</h2>{_table(about)}</section>"
@@ -517,7 +534,7 @@ def check_page(record):
     rows = [(name, marks[works], detail) for name, works, detail in record["rows"]]
     notice = f'<p class="notice">Partial check: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     about = [*_about(record), ("Connection", record["connection"]), ("Mac", record["computer"]),
-             ("PitGlyph", record["version"])]
+             ("Pit Tools", record["version"])]
     body = (f'{notice}<section>{_grid_table(["", "", ""], rows)}</section>'
             f"<section><h2>Details</h2>{_table(about)}</section>"
             '<section class="soft"><p style="max-width:70ch">The .json file next to this page also holds what the '

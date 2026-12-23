@@ -9,39 +9,59 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch model.tab {
-                case .benchmark: BenchmarkView()
-                case .quality: QualityView()
-                case .surface: SurfaceView()
-                case .burn: BurnView()
-                case .info: InfoView()
-                case .check: CheckView()
-                case .saved: SavedView()
+        NavigationSplitView {
+            Sidebar().navigationSplitViewColumnWidth(min: 165, ideal: 180, max: 240)
+        } detail: {
+            VStack(spacing: 0) {
+                Group {
+                    switch model.tab {
+                    case .burn: BurnView()
+                    case .copy: CopyView()
+                    case .compare: CompareView()
+                    case .quality: QualityView()
+                    case .benchmark: BenchmarkView()
+                    case .surface: SurfaceView()
+                    case .info: InfoView()
+                    case .check: CheckView()
+                    case .saved: SavedView()
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                LogView().frame(height: 96)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            LogView().frame(height: 104)
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) { drivePicker }
-            ToolbarItem(placement: .principal) {
-                Picker("Test", selection: $model.tab) {
-                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+            .toolbar {
+                ToolbarItem(placement: .navigation) { drivePicker }
+                ToolbarItem(placement: .navigation) { ejectButton }
+                ToolbarItem(placement: .principal) { Spacer() }         // so that the button is at the far end
+                ToolbarItem(placement: .primaryAction) { startButton }
             }
-            ToolbarItem(placement: .primaryAction) { startButton }
         }
     }
 
     private var startHelp: String {
         if model.drives.isEmpty { return "Connect a drive first" }
-        if model.tab != .burn { return "Start this test" }
-        return model.canStart ? "Burn the image. You are asked once more before it starts" : "Choose an image and put in a disc first"
+        if model.canStart {
+            switch model.tab {
+            case .burn: return model.plan.simulates ? "Go through the burn without writing" : "You are asked once more before it starts"
+            case .copy: return "Choose where the image goes, and start"
+            default: return "Start"
+            }
+        }
+        switch model.tab {
+        case .burn: return "Choose what to burn, and put in a disc for it"
+        case .compare: return "Choose an image to compare with first"
+        default: return ""
+        }
+    }
+
+    private var startName: String {
+        switch model.tab {
+        case .burn: return model.plan.simulates ? "Test" : "Burn"
+        case .copy: return "Copy"
+        case .compare: return "Compare"
+        default: return "Start"
+        }
     }
 
     private var drivePicker: some View {
@@ -50,21 +70,50 @@ struct RootView: View {
             ForEach(model.drives) { Text($0.label).tag($0.id) }
         }
         .labelsHidden()
-        .frame(maxWidth: 270)
+        .frame(maxWidth: 290)
         .disabled(model.running != nil || model.drives.isEmpty)
+    }
+
+    private var ejectButton: some View {
+        Button { model.eject() } label: { Label("Eject", systemImage: "eject.fill") }
+            .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
+            .help("Open the drive")
     }
 
     @ViewBuilder private var startButton: some View {
         if model.running != nil {
             Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
                 .disabled(!model.canStop)
-                .help(model.running == .burn ? "Stop. The disc cannot be read after that"
-                        : "Stop and keep what has been read so far")
+                .help(model.isWriting ? "Stop. The disc cannot be read after that"
+                        : model.running == .copy ? "Stop, and leave no image behind" : "Stop, and keep what has been read so far")
         } else {
-            Button { model.start() } label: { Text(model.tab == .burn ? "Burn" : "Start").frame(minWidth: 52) }
+            Button { model.start() } label: { Text(startName).frame(minWidth: 52) }
                 .modifier(Prominent())
                 .disabled(!model.canStart)
                 .help(startHelp)
+        }
+    }
+}
+
+/// The parts of the app, with how far a running test is next to its name.
+private struct Sidebar: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        List(selection: Binding<Tab?>(get: { model.tab }, set: { if let tab = $0 { model.tab = tab } })) {
+            Section("PitBurn") { ForEach(Tab.pitBurn) { row($0) } }
+            Section("PitGlyph") { ForEach(Tab.pitGlyph) { row($0) } }
+            Section("Saved") { row(.saved) }
+        }
+        .listStyle(.sidebar)
+    }
+
+    @ViewBuilder private func row(_ tab: Tab) -> some View {
+        let label = Label(tab.rawValue, systemImage: tab.symbol).tag(tab)
+        if model.running == tab, let share = model.results[tab]?.share {
+            label.badge(Text(share, format: .percent.precision(.fractionLength(0))).monospacedDigit())
+        } else {
+            label
         }
     }
 }
@@ -98,6 +147,7 @@ private struct Prominent: ViewModifier {
 /// Graphs on the left, numbers on the right.
 struct Bench<Graphs: View, Side: View>: View {
     let about: JSON
+    var sideWidth: CGFloat = 250
     @ViewBuilder let graphs: Graphs
     @ViewBuilder let side: Side
 
@@ -112,7 +162,7 @@ struct Bench<Graphs: View, Side: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.never)
-            .frame(width: 250)
+            .frame(width: sideWidth)
         }
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 18))
     }
@@ -181,7 +231,10 @@ struct Headline: View {
     var body: some View {
         let shown = model.results[tab] ?? Results()
         VStack(alignment: .leading, spacing: 5) {
-            if model.running == tab {
+            if model.running == tab, shown.insert != nil {
+                Text("Waiting").font(.system(size: 30, weight: .semibold))
+                Text(model.stopping ? "Stopping" : "The next disc starts by itself.").foregroundStyle(.secondary)
+            } else if model.running == tab {
                 Text(shown.share, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: 30, weight: .semibold).monospacedDigit())
                 ProgressView(value: min(max(shown.share, 0), 1))
@@ -536,59 +589,147 @@ struct BenchmarkView: View {
     }
 }
 
+/// How well each place could be read, in the order of the tool's states.
+private let states: [(key: String, name: String)] = [
+    ("good", "Read normally"), ("slow", "Slow"), ("recovered", "Needed a retry"), ("bad", "Unreadable"), ("different", "Not the same"),
+]
+
+/// The disc as blocks, and how fast it could be read. For everything that reads a disc from start to end.
+private struct ReadingGraphs: View {
+    let shown: Results
+
+    var body: some View {
+        BlockMap(state: shown.state, sectors: shown.end, names: states.map(\.name))
+        SpeedPlot(shown: shown).frame(maxHeight: 210)
+    }
+}
+
+private struct Areas: View {
+    let shown: Results
+    var isComparison = false
+
+    var body: some View {
+        Rows(title: "Areas") {
+            ForEach(Array(states.enumerated()), id: \.element.key) { level, state in
+                if isComparison || state.key != "different" {
+                    HStack(spacing: 8) {
+                        Drawing { pen, size in BlockMap.draw(level, in: CGRect(origin: .zero, size: size), pen) }
+                            .frame(width: 13, height: 13)
+                        Row(state.name, (shown.transfer.regions[state.key].int ?? shown.counts[state.key].int)
+                            .map { "\($0.formatted()) MB" })
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ReadSpeed: View {
+    let transfer: JSON
+
+    var body: some View {
+        Rows(title: "Read speed") {
+            Row("Average", speedText(transfer.average))
+            Row("Start", speedText(transfer.start))
+            Row("End", speedText(transfer.end))
+        }
+    }
+}
+
 struct SurfaceView: View {
     @EnvironmentObject private var model: AppModel
-
-    private static let states: [(key: String, name: String)] = [
-        ("good", "Read normally"), ("slow", "Slow"), ("recovered", "Needed a retry"), ("bad", "Unreadable"),
-    ]
 
     var body: some View {
         let shown = model.results[.surface] ?? Results()
         Bench(about: shown.record) {
-            BlockMap(state: shown.state, sectors: shown.end, names: Self.states.map(\.name))
-            SpeedPlot(shown: shown).frame(maxHeight: 210)
+            ReadingGraphs(shown: shown)
         } side: {
             Headline(tab: .surface, title: shown.record.verdict.title.string, detail: shown.record.verdict.reason.string,
                      hint: "Reads the whole disc to find slow and unreadable areas. Bad ones are read again slowly.")
-            Rows(title: "Areas") {
-                ForEach(Array(Self.states.enumerated()), id: \.element.key) { level, state in
-                    HStack(spacing: 8) {
-                        Drawing { pen, size in BlockMap.draw(level, in: CGRect(origin: .zero, size: size), pen) }
-                        .frame(width: 13, height: 13)
-                        Row(state.name, count(shown, state.key))
-                    }
-                }
-            }
+            Areas(shown: shown)
             FilesOnBadSpots(found: shown.record.files)
-            Rows(title: "Image check") { imageCheck(shown) }
-            Rows(title: "Read speed") {
-                Row("Average", speedText(shown.transfer.average))
-                Row("Start", speedText(shown.transfer.start))
-                Row("End", speedText(shown.transfer.end))
+            ReadSpeed(transfer: shown.transfer)
+            ReportButtons(path: shown.report)
+        }
+    }
+}
+
+// MARK: - Copy and compare
+
+/// A disc image that has just been made.
+struct MadeImage: View {
+    @EnvironmentObject private var model: AppModel
+    let url: URL
+
+    var body: some View {
+        Rows(title: "Image") {
+            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(url.path)
+            HStack {
+                Button("Burn it…") {
+                    model.useBurnImage(url)
+                    model.tab = .burn
+                }
+                .disabled(model.running != nil)
+                Button("Show in Finder") { model.reveal([url.path]) }
+            }
+        }
+    }
+}
+
+struct CopyView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let shown = model.results[.copy] ?? Results()
+        Bench(about: shown.record) {
+            ReadingGraphs(shown: shown)
+        } side: {
+            Headline(tab: .copy, title: shown.record.verdict.title.string, detail: shown.record.verdict.reason.string,
+                     hint: "Copies a data disc to an image on this Mac, byte for byte. Bad places are read again slowly.")
+            if let made = shown.made { MadeImage(url: made) }
+            Areas(shown: shown)
+            FilesOnBadSpots(found: shown.record.files)
+            ReadSpeed(transfer: shown.transfer)
+            if let sum = shown.record.image.sha256.string {
+                Rows(title: "SHA-256") {
+                    Text(sum).font(.system(size: 11).monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        .help("Someone else with the same image gets the same number")
+                }
             }
             ReportButtons(path: shown.report)
         }
     }
+}
 
-    private func count(_ shown: Results, _ key: String) -> String? {
-        (shown.transfer.regions[key].int ?? shown.counts[key].int).map { "\($0.formatted()) MB" }
-    }
+struct CompareView: View {
+    @EnvironmentObject private var model: AppModel
 
-    @ViewBuilder private func imageCheck(_ shown: Results) -> some View {
-        if let result = shown.record.image_check.string {
-            Text(result.prefix(1).uppercased() + result.dropFirst().lowercased() + ".").fontWeight(.medium)
-        }
-        if let image = model.image {
-            Text(image.lastPathComponent).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            HStack {
-                Button("Change") { model.chooseImage() }
-                Button("Remove") { model.image = nil }
+    var body: some View {
+        let shown = model.results[.compare] ?? Results()
+        Bench(about: shown.record) {
+            ReadingGraphs(shown: shown)
+        } side: {
+            Headline(tab: .compare, title: shown.record.verdict.title.string, detail: shown.record.verdict.reason.string,
+                     hint: "Reads the disc and compares every byte with an image.")
+            Rows(title: "Image") {
+                if let image = model.image {
+                    Text(image.lastPathComponent).lineLimit(1).truncationMode(.middle).help(image.path)
+                } else {
+                    Text("Drop the image here that should be on the disc.").foregroundStyle(.secondary)
+                }
+                Button(model.image == nil ? "Choose image…" : "Choose another…") { model.chooseImage() }
+                    .disabled(model.running != nil)
             }
-            .disabled(model.running != nil)
-        } else {
-            Text("Compares every byte with the file you burned.").foregroundStyle(.secondary)
-            Button("Choose image…") { model.chooseImage() }.disabled(model.running != nil)
+            .fixedSize(horizontal: false, vertical: true)
+            Areas(shown: shown, isComparison: true)
+            FilesOnBadSpots(found: shown.record.files)
+            ReadSpeed(transfer: shown.transfer)
+            ReportButtons(path: shown.report)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard model.running == nil, let url = urls.first(where: \.isFileURL) else { return false }
+            model.image = url
+            return true
         }
     }
 }
@@ -762,7 +903,7 @@ struct SavedView: View {
                 if let path = paths.first { model.open(path) }
             }
             HStack {
-                Text(model.saved.isEmpty ? "Results are kept here after each test."
+                Text(model.saved.isEmpty ? "Results are kept here after each burn and test."
                      : "Choose two to four disc quality scans to put them on one graph.")
                     .foregroundStyle(.secondary)
                 Spacer()
