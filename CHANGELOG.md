@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
-## 0.10.0 (24 December 2026)
+## 0.10.0 (23 December 2026)
 
 Pit Tools is now **Burnish**. PitBurn, PitGlyph and PitForge keep their names inside it. Your
 results come along by themselves, so you can put the old app in the Trash.
