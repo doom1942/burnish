@@ -155,6 +155,8 @@ are not telling you about the disc.
 
 ## Surface
 
+<img src="images/surface.png" width="75%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
+
 | | |
 |---|---|
 | Read normally | At about the same speed as the area around it |

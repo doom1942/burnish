@@ -40,6 +40,7 @@
  *   closed   error counts only work once the disc is finished
  *   gaps     leaves a gap wherever a DVD+R pauses
  *   stubborn will not change its burn switches once a burn has begun
+ *   earnest  has no test mode for writing, and does not say so when it is asked for
  *   two      two identical drives are connected
  * FAKE_DISC_FILE names the file that holds what is on a rewritable or writable
  * disc. Without the file the disc is blank. Burning writes to it and erasing
@@ -377,6 +378,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         }
         if (cap < head + 10 || (d[head] & 0x3F) != 0x05) return check_condition(sense, 5, 0x26, 0);
         memcpy(write_page + 2, d + head + 2, cap - head - 2 < 50 ? cap - head - 2 : 50);
+        if (fault("earnest")) write_page[2] &= (uint8_t)~0x10;
         return 0;
     }
     case 0xBB: set_write_speed(c[4] << 8 | c[5]); return NOT_MINE;                      /* SET CD SPEED */

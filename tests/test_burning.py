@@ -289,9 +289,10 @@ class TestBurning(WithDisc):
                 self.assertEqual(code, 0)
                 self.assertIn("The simulation went well", out)
                 self.assertFalse(os.path.exists(self.disc))
-        self.put_in("dvd+r")
-        self.assertIn("no simulation mode", self.burn("--simulate")[2])
-        self.assertFalse(os.path.exists(self.disc))
+        for kind, fault in (("dvd+r", ""), ("dvd-r", "earnest"), ("cd", "earnest")):     # the last two would not say so
+            self.put_in(kind, FAKE_DRIVE=fault)
+            self.assertIn("no simulation mode", self.burn("--simulate")[2])
+            self.assertFalse(os.path.exists(self.disc))
         self.fill()
         before = self.on_disc()
         self.put_in("dvd")                          # and it erases nothing, whatever else was said

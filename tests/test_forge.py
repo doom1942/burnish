@@ -792,15 +792,19 @@ class TestWarmth(Small):
         self.assertEqual(self.warm("dvd", "--erase")[0], "by reading a disc")       # with what was on it before
 
     def test_with_another_disc(self):
-        """A drive that has nothing to do with a blank DVD+R asks for another disc, and then for this one."""
-        with open(self.disc + ".2", "wb") as f:
-            f.write(bytes(2048 * 4096))
-        how, out = self.warm("dvd+r", FAKE_DRIVE="plain", FAKE_NEXT=1)
-        self.assertEqual(how, "by reading a disc")
-        self.assertIn("This drive has no way to warm up with a blank DVD+R in it, so another one is needed", out)
-        self.assertIn("Put in any disc with something on it, to warm the drive up. It starts by itself.", out)
-        self.assertIn("Now put in the disc to burn. It starts by itself.", out)
-        self.assertEqual([os.path.exists(self.disc + end) for end in ("", ".2", ".3")], [False, True, True])
+        """A drive that has nothing to do with a blank disc asks for another one, and then for this one."""
+        for kind, name, fault in (("dvd+r", "DVD+R", "plain"), ("dvd-r", "DVD-R", "earnest")):
+            with open(self.disc + ".2", "wb") as f:
+                f.write(bytes(2048 * 4096))
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.disc + ".3")
+            with self.subTest(kind):
+                how, out = self.warm(kind, FAKE_DRIVE=fault, FAKE_NEXT=1, FAKE_MAKER="nec")
+                self.assertEqual(how, "by reading a disc")
+                self.assertIn(f"no way to warm up with a blank {name} in it, so another one is needed", out)
+                self.assertIn("Put in any disc with something on it, to warm the drive up. It starts by itself.", out)
+                self.assertIn("Now put in the disc to burn. It starts by itself.", out)
+                self.assertEqual([os.path.exists(self.disc + end) for end in ("", ".2", ".3")], [False, True, True])
 
     def test_it_is_not_in_vain(self):
         """If the image does not fit, it says so before it warms up."""

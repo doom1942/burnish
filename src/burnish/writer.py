@@ -183,6 +183,8 @@ class Writer:
         if profile in IN_ONE_GO:
             cdb, data = mmc.write_parameters(simulate, profile in CDS, self.way.protect)
             session.do(cdb, "setting up the burn", direction="out", data=data)
+            if simulate:
+                self._only_pretends()
         if profile in CDS:
             self.set_speed(kbps)
             self.calibrate()               # before the cue sheet, which a drive could forget over it
@@ -200,6 +202,16 @@ class Writer:
             self.set_speed(kbps)
             if profile in PLUS_R:
                 self.calibrate()
+
+    def _only_pretends(self):
+        """Make sure that the drive took the order not to write. One without such a mode may leave
+        that part out and not say so."""
+        r = self.session.insist(mmc.mode_sense(mmc.WRITE_PARAMETERS), alloc=252)
+        with contextlib.suppress(DriveError, ValueError, IndexError):
+            number, page = mmc.parse_mode_page(r.data) if r.ok else (0, b"")
+            if number == mmc.WRITE_PARAMETERS and page[0] & mmc.TEST_WRITE:
+                return
+        raise DriveError("this drive has no simulation mode for this disc, so it would really be written")
 
     def set_speed(self, kbps):
         """Ask for a speed. Drives need not keep to it, so results show what was measured."""

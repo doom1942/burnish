@@ -119,13 +119,18 @@ def _mode_select(page):
     return struct.pack(">BB5xHB", 0x55, 0x10, len(data), 0), data
 
 
+WRITE_PARAMETERS = 0x05     # the page with them
+TEST_WRITE = 0x10           # in its first byte: go through it with the laser on low
+
+
 def write_parameters(simulate=False, cd=False, protect=True, in_steps=False):
     """MODE SELECT with page 05h: the whole disc in one go, or a DVD-R or DVD-RW in as many
     steps as it takes. CDs, DVD-R and DVD-RW need it. DVD+R must not get it. With `protect`,
     no harm is done if the drive's buffer runs empty. The cue sheet of a CD has the kind of
     track and sector. Returns the command and its data."""
     page = bytearray(52)
-    page[:3] = 0x05, 50, (0x20 if in_steps else 0x02) | (0x40 if protect else 0) | (0x10 if simulate else 0)
+    page[:3] = (WRITE_PARAMETERS, 50,
+                (0x20 if in_steps else 0x02) | (0x40 if protect else 0) | (TEST_WRITE if simulate else 0))
     page[3:5] = (0, 0) if cd else (0x05, 0x08)
     if in_steps:
         page[3] |= 0xE0                 # there can be more later, and it comes in packets of the same size

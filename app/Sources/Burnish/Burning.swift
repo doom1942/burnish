@@ -644,6 +644,7 @@ private struct BurnOptions: View {
         }
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The best known recipe with sizes in it, such as "6x up to 2.3 GB, then 4x".

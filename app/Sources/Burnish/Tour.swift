@@ -299,14 +299,14 @@ enum Tour {
     private static func sharing(_ folder: URL) async -> [String] {
         let model = AppModel.shared
         var failures: [String] = []
-        for test in ["check", "warmth"] {
+        for (test, isGood) in [("check", true), ("warmth", false)] {        // a rest of two seconds says nothing to others
             var told: JSON?
             guard let result = model.saved.first(where: { $0.test == test && $0.isWorthSharing }) else { continue }
             model.prepareToShare(result.id) { told = $0 }
             _ = await wait(seconds: 30) { told != nil }
             // For a person to look over
             print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
-            if told?.url.string == nil { failures.append("a result could not be shared: \(test)") }
+            if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
         }
         model.tab = .database
         if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }

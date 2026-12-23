@@ -16,7 +16,7 @@ import statistics
 import time
 
 from . import bench, blank, forge, learn, mmc, writer
-from .drive import DriveError
+from .drive import INTERRUPTED, DriveError
 from .drivers import NoReading
 
 MINUTES = 10                # of warming up, unless another number is given
@@ -26,6 +26,7 @@ SIZE = 700 * MB             # of one burn. The worst part of a cold one was betw
 SMALLEST = 100              # MB, if someone wants another size
 PLACES = 12                 # where to count errors
 SAMPLE = 8 * MB             # and how much in each
+ONE_MORE = 60               # seconds of warming up that are worth another simulated burn
 USUAL = 0.06                # how much two burns of the same kind differ, as the logarithm of their errors
 USUAL_COUNTS = 8            # and as how many burns that knowledge counts
 HELPS = 0.9                 # a warm-up has to leave less than this share of the errors
@@ -68,15 +69,21 @@ def _over_a_blank(session, maker, disc, until, tell):
 
 
 def _in_a_simulation(session, disc, until, tell):
-    """Have it go through a burn with its laser on low."""
+    """Have it go through a burn with its laser on low. A fast one may have to do so again."""
     kbps, x = max((kbps, x) for x, kbps in writer.offered_speeds(disc)) if writer.offered_speeds(disc) else (0xFFFF, 4)
-    seconds = until - time.monotonic()
-    sectors = round(seconds * 0.6 * x * writer.one_x(disc["kind"]) / 2.048)          # it is slower near the middle
-    sectors = max(writer.SHORTEST_CD, min(sectors, disc.get("room") or sectors)) // mmc.ECC * mmc.ECC
-    result = writer.run(session, disc, sectors, lambda _sector, count: bytes(count * mmc.SECTOR), kbps,
-                        writer.Way(simulate=True), on_batch=lambda _burn, _new: tell())
-    if result.stopped:
-        raise DriveError(result.stopped)
+    again = False
+    while not again or until - time.monotonic() > ONE_MORE:
+        seconds = until - time.monotonic()
+        sectors = round(seconds * 0.6 * x * writer.one_x(disc["kind"]) / 2.048)      # it is slower near the middle
+        sectors = max(writer.SHORTEST_CD, min(sectors, disc.get("room") or sectors)) // mmc.ECC * mmc.ECC
+        result = writer.run(session, disc, sectors, lambda _sector, count: bytes(count * mmc.SECTOR), kbps,
+                            writer.Way(simulate=True), on_batch=lambda _burn, _new: tell())
+        if result.stopped == INTERRUPTED:
+            raise KeyboardInterrupt
+        if result.stopped:
+            raise DriveError(result.stopped)
+        writer.look_afresh(session)
+        again = True
     return "by simulating a burn"
 
 
@@ -111,7 +118,8 @@ def warm(session, maker, disc, minutes=MINUTES, tell=lambda share, left: None):
     until, clock = _clock(minutes, tell)
     how = _over_a_blank(session, maker, disc, until, clock)
     if not how and disc["profile"] in writer.IN_ONE_GO:
-        how = _in_a_simulation(session, disc, until, clock)
+        with contextlib.suppress(DriveError):       # not every drive has a mode for that
+            how = _in_a_simulation(session, disc, until, clock)
     if not how:
         raise NotPossible(f"this drive has no way to warm up with a blank {mmc.short_name(disc['type'])} in it")
     writer.look_afresh(session)         # so that nothing of it is left, and the drive takes in the disc warm

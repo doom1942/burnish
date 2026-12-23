@@ -10,7 +10,7 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 165, ideal: 180, max: 240)
+            Sidebar().navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 240)
         } detail: {
             VStack(spacing: 0) {
                 Group {
