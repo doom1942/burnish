@@ -1,0 +1,54 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: pictures of the app while it is being changed. Removed before merging.
+name: trial
+on:
+  push:
+    branches: [burnish]
+permissions:
+  contents: read
+concurrency:
+  group: trial
+  cancel-in-progress: true
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make && make build/macscsi-fake
+      - run: (make app 2>&1 | tail -200) || true
+      - run: MACSCSI_FAKE=$PWD/build/macscsi-fake python3 -m unittest tests/test_forge.py 2>&1 | tail -60 || true
+      - name: Pictures for the documents
+        run: |
+          python3 .github/trial-demo.py build/given
+          mkdir -p build/show/results "build/files/Cornwall 2025" "build/files/Family videos" build/files/Music
+          cp build/given/* build/show/results/
+          for n in $(seq 1 212); do mkfile -n "$((3000 + n * 7))k" "build/files/Cornwall 2025/DSC_$n.jpg"; done
+          for n in $(seq 1 9); do mkfile -n "$((150 + n * 17))m" "build/files/Family videos/Birthday $n.mov"; done
+          for n in $(seq 1 64); do mkfile -n "$((5000 + n * 31))k" "build/files/Music/Track $n.m4a"; done
+          mkfile -n 8200k "build/files/Letter to Anna.pages"; mkfile -n 640k "build/files/Recipes.pdf"
+          hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/holiday.iso "build/files/Music"
+          (MACSCSI=$PWD/build/macscsi-fake FAKE_DISC=dvd+r FAKE_BLOCKS=2295104 FAKE_DISC_FILE=$PWD/build/none \
+            BURNISH_TOUR=$PWD/build/show BURNISH_TOUR_IMAGE=$PWD/build/holiday.iso BURNISH_TOUR_FILES=$PWD/build/files BURNISH_DATABASE=file://$PWD/tests/replies/database.json \
+            "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -20) || true
+          ls -la build/show
+      - name: The whole tour
+        if: always()
+        run: |
+          make app-test 2>&1 | tail -60
+      - if: always()
+        run: |
+          show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/show/given*.png; do show "$(basename "$f")" "$f"; done
+          for f in build/tour/*.png; do
+            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            show "$(basename "$f")" picture.jpg
+          done

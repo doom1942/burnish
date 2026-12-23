@@ -672,6 +672,7 @@ class TestRecipes(Small):
         for text in (out, self.saved_page("tune")):
             self.assertIn("Burns best at 6x, then 4x", text)
             self.assertIn(learned["recipe"], text)
+        self.assertIn('<div class="recipe">', text)
         known = next(e for e in self.events("info", "--shared")[1] if e["event"] == "info")["known"]
         self.assertEqual((known["best"]["name"], known["from"]), ("6x, then 4x", "own"))
 

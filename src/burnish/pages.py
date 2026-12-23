@@ -83,6 +83,8 @@ th { color: var(--soft) }
 .names { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0 0 22px; font-size: 14px }
 .names i { display: inline-block; vertical-align: middle; margin-right: 8px }
 .names i { width: 18px; height: 3px; border-radius: 2px }
+.recipe { display: flex; gap: 2px; margin: 0 1% 0 5.6%; font-size: 14px }
+.recipe i { display: block; height: 14px; border-radius: 3px; margin-bottom: 6px }
 """
 
 SCRIPT = """
@@ -565,6 +567,9 @@ def tune_page(record):
     drawn = chart("Error score", "each dot is a stripe that was burned at that speed. 100 is about the limit", end,
                   lines=lines, dots=dots, limit=100, floor=101, height=240, tip=tip)
     drawn += f'<div class="names">{names}</div>'
+    if learned["best"].get("recipe"):
+        colours = {way["x"]: colour for way, (colour, _line) in zip(speeds, lines)}
+        drawn += _recipe_bar(learned["best"]["recipe"], colours, end)
 
     def counted(way, key, places):
         found = way[key]
@@ -590,6 +595,15 @@ def tune_page(record):
             "makes as much of a difference as the speed. A difference only counts if the chance that there is none is "
             "below 5%, for all comparisons together.</p></section>")
     return _page(record["verdict"]["title"], record["verdict"]["reason"], body)
+
+
+def _recipe_bar(recipe, colours, end):
+    """The disc from start to end, with the speed that each part of it is best burned at."""
+    parts = ""
+    for (start, x), (until, _x) in zip(recipe, [*recipe[1:], (1, 0)]):
+        text = f"{x:g}x" + (f" up to {mmc.size_text(until * end)}" if until < 1 else "")
+        parts += f'<div style="flex:{until - start:.4f}"><i style="background:{colours[x]}"></i>{text}</div>'
+    return f'<section><h2>Recipe</h2><div class="recipe">{parts}</div></section>'
 
 
 WARMTH = (("rest", "After a rest", "var(--second)"), ("work", "Right after other work", "var(--speed)"),
