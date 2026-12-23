@@ -14,7 +14,7 @@ from different drives cannot be compared, because every drive counts in its own 
 
 | Disc | Maker's code | Drive | Burns best at | Error score | Test burns |
 |---|---|---|---|---|---|
-| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x | 314 | 1 |
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x (no clear winner) | 314 | 1 |
 
 ## How burns came out
 
