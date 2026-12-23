@@ -72,11 +72,15 @@ is installed, and says that it did.
 | `src/pittools/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
 | `src/pittools/booktype.py` | Telling a drive what a DVD+R should call itself |
 | `src/pittools/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
+| `src/pittools/careful.py` | A burn that checks itself, and when it slows down |
+| `src/pittools/forge.py` | Test burns: planning the stripes, burning them, and counting their errors |
+| `src/pittools/learn.py` | What test burns say about the best way to burn a kind of disc |
+| `src/pittools/switches.py` | The burn switches of some drives |
 | `src/pittools/picture.py` | Turns readings into what a chart can show, while they arrive |
 | `src/pittools/report.py` | Judges, saves and loads results |
 | `src/pittools/pages.py` | Draws the web pages |
 | `src/pittools/output.py` | Text for people or events for programs, and the steps that commands share |
-| `src/pittools/pitburn.py`, `src/pittools/pitglyph.py` | The commands of each part |
+| `src/pittools/pitburn.py`, `src/pittools/pitglyph.py`, `src/pittools/pitforge.py` | The commands of each part |
 | `src/pittools/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
@@ -94,9 +98,9 @@ python.org. Results are kept in `~/Library/Application Support/Pit Tools/Results
 PitGlyph, as the app was called before 0.8.0, are moved there when it starts.
 
 `make app-test` starts the app with `PITTOOLS_TOUR` set. It then runs every test
-on the simulated drive, stops one halfway, erases, burns, compares and copies a disc,
-burns files on two more, opens a saved result, takes a picture of each screen, and fails if
-anything went wrong. Afterwards macOS mounts an image that it made, to see that all files
+on the simulated drive, stops one halfway, erases, burns, compares and copies a disc, makes a
+test burn, burns files on two more discs, opens a saved result, takes a picture of each
+screen, and fails if anything went wrong. Afterwards macOS mounts an image that it made, to see that all files
 are in it.
 
 ## Error counts
@@ -250,6 +254,59 @@ the right make of drive answers, and sets nothing if it does not.
 | BenQ | `FD F1 "BENQ"`, which also opens its settings | `FE 05`, with the book type in byte 2. Then `FD F2 "BENQ"` |
 | Ricoh | Whether there is a mode page 30h | `F9 14`, with the book type in byte 2 |
 
+### Burning in stretches
+
+A burn that checks itself, and a test burn, have to stop on the way. `Writer.write()` goes on
+from where it is, so each stretch is one call, and a flush after it gets everything onto the
+disc.
+
+| Disc | |
+|---|---|
+| DVD+R, DVD+R DL | The next block follows without a gap. `READ TRACK INFORMATION` has to confirm that |
+| DVD+RW | Written in place, so anything goes |
+| DVD-R, DVD-RW | "Incremental" write parameters in packets of 16 sectors, and no reserved track. The drive leaves a small gap, so it is asked where to go on. Only a test burn can live with that. A DVD-RW that was erased quickly cannot do it. Feature 21h is not active then |
+
+To count errors on a disc that is not finished, `forge.Counter` starts the driver for the
+drive, scans, and stops it again each time, because some drives cannot write in their test
+mode. It stays 2 MB away from the end of what has been written, because drives read ahead.
+
+### Burn switches
+
+Settings page 30h belongs to the maker, and MMC does not describe it. The SDRW-08D2S-U
+answers `2E 00 00 1B 00 ..` for its present values, and `00 2E FF FF 00 ..` for what a
+program may change. So the first byte lists the switches that it has, and the second has the
+ones that are on. `switches.py` only believes a page that looks just like this, because
+another maker could use the number for something else.
+
+| Bit | |
+|---|---|
+| 1, 2, 3 | Switch A, B and C. Not documented |
+| 5 | Turns automatic speed control off. Ricoh drives have the same bit there |
+
+They are set with `MODE SELECT` before the disc is erased or burned, and then the drive is
+made to stop and start, so that it takes the disc in with them. Afterwards they are put back.
+On a finished disc, a change makes the drive look at it again. Between two stripes of a
+DVD-RW it did not.
+
+## Test burns
+
+`forge.plan()` makes about 40 stripes in rounds. Each round has every way of burning once, and
+begins one further than the last, so that no way always gets the inner or the outer end of it.
+The first 24 MB of a stripe, or a third, only let the drive settle. Errors are counted in up
+to 32 MB after that. The rounds are not counted in order, so that a test that is stopped has
+something from all of the disc.
+
+`learn.Model` takes the logarithm of all scores apart into a curve across each disc with 8
+points, a curve with 3 points for each speed, and a number for each switch. It is solved by
+least squares, with a little resistance against curves that zigzag and against differences
+that the results do not show. Stripes that are far off count for less, such as one with dust
+on it. The same sums give how sure each comparison is. The bar is set so that fewer than one
+test burn in twenty finds a difference that is not there. `tests/test_forge.py` tries that
+on a few hundred made-up discs, and on the one real test burn there is.
+
+A speed is best if it has the fewest errors, or at most 3% more and is faster. A switch has to
+be clearly better, by at least a tenth.
+
 ## Making a disc of files
 
 `build.py` works out where everything goes before anything is written. After that,
@@ -299,17 +356,21 @@ analysis of its own. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives` |
-| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, and `target`, what can be burned on the disc |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn`, what a test burn of it would be like, and `known`, what earlier ones have shown |
 | `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
 | `log` | something worth telling a person happens | `text` |
 | `unsupported` | the drive does not report error counts, or cannot check a blank disc | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x` |
-| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `erase`, `prepare`, `write` and `close` in a burn, or what `check` tries next |
+| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, or what `check` tries next |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
+| `stripe` | a test burn begins with the next stripe | `n`, `count` and `way`, which is a number in `ways` of the record |
+| `counted` | it has counted the errors in one | `stripe`: where it is, how it was burned and what was found |
+| `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share` |
+| `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |
 | `erased` | `erase` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |
 | `built` | `build` has finished | `image`: its name, size and checksum, and `path` |

@@ -3,4 +3,4 @@
 # SPDX-License-Identifier: Apache-2.0
 """Pit Tools: burning discs, and testing discs and drives, on a Mac."""
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"

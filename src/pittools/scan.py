@@ -337,6 +337,19 @@ def grade_of(kind, stats):
     return {"grade": "Poor", "reason": ", and ".join(over) + "."}
 
 
+def score_of(scan):
+    """How well a stretch of a DVD was burned, as one number to compare burns by. 0 is perfect
+    and 100 is about as much as a player should have to cope with: PI errors at their limit
+    on average, or one PI failure in every block. It goes by averages, because a speck of
+    dust says nothing about the burn. What could not be read counts for a lot."""
+    if not scan.samples:
+        return 500.0
+    lost = sum(until - start for start, until in scan.unreadable) / scan.kind.step
+    first = statistics.fmean(total for _sector, total in grouped(scan)) / scan.kind.first_limit
+    second = statistics.fmean(s[2] for s in scan.samples)
+    return round(100 * (first + second + (1 if lost else 0) + 4 * lost / (lost + len(scan.samples))), 1)
+
+
 def trouble_spots(scan):
     """Every reading that breaks a limit or could not be read, worst first."""
     kind = scan.kind

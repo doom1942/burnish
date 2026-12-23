@@ -98,10 +98,21 @@ count towards the grade.
 - **Drive buffer** is how much data was waiting in the drive. If it keeps running empty,
   your computer or the disk with the image is too slow. The drive then stops and goes on
   where it left off, so the disc is still fine.
+- **Checked on the way** is the error score of each stretch, if the burn
+  [checked itself](tuning.md#burns-that-check-themselves). It comes from 16 MB at the end of
+  each 400 MB.
 
 A burn that went smoothly can still give a bad disc. Only the tests afterwards tell. Both
 matter: **Compare** shows whether everything is there today, and **Disc quality** shows how
 much the drive had to correct to read it, so how much is left before it cannot.
+
+## Test burn
+
+The **error score** puts PI errors and PI failures together, so that two burns can be
+compared by one number. 0 is perfect. 100 is about as much as a player should have to cope
+with: PI errors at their limit of 280 on average, or one PI failure in every block. It is
+Pit Tools's own, and it goes by averages, so it says nothing about a scratch.
+[Tuning](tuning.md#what-the-result-says) explains the rest.
 
 ## Drive check
 
@@ -113,6 +124,8 @@ gave when it was read twice. The two should be close. If they are far apart, the
 are not telling you about the disc.
 
 ## Benchmark
+
+<img src="images/benchmark.png" width="75%" alt="The Benchmark screen: read speed across the disc and a plot of seek times">
 
 - **Read speed** is in x and in MB/s. 1x is 1.385 MB/s for a DVD, 0.15 MB/s for a CD
   and 4.5 MB/s for a Blu-ray disc. Most drives turn the disc at a constant rate, so

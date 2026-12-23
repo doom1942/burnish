@@ -11,9 +11,20 @@ import argparse
 import signal
 import sys
 
-from . import VERSION, pitburn, pitglyph, scan
+from . import VERSION, burn, pitburn, pitforge, pitglyph, scan, switches
 from .drive import DriveError
 from .output import Output
+
+
+def _switches(text):
+    try:
+        return switches.named(text.split(","))
+    except DriveError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
+
+
+def _speeds(text):
+    return [float(x) for x in text.split(",")]
 
 
 def build_parser():
@@ -117,7 +128,8 @@ def build_parser():
     paths_from(c)
     c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
     c.add_argument("--name", help="what to call a disc made of files")
-    c.add_argument("--speed", type=float, default=0, help="burn speed in x (default: the fastest for this disc)")
+    c.add_argument("--speed", type=burn.speed, default=0, metavar="X",
+                   help="burn speed in x, or best for what test burns found (default: the fastest for this disc)")
     c.add_argument("--erase", action="store_true", help="replace what is on a rewritable disc")
     c.add_argument("--compare", action="store_true", help="then compare the disc with what was burned")
     c.add_argument("--after", choices=("none", "quick", "full"), default="quick",
@@ -125,6 +137,10 @@ def build_parser():
     c.add_argument("--copies", type=int, default=1, help="how many discs to burn, one after the other")
     c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
     c.add_argument("--simulate", action="store_true", help="go through it with the laser on low (CD-R/RW, DVD-R/RW)")
+    c.add_argument("--careful", action="store_true",
+                   help="count errors on the way, and go slower if there are too many (DVD+R, DVD+RW)")
+    c.add_argument("--switches", type=_switches, default=0, metavar="LIST",
+                   help="switches of the drive to have on: " + ",".join(s.key for s in switches.SWITCHES))
     c.add_argument("--book-type", choices=("rom", "own"),
                    help="have a DVD+R call itself a DVD-ROM, or what it is (default: up to the drive)")
     c.add_argument("--layer-break", type=int, help="sectors on the first layer of a DVD+R DL (default: half)")
@@ -159,6 +175,17 @@ def build_parser():
     c = command("writetest", pitburn.cmd_writetest, "simulate writing at each speed (needs a blank disc)")
     c.add_argument("--speeds", help="for example 2,4,8 (default: every speed the drive offers)")
     c.add_argument("--mb", type=int, default=64, help="size of each simulated write (default 64)")
+
+    c = command("tune", pitforge.cmd_tune, "burn a test disc to find out how this drive burns it best (DVD)")
+    c.add_argument("--speeds", type=_speeds, default=(), help="for example 8,6,4 (default: the four fastest)")
+    c.add_argument("--try-switches", action="store_true", help="also try each burn switch of the drive, if it has any")
+    c.add_argument("--erase", action="store_true", help="replace what is on a rewritable disc")
+    c.add_argument("--untested", action="store_true", help="even if no saved scan shows that this drive counts errors")
+    c.add_argument("--out-dir", help="where to save the result (default: with those of the app, where burns look)")
+    c.add_argument("--yes", action="store_true", help="required: this uses up the disc")
+    c = command("learned", pitforge.cmd_learned, "what test burns have found out so far", device=False)
+    c.add_argument("--dir", help="where the results of test burns are (default: with those of the app)")
+    c.add_argument("--json", action="store_true")
     return p
 
 

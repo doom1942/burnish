@@ -112,16 +112,38 @@ def write_10(lba, count):
     return struct.pack(">BBIBHB", 0x2A, 0, lba & 0xFFFFFFFF, 0, count, 0)
 
 
-def write_parameters(simulate=False, cd=False, protect=True):
-    """MODE SELECT with page 05h: the whole disc in one go. CDs, DVD-R and DVD-RW need it.
-    DVD+R must not get it. With `protect`, no harm is done if the drive's buffer runs empty.
-    The cue sheet of a CD has the kind of track and sector. Returns the command and its data."""
-    page = bytearray(52)
-    page[:3] = 0x05, 50, 0x02 | (0x40 if protect else 0) | (0x10 if simulate else 0)
-    page[3:5] = (0, 0) if cd else (0x05, 0x08)
-    page[15] = 150                      # frames of silence between tracks, from the days of audio
+def _mode_select(page):
+    """MODE SELECT for one page, for as long as the drive has power. Returns the command and
+    its data."""
     data = bytes(8) + bytes(page)
     return struct.pack(">BB5xHB", 0x55, 0x10, len(data), 0), data
+
+
+def write_parameters(simulate=False, cd=False, protect=True, in_steps=False):
+    """MODE SELECT with page 05h: the whole disc in one go, or a DVD-R or DVD-RW in as many
+    steps as it takes. CDs, DVD-R and DVD-RW need it. DVD+R must not get it. With `protect`,
+    no harm is done if the drive's buffer runs empty. The cue sheet of a CD has the kind of
+    track and sector. Returns the command and its data."""
+    page = bytearray(52)
+    page[:3] = 0x05, 50, (0x20 if in_steps else 0x02) | (0x40 if protect else 0) | (0x10 if simulate else 0)
+    page[3:5] = (0, 0) if cd else (0x05, 0x08)
+    if in_steps:
+        page[3] |= 0xE0                 # there can be more later, and it comes in packets of the same size
+        page[5] = page[13] = ECC        # which is that of a block, as is what links them
+    page[15] = 150                      # frames of silence between tracks, from the days of audio
+    return _mode_select(page)
+
+
+# --------------------------------------------------------------------------
+# commands: a maker's own settings. switches.py knows what they are
+
+def mode_sense(page, changeable=False):
+    """One page of settings as it is now, or a mask of what a program may change in it."""
+    return bytes([0x5A, 0x08, (0x40 if changeable else 0) | page, 0, 0, 0, 0, 0, 252, 0])
+
+
+def mode_select(page, body):
+    return _mode_select(bytes([page, len(body)]) + body)
 
 
 def reserve_track(sectors):
@@ -410,6 +432,15 @@ def parse_toc(data):
 def parse_last_session(data):
     _need(data, 12, "READ TOC")
     return struct.unpack(">I", data[8:12])[0]
+
+
+def parse_mode_page(data):
+    """The number of a page of settings and what is in it, from the reply to mode_sense()."""
+    _need(data, 10, "MODE SENSE")
+    at = 8 + int.from_bytes(data[6:8], "big")           # there may be something else before it
+    _need(data, at + 2, "MODE SENSE")
+    _need(data, at + 2 + data[at + 1], "MODE SENSE")
+    return data[at] & 0x3F, data[at + 2:at + 2 + data[at + 1]]
 
 
 def parse_buffer_capacity(data):

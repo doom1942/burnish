@@ -48,6 +48,8 @@ def gather(session):
     kind = mmc.disc_kind(profile)
     disc = {"type": config["current_profile_name"], "profile": profile, "kind": kind,
             "manufacturer_code": None}
+    # Whether it can be written a stretch at a time. A DVD-RW that was erased quickly cannot
+    disc["in_steps"] = any(f["feature"] == 0x0021 and f["current"] for f in config["features"])
     disc.update(ask("disc status", mmc.read_disc_information(), 34,
                     mmc.parse_disc_information) or {})
     disc.update(ask("capacity", mmc.READ_CAPACITY, 8, mmc.parse_read_capacity) or {"blocks": 0})
@@ -120,6 +122,8 @@ def panel(info):
     drive, disc = info["drive"], info["disc"]
     rows = {"drive": [("Drive", f"{drive['vendor']} {drive['product']}"), ("Firmware", drive["revision"])],
             "disc": []}
+    if info.get("switches"):
+        rows["drive"].append(("Burn switches", ", ".join(s["name"].replace(" off", "") for s in info["switches"])))
 
     def row(label, value):
         if value not in (None, "", []):

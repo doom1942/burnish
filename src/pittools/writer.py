@@ -13,6 +13,10 @@ Every kind of disc wants something else around the data:
 
 A disc that is not blank is erased first if it has to be, or refused if it can only be
 written once. docs/ARCHITECTURE.md says where the recipes come from.
+
+A DVD can also be written a stretch at a time, to change speed or to look at what has just
+been burned. A DVD+R and a DVD+RW go on exactly where they left off. A DVD-R and a DVD-RW
+leave a small gap, so that is only of use for a test burn.
 """
 
 import contextlib
@@ -28,6 +32,7 @@ DVD_PLUS_RW, DVD_PLUS_R, DVD_PLUS_R_DL = 0x1A, 0x1B, 0x2B
 CDS = {CD_R, CD_RW}
 IN_ONE_GO = CDS | {DVD_R, DVD_RW, DVD_R_DL}             # told in advance how much is coming
 PLUS_R = {DVD_PLUS_R, DVD_PLUS_R_DL}
+WITHOUT_GAPS = PLUS_R | {DVD_PLUS_RW}                   # can pause anywhere and go on from there
 ERASABLE = {CD_RW, DVD_RW_FORMATTED, DVD_RW}
 BURNABLE = IN_ONE_GO | PLUS_R | ERASABLE | {DVD_PLUS_RW}
 
@@ -62,7 +67,7 @@ def target(disc):
               "erasable": profile in ERASABLE, "erases_first": profile in ERASABLE and not blank,
               "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None,
               "simulates": profile in IN_ONE_GO | ERASABLE, "two_layers": profile == DVD_PLUS_R_DL,
-              "sets_book_type": booktype.can_be_set(profile)}
+              "sets_book_type": booktype.can_be_set(profile), "checks_itself": profile in WITHOUT_GAPS}
     if disc["kind"] == "bd" and profile != 0x40:
         result["problem"] = "Pit Tools cannot burn Blu-ray discs yet"
     elif profile not in BURNABLE:
@@ -115,9 +120,9 @@ class Burn:
     """How a burn went. Each step is [sector, sectors, seconds, how full the drive's own
     buffer was, in percent or None]."""
 
-    def __init__(self):
+    def __init__(self, start=0):
         self.steps = []
-        self.written = 0            # sectors the drive has taken
+        self.written = start        # where the drive has got to
         self.pauses = []            # [sector, seconds]
         self.ready_seconds = None   # until the drive had more than its buffer can hold
         self.close_seconds = None
@@ -139,6 +144,36 @@ class Writer:
 
     # -- before
 
+    def prepare_steps(self, kbps):
+        """Get a DVD ready to be written a stretch at a time."""
+        if self.profile in IN_ONE_GO:
+            cdb, data = mmc.write_parameters(in_steps=True)
+            self.session.do(cdb, "setting up the burn", direction="out", data=data)
+        elif self.profile == DVD_PLUS_RW:
+            self._format()
+        self.set_speed(kbps)
+        if self.profile != DVD_PLUS_RW:
+            self.calibrate()
+
+    def finish_steps(self, on_wait=None):
+        """The end of that. A DVD-R written like this has a track and a session to close."""
+        if self.profile not in IN_ONE_GO:
+            self.finish(on_wait)
+            return
+        self.flush(on_wait)
+        self._close((mmc.CLOSE_TRACK,), "closing the track", on_wait, self.disc.get("last_track") or 1)
+        self._close((mmc.CLOSE_SESSION,), "closing the disc", on_wait)
+
+    def goes_on_at(self):
+        """The next sector that can be written on a disc that is written in order, and how
+        many are left from there."""
+        for track in (0xFF, self.disc.get("last_track") or 1):          # the first means: the open one
+            r = self.session.insist(mmc.read_track_information(track), alloc=36)
+            about = mmc.parse_track_information(r.data) if r.ok else {"next_writable_lba": None}
+            if about["next_writable_lba"] is not None:
+                return about["next_writable_lba"], about["free_blocks"]
+        raise DriveError("the drive does not say where writing can go on")
+
     def prepare(self, sectors, kbps):
         """Tell the drive what is coming, and how fast it should go."""
         session, profile, simulate = self.session, self.profile, self.way.simulate
@@ -150,13 +185,13 @@ class Writer:
             session.do(cdb, "setting up the burn", direction="out", data=data)
         if profile in CDS:
             self.set_speed(kbps)
-            self._calibrate()               # before the cue sheet, which a drive could forget over it
+            self.calibrate()               # before the cue sheet, which a drive could forget over it
             cdb, data = mmc.cue_sheet(sectors)
             session.do(cdb, "telling the drive what is coming", direction="out", data=data)
         elif profile in IN_ONE_GO:
             session.do(mmc.reserve_track(sectors), "reserving room on the disc", direction="none")
             self.set_speed(kbps)
-            self._calibrate()
+            self.calibrate()
         else:
             if profile == DVD_PLUS_RW:
                 self._format()
@@ -164,7 +199,7 @@ class Writer:
                 self._split_layers(sectors, self.way.layer_break)
             self.set_speed(kbps)
             if profile in PLUS_R:
-                self._calibrate()
+                self.calibrate()
 
     def set_speed(self, kbps):
         """Ask for a speed. Drives need not keep to it, so results show what was measured."""
@@ -176,7 +211,7 @@ class Writer:
                 return True
         return self.session.insist(mmc.set_cd_speed(0xFFFF, write_kbps=kbps), direction="none").ok
 
-    def _calibrate(self):
+    def calibrate(self):
         """Have the drive set its laser for this disc. If it does not do that when asked,
         it does it by itself once it has to."""
         if not self.way.calibrate:
@@ -193,6 +228,7 @@ class Writer:
             cdb, data = mmc.format_plus_rw(restart=state == "stopped")
             self.session.do(cdb, "preparing the DVD+RW", direction="out", data=data, timeout_ms=PATIENCE * 1000)
             settle(self.session, "preparing the DVD+RW", 600)
+            self.disc = {**self.disc, "background_format": "running"}
         self.formatting = state != "complete"
 
     def _split_layers(self, sectors, layer_break):
@@ -214,17 +250,18 @@ class Writer:
 
     # -- during
 
-    def write(self, sectors, source, burn, on_ready=None, on_batch=None):
-        """Write `sectors` sectors, which source(sector, count) hands out in order. Adds to
-        `burn` as it goes, so that an error leaves what there is."""
+    def write(self, until, source, burn, on_ready=None, on_batch=None):
+        """Write from where `burn` has got to up to sector `until`. source(sector, count) hands
+        the data out in order. Adds to `burn` as it goes, so that an error leaves what there is."""
         buffer = (self.buffer() or {}).get("size") or USUAL_BUFFER
         began = marked = reported = time.monotonic()
-        first = sent = 0
+        start = first = burn.written
+        sent, filled = len(burn.steps), False
         for gap in range(-mmc.CD_GAP, 0, CHUNK) if self.profile in CDS else ():
             count = min(CHUNK, -gap)
             self._send(gap, count, bytes(count * mmc.SECTOR))
-        while burn.written < sectors:
-            count = min(CHUNK, sectors - burn.written)
+        while burn.written < until:
+            count = min(CHUNK, until - burn.written)
             try:
                 data = source(burn.written, count)
             except OSError as e:
@@ -233,20 +270,22 @@ class Writer:
             self._send(burn.written, count, data)
             now = time.monotonic()
             burn.written += count
-            if burn.ready_seconds is None:          # so far it has only gone into the drive's buffer
-                if burn.written * mmc.SECTOR > buffer:
-                    burn.ready_seconds, marked, first = now - began, now, burn.written
+            if not filled:                          # so far it has only gone into the drive's buffer
+                if (burn.written - start) * mmc.SECTOR > buffer:
+                    filled, marked, first = True, now, burn.written
+                    if burn.ready_seconds is None:
+                        burn.ready_seconds = now - began
                     if on_ready:
                         on_ready()
                 continue
             if now - asked > PAUSE:
                 burn.pauses.append([burn.written - count, round(now - asked, 2)])
-            if burn.written - first >= STEP or burn.written == sectors:
+            if burn.written - first >= STEP or burn.written == until:
                 level = self.buffer()
                 burn.steps.append([first, burn.written - first, max(now - marked, 1e-6),
                                    round(100 - 100 * level["free"] / level["size"], 1) if level else None])
                 marked, first = now, burn.written
-                if on_batch and (now - reported > 0.1 or burn.written == sectors):
+                if on_batch and (now - reported > 0.1 or burn.written == until):
                     on_batch(burn, burn.steps[sent:])
                     sent, reported = len(burn.steps), now
 
@@ -307,15 +346,22 @@ class Writer:
 
 
 def run(session, disc, sectors, source, kbps, way=Way(), stage=lambda name: None,       # noqa: B008
-        on_batch=None, on_wait=None):
+        on_batch=None, on_wait=None, stops=(), at_stop=None):
     """The whole of a burn on a disc that is ready for it. What goes wrong is in the
-    result, unless it was before the disc was touched."""
+    result, unless it was before the disc was touched. `stops` is sectors to pause before,
+    for at_stop(writer, burn). Only the discs that leave no gap can do that."""
     writer, burn = Writer(session, disc, way), Burn()
     stage("prepare")
     writer.prepare(sectors, kbps)
     began = None
     try:
-        writer.write(sectors, source, burn, lambda: stage("write"), on_batch)
+        for until in (*stops, sectors):
+            writer.write(until, source, burn, lambda: stage("write"), on_batch)
+            if until < sectors:
+                writer.flush(limit=300)
+                if disc["profile"] in PLUS_R and writer.goes_on_at()[0] != until:
+                    raise DriveError(f"the drive left a gap at sector {until:,}, so the disc cannot be finished")
+                at_stop(writer, burn)
         stage("close")
         began = time.monotonic()
         writer.finish(on_wait)
@@ -330,6 +376,14 @@ def run(session, disc, sectors, source, kbps, way=Way(), stage=lambda name: None
     return burn
 
 
+def look_afresh(session):
+    """Have the drive take in the disc as if it had just been put in."""
+    session.wait_ready()
+    for spin in (False, True):
+        session.execute(mmc.start_stop(spin), direction="none", timeout_ms=60000)
+    session.wait_ready()
+
+
 def fits(session, sectors):
     """Whether the drive knows about everything that was just burned. Some have to look at
     the disc afresh first."""
@@ -340,8 +394,7 @@ def fits(session, sectors):
             if r.ok and mmc.parse_read_capacity(r.data)["blocks"] >= sectors:
                 return True
             if again:
-                for spin in (False, True):
-                    session.execute(mmc.start_stop(spin), direction="none", timeout_ms=60000)
+                look_afresh(session)
     return False
 
 

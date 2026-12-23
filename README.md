@@ -8,12 +8,14 @@
 </p>
 
 If you used ImgBurn, Nero DiscSpeed or KProbe on Windows, this is that kind of tool for
-macOS. It has two parts:
+macOS. It has three parts:
 
 - **PitBurn** burns disc images, or your own files and folders. It also copies discs to
   images, and compares a disc with an image.
 - **PitGlyph** tests discs and drives, with live graphs. It can count the errors on a
   disc, which shows how well it was burned.
+- **PitForge** finds out how your drive burns a kind of disc best, and PitBurn then does it
+  that way.
 
 Burn a disc, and Pit Tools goes on to compare every byte and to count the errors by itself.
 
@@ -52,8 +54,11 @@ question.
   also with two layers. A folder with a `VIDEO_TS` in it becomes a DVD that players can
   play. You see whether it fits before you start, and the write speed and the drive's buffer
   as it goes. Then it compares the disc and scans it.
+- It can **check itself on the way**: count the errors every 400 MB, and go on slower if there
+  are too many (DVD+R and DVD+RW).
 - **Advanced settings**: speed, number of copies, book type, setting the laser first,
-  underrun protection, a test run with the laser on low, and where the second layer starts.
+  underrun protection, a test run with the laser on low, where the second layer starts, and
+  the hidden burn switches of some drives.
 - **Copy** makes an image of a data disc, and reads bad places again slowly.
 - **Compare** checks every byte of a disc against an image, and names the files that are
   not the same.
@@ -72,18 +77,25 @@ question.
   who made the disc.
 - **Drive check** finds out what works with your drive.
 
+### PitForge
+
+- **Test burn** fills one disc with stripes at different speeds, counts the errors in each,
+  and says which speed suits this kind of disc. Burn chooses it from then on.
+- **Best settings** lists what is known about each kind of disc in your drive.
+
 **Results** keeps everything, and puts up to four scans on one graph. All of it also runs
 from the [command line](docs/command-line.md).
 
 <img src="docs/images/burn-files.png" width="49%" alt="The Burn screen before a burn: a list of files, how much of the disc they take, and the settings"> <img src="docs/images/burn.png" width="49%" alt="The Burn screen after a burn: write speed across the disc, how full the drive's buffer was, and what the tests said">
 
-<img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked"> <img src="docs/images/benchmark.png" width="49%" alt="The Benchmark screen: read speed across the disc and a plot of seek times">
+<img src="docs/images/test-burn.png" width="49%" alt="The Test burn screen: stripes on the disc at four speeds, and a graph of the error score of each"> <img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
 
 *The pictures show made-up discs in a simulated drive.*
 
 ## Learn more
 
 - [Burning](docs/burning.md): what each setting does, and how to get a good disc
+- [Tuning](docs/tuning.md): test burns, burns that check themselves, and hidden switches
 - [What the results mean](docs/results.md), and how discs are graded
 - [Drives](docs/drives.md) that should work, and what has been tried
 - [Troubleshooting](docs/troubleshooting.md)

@@ -23,6 +23,8 @@ struct RootView: View {
                     case .surface: SurfaceView()
                     case .info: InfoView()
                     case .check: CheckView()
+                    case .tune: TestBurnView()
+                    case .learned: LearnedView()
                     case .saved: SavedView()
                     }
                 }
@@ -45,12 +47,14 @@ struct RootView: View {
             switch model.tab {
             case .burn: return model.plan.simulates ? "Go through the burn without writing" : "You are asked once more before it starts"
             case .copy: return "Choose where the image goes, and start"
+            case .tune: return "You are asked once more before the disc is used"
             default: return "Start"
             }
         }
         switch model.tab {
         case .burn: return "Choose what to burn, and put in a disc for it"
         case .compare: return "Choose an image to compare with first"
+        case .tune: return "Put in a disc that you can spare"
         default: return ""
         }
     }
@@ -103,6 +107,7 @@ private struct Sidebar: View {
         List(selection: Binding<Tab?>(get: { model.tab }, set: { if let tab = $0 { model.tab = tab } })) {
             Section("PitBurn") { ForEach(Tab.pitBurn) { row($0) } }
             Section("PitGlyph") { ForEach(Tab.pitGlyph) { row($0) } }
+            Section("PitForge") { ForEach(Tab.pitForge) { row($0) } }
             Section("Saved") { row(.saved) }
         }
         .listStyle(.sidebar)
@@ -175,7 +180,7 @@ struct Caption: View {
     var body: some View {
         let disc = record.disc
         // What was burned, or how big a blank disc is. Otherwise what the drive says is there
-        let size = (["burn", "blank"].contains(record.test.string) ? record.end : disc.blocks).double.map(Plot.size)
+        let size = (["burn", "blank", "tune"].contains(record.test.string) ? record.end : disc.blocks).double.map(Plot.size)
         HStack(spacing: 20) {
             Text([disc.type.string, disc.manufacturer_code.string, size].compactMap { $0 }.joined(separator: ", "))
                 .foregroundColor(.primary)
@@ -227,6 +232,7 @@ struct Headline: View {
     let title: String?
     let detail: String?
     let hint: String
+    var doing: String?                  // what it is busy with, for tests that say it in their own way
 
     var body: some View {
         let shown = model.results[tab] ?? Results()
@@ -257,8 +263,10 @@ struct Headline: View {
 
     private func progress(_ shown: Results) -> String {
         if model.stopping { return "Stopping and saving" }
+        if let doing { return doing }
         let stages = ["seek": "Seeking", "jitter": "Measuring jitter", "files": "Finding the files on the bad spots",
-                      "erase": "Erasing", "prepare": "Getting the laser ready", "close": "Closing the disc"]
+                      "erase": "Erasing", "prepare": "Getting the laser ready", "close": "Closing the disc",
+                      "count": "Counting the errors so far"]
         guard let sector = shown.now.sector.double, stages[shown.stage] == nil else {
             return stages[shown.stage] ?? "Getting ready"
         }

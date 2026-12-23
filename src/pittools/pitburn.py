@@ -9,7 +9,7 @@ import os
 import re
 import time
 
-from . import bench, booktype, burn, images, info, mmc, report, writer
+from . import bench, booktype, burn, careful, images, info, learn, mmc, report, switches, writer
 from .drive import DriveError, bsd_name, pick_drive
 from .output import disc_line, duration, finish, gb, minutes, new_record, readable_disc, take
 from .picture import COLUMNS, BurnPicture
@@ -55,12 +55,12 @@ def _one_path(args):
     return paths[0]
 
 
-def _confirm(args, what):
+def confirm(args, what):
     if not args.yes:
         raise DriveError(f"this {what}. Add --yes if that is what you want")
 
 
-def _disc_to_write(session):
+def disc_to_write(session):
     details = info.gather(session)
     if not details["disc"]:
         raise DriveError(details["state"])
@@ -144,7 +144,7 @@ def cmd_verify(args, out):
 # --------------------------------------------------------------------------
 # erasing and ejecting
 
-def _erase(out, session, whole):
+def erase(out, session, whole):
     """Erase the disc, and make sure that it worked. Returns its details afterwards."""
     out.event("stage", stage="erase")
     began, usual = time.monotonic(), 0 if whole else 45         # seconds
@@ -160,7 +160,7 @@ def _erase(out, session, whole):
         out.say("The drive goes on erasing by itself. Leave the disc in until it is done.")
         raise
     out.end_progress()
-    disc = _disc_to_write(session)
+    disc = disc_to_write(session)
     if disc.get("disc_status") != "blank":
         raise DriveError(f"the drive finished erasing, but says the disc is {disc.get('disc_status')}."
                          + ("" if whole else " Try a full erase"))
@@ -168,11 +168,11 @@ def _erase(out, session, whole):
 
 
 def cmd_erase(args, out):
-    _confirm(args, "destroys everything on the disc")
+    confirm(args, "destroys everything on the disc")
     drive, session = take(args, out)
     with session, burn.awake():
         out.event("opening", drive=drive.name)
-        disc = _disc_to_write(session)
+        disc = disc_to_write(session)
         out.say(f"Drive: {drive.name}\nDisc:  {disc['type']}, {disc.get('disc_status', 'state unknown')}")
         if not writer.target(disc)["erasable"]:
             advice = ("It is rewritten in place, so it does not need erasing."
@@ -184,7 +184,7 @@ def cmd_erase(args, out):
             out.say("The disc is already blank. Nothing to do.")
         else:
             out.say(f"Erasing {'all of the disc' if args.type in ('full', 'all') else 'the disc quickly'}")
-            disc = _erase(out, session, args.type in ("full", "all"))
+            disc = erase(out, session, args.type in ("full", "all"))
             out.say("Erased. The drive confirms the disc is blank.")
     out.event("erased", target=writer.target(disc))
     return 0
@@ -201,7 +201,7 @@ def cmd_eject(args, out):
 # burning
 
 def cmd_burn(args, out):
-    _confirm(args, "writes to the disc")
+    confirm(args, "writes to the disc")
     paths = _drive_and_paths(args)
     with contextlib.closing(_what(args, paths)) as what:
         if what.about["note"]:
@@ -257,17 +257,43 @@ def _change_disc(out, session, copy, copies):
             out.say(f"Stopped after {copy - 1} of {copies} copies.")
             return False
         try:
-            if _disc_to_write(session).get("disc_status") == "blank":
+            if disc_to_write(session).get("disc_status") == "blank":
                 return True
             wrong = "That disc has something on it. "
         except DriveError:
             wrong = "The drive cannot use that disc. "
 
 
-def _settings(args, way, target):
+def _chosen(args, out, drive, disc):
+    """The speed in x, and the switches of the drive to have on. If test burns are to decide,
+    that is what they found."""
+    if args.speed != burn.BEST:
+        return args.speed, args.switches
+    known = learn.known(drive.name, disc)
+    if not known:
+        out.say("There has been no test burn of this kind of disc in this drive yet, so it is burned at full speed.")
+        return 0, args.switches
+    return known["best"]["x"], args.switches | switches.named(known["best"]["switches"])
+
+
+@contextlib.contextmanager
+def _switched(session, bits):
+    """Have these switches of the drive on for as long as this lasts. Yields a function that
+    makes sure of it, and None if there are none."""
+    if not bits:
+        yield lambda: None
+        return
+    with switches.Switches(session).put_back() as theirs:
+        theirs.set(bits)
+        writer.look_afresh(session)         # so that it takes in the disc with them on
+        yield lambda: theirs.keep(bits)
+
+
+def _settings(args, way, target, bits):
     """What was chosen for a burn that is not the usual, in words for the report."""
     book_type = args.book_type if target["sets_book_type"] else None
     return [text for chosen, text in (
+        (bits, switches.in_words(bits)), (args.careful, "checks itself on the way"),
         (not way.calibrate, "the laser was not set first"), (not way.protect, "no underrun protection"),
         (way.layer_break and target["two_layers"], f"second layer from sector {way.layer_break or 0:,}"),
         (book_type == "rom", "asked to be a DVD-ROM"), (book_type == "own", "asked to be what it is"),
@@ -277,43 +303,82 @@ def _settings(args, way, target):
 def _burn(args, out, drive, session, what, copy):
     """Erase the disc if need be, burn it and save how that went. Returns the record, how
     many sectors were burned, and how to save the record again."""
-    disc, about = _disc_to_write(session), what.about
+    disc, about = disc_to_write(session), what.about
     sectors = writer.sectors_for(what.sectors * mmc.SECTOR, disc["kind"])
     try:
         target = burn.ready(disc, sectors, args.erase and copy == 1, args.simulate)
     except burn.HasContent as e:
         advice = "Start again to erase it first" if args.events else "Add --erase to replace that"
         raise DriveError(f"{e}, so nothing was burned. {advice}") from e
+    problem = careful.problem_with(disc) if args.careful else None
+    if problem:
+        raise DriveError(problem)
     way = writer.Way(args.simulate, args.calibrate, args.underrun_protection, args.layer_break or about["layer_break"])
-    kbps, x = burn.pick_speed(disc, args.speed)
+    speed, bits = _chosen(args, out, drive, disc)
+    kbps, x = burn.pick_speed(disc, speed)
     out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}\n"
             f"{'Simulating the burn of' if args.simulate else 'Burning'} {gb(sectors)}"
             + (f" at up to {x:g}x" if x else "") + (f", copy {copy} of {args.copies}" if args.copies > 1 else ""))
     out.hint(f"Image: {about['name']}\nCtrl-C stops, but then the disc cannot be read.")
     record = new_record("burn", drive.name, disc, sectors, simulated=args.simulate, erased=target["erases_first"],
-                        image={k: about[k] for k in ("name", "size", "label")}, settings=_settings(args, way, target))
+                        image={k: about[k] for k in ("name", "size", "label")},
+                        settings=_settings(args, way, target, bits))
     if args.copies > 1:
         record["copy"] = [copy, args.copies]
     one_x = writer.one_x(disc["kind"])
     out.event("start", record=record, columns=COLUMNS, requested_x=x, mb_s_1x=round(one_x / 1000, 4))
-    if target["erases_first"]:
-        out.say("Erasing the disc first")
-        began = time.monotonic()
-        disc = _erase(out, session, False)
-        record["erase_s"] = round(time.monotonic() - began, 1)
-        record["disc"].update((k, disc[k]) for k in record["disc"] if k in disc)
-        burn.ready(disc, sectors, True)             # now the drive knows how much really fits
-        kbps, x = burn.pick_speed(disc, args.speed)
-    if args.book_type:
-        _ask_book_type(args, out, session, drive, disc)
+    with _switched(session, bits) as make_sure:
+        if target["erases_first"]:
+            out.say("Erasing the disc first")
+            began = time.monotonic()
+            disc = erase(out, session, False)
+            record["erase_s"] = round(time.monotonic() - began, 1)
+            record["disc"].update((k, disc[k]) for k in record["disc"] if k in disc)
+            burn.ready(disc, sectors, True)         # now the drive knows how much really fits
+        elif bits:
+            disc = disc_to_write(session)          # with a switch on, it can offer other speeds
+        kbps, x = burn.pick_speed(disc, speed)
+        make_sure()
+        if args.book_type:
+            _ask_book_type(args, out, session, drive, disc)
+        result, check = _write(args, out, drive, session, what, disc, sectors, kbps, x, way)
+    out.end_progress()
+    out.saving = True
+    stats = writer.stats_of(result, disc["kind"])
+    record["disc"]["blocks"] = result.written
+    record.update(burn=stats, pauses=result.pauses[:200], stopped=result.stopped,
+                  speed={"requested_x": x, "offered_x": [x for x, _kbps in writer.offered_speeds(disc)],
+                         "text": _write_speed_text(x, stats)})
+    if check:
+        record["careful"] = {"checks": check.found, "notes": check.notes, "summary": check.summary()}
+    if not args.simulate and not result.stopped and disc["profile"] in writer.PLUS_R and writer.fits(session, sectors):
+        record["disc"]["book_type"] = booktype.of(session)
+    record["summary"] = _burn_summary(record)
+    out.say(record["summary"])
+    _say_changed(out, what)
+    base = report.base_name(args.out_dir, "burn")
+
+    def save():
+        return report.save_burn(base, record, result.steps)
+    finish(out, record, save())
+    out.saving = out.burning = False
+    return record, sectors, save
+
+
+def _write(args, out, drive, session, what, disc, sectors, kbps, x, way):
+    """The burn itself, and what it shows while it runs. Returns how it went, and what a burn
+    that checks itself has found."""
     picture = BurnPicture(sectors) if args.events else None
+    one_x, said = writer.one_x(disc["kind"]), set()
 
     def stage(name):
         out.end_progress()
         out.saving = name == "close"                # everything is written, so stopping would only spoil it
         out.burning = True
         out.event("stage", stage=name)
-        out.say({"prepare": "Getting the laser ready", "write": "Writing", "close": "Closing the disc"}[name])
+        if name not in said:
+            said.add(name)
+            out.say({"prepare": "Getting the laser ready", "write": "Writing", "close": "Closing the disc"}[name])
 
     def show(running, new):
         at, recent = running.written, running.steps[-20:]
@@ -328,26 +393,18 @@ def _burn(args, out, drive, session, what, copy):
     def wait(share):
         if share:
             out.progress(share, "closing")
-    result = writer.run(session, disc, sectors, what.source, kbps, way, stage, show, wait)
-    out.end_progress()
-    out.saving = True
-    stats = writer.stats_of(result, disc["kind"])
-    record["disc"]["blocks"] = result.written
-    record.update(burn=stats, pauses=result.pauses[:200], stopped=result.stopped,
-                  speed={"requested_x": x, "offered_x": [x for x, _kbps in writer.offered_speeds(disc)],
-                         "text": _write_speed_text(x, stats)})
-    if not args.simulate and not result.stopped and disc["profile"] in writer.PLUS_R and writer.fits(session, sectors):
-        record["disc"]["book_type"] = booktype.of(session)
-    record["summary"] = _burn_summary(record)
-    out.say(record["summary"])
-    _say_changed(out, what)
-    base = report.base_name(args.out_dir, "burn")
 
-    def save():
-        return report.save_burn(base, record, result.steps)
-    finish(out, record, save())
-    out.saving = out.burning = False
-    return record, sectors, save
+    def checked(found):
+        if not found:
+            out.end_progress()
+            out.event("stage", stage="count")
+            return
+        out.event("checked", check=found, share=round(found["until"] / sectors, 4))
+        if found.get("score") is not None:
+            out.hint(f"  {gb(found['until'])}: error score {found['score']:.0f}, burned at {found['x']:g}x")
+    check = careful.Check(session, disc, drive.vendor, x, checked, out.say) if args.careful else None
+    return writer.run(session, disc, sectors, what.source, kbps, way, stage, show, wait,
+                      careful.stops_for(sectors) if check else (), check), check
 
 
 def _ask_book_type(args, out, session, drive, disc):
@@ -375,6 +432,8 @@ def _burn_summary(record):
         text += f", at {stats['average']['x']:g}x on average"
     if disc.get("book_type") and not record["simulated"] and disc.get("profile") in writer.PLUS_R:
         text += f". The disc calls itself a {disc['book_type']}"
+    if record.get("careful"):
+        text += f". {record['careful']['summary'].rstrip('.')}"
     return text + "."
 
 
@@ -428,7 +487,7 @@ def cmd_writetest(args, out):
                 if r["ok"] and r["sustained_x"] else f"  failed: {r.get('problem', 'no speed measured')}")
     _drive, session = take(args, out)
     with session, burn.awake():
-        result = burn.write_test(session, _disc_to_write(session), out.say, speeds, args.mb, each)
+        result = burn.write_test(session, disc_to_write(session), out.say, speeds, args.mb, each)
     out.event("done", result=result)
     out.say(f"Fastest speed without trouble: {result['recommended_x']:g}x" if result["recommended_x"]
             else "No speed went without trouble.")

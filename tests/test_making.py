@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 from test_burning import WithDisc  # noqa: E402
 from test_pittools import SRC, connect  # noqa: E402
 
-from pittools import booktype, build, drive, files, images, mmc, video, writer  # noqa: E402
+from pittools import bench, booktype, build, drive, files, images, mmc, video, writer  # noqa: E402
 
 SECTOR = 2048
 
@@ -626,6 +626,9 @@ class TestCopying(WithDisc):
     def setUp(self):
         super().setUp()
         self.copy = os.path.join(self.folder, "copy.iso")
+        patcher = mock.patch.object(bench, "mark_slow")         # or a busy computer looks like a bad disc
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def copying(self, *args, content=None, **env):
         with open(self.disc, "wb") as f:

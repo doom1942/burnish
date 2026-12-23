@@ -37,7 +37,7 @@ mkdir -p build/tour/PitGlyph/Scans
 MACSCSI=$root/build/macscsi-fake FAKE_BLOCKS=8192 "$command" quality --out-dir build/tour/PitGlyph/Scans >/dev/null
 
 # A Plextor, because the app can show the most with one. Once it has opened, another disc goes in
-MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 \
+MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
     FAKE_DISC_FILE=$root/build/tour/disc PITTOOLS_TOUR=$root/build/tour PITTOOLS_TOUR_IMAGE=$root/build/tour/holiday.iso \
     "$app/Contents/MacOS/PitTools"
 # The one of PitGlyph, a full scan, one that was stopped, a quick one, one after the burn, and one that was cut
@@ -52,7 +52,7 @@ hdiutil attach build/tour/made.iso -nobrowse -readonly -mountpoint build/tour/mo
 diff -r build/tour/files build/tour/mounted/files
 cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
-rm -rf build/tour/disc build/tour/disc.2 build/tour/files build/tour/*.iso build/tour/mounted
+rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
 
 # The command line tool inside the app, by its own name and through a link
 ln -sf "$(cd "$(dirname "$command")" && pwd)/pittools" build/pittools-link

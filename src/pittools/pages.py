@@ -21,6 +21,7 @@ from .picture import (
     BurnPicture,
     ScanPicture,
     TransferPicture,
+    column_of,
     jitter_lines,
     jitter_spread,
 )
@@ -219,8 +220,9 @@ def chart(title, note, end, lines=(), bars=None, limit=None, floor=0, height=150
         out.append(f'<path d="{path}" fill="none" stroke="{colour}" stroke-width="2" '
                    f'stroke-linejoin="round" stroke-linecap="round"/>')
     for colour, pts in dots:
+        radius = 2.5 if len(pts) > 100 else 4
         out.append(f'<g fill="{colour}" fill-opacity=".55">' + "".join(
-            f'<circle cx="{LEFT + share * span:.1f}" cy="{y(v):.1f}" r="2.5"/>' for share, v in pts) + "</g>")
+            f'<circle cx="{LEFT + share * span:.1f}" cy="{y(v):.1f}" r="{radius}"/>' for share, v in pts) + "</g>")
     if lost:
         path = "".join(f"M{x(c):.1f},{TOP}V{base}" for c in sorted(lost))
         out.append(f'<path d="{path}" stroke="var(--lost)" stroke-width="2"/>')
@@ -476,6 +478,7 @@ def burn_page(record, steps):
         if picture.buffer:
             charts += chart("Drive buffer", f"never below {stats['lowest_buffer_pct']}%", end,
                             lines=[("var(--first)", picture.buffer)], floor=95, unit=" (%)", height=110, tip=tip)
+    charts += _checked_on_the_way(record.get("careful"), end)
 
     def seconds(value):
         return None if value is None else f"{value / 60:.1f} minutes" if value >= 90 else f"{value:g} seconds"
@@ -498,6 +501,23 @@ def burn_page(record, steps):
             "is. Only a scan can tell that.</p></section>")
     title = "Failed burn" if record.get("stopped") else "Simulated burn" if record.get("simulated") else "Burned disc"
     return _page(title, record["summary"], body)
+
+
+def _checked_on_the_way(careful, end):
+    """What a burn that checked itself has found: a level piece of line for each stretch."""
+    line, tip = {}, {}
+    for c in (careful or {}).get("checks", ()):
+        if "score" in c:
+            said = [f"error score {c['score']:.0f}, burned at {c['x']:g}x",
+                    *(f"{name} {num(c[key]['average'], 2)} on average, worst {c[key]['max']:,}"
+                      for key, name in (("pi_errors", "PI errors"), ("pi_failures", "PI failures")) if key in c)]
+            for column in range(column_of(c["start"], end), column_of(c["until"] - 1, end) + 1):
+                line[column], tip[column] = c["score"], [*said, _where(column, end)]
+    notes = "".join(f"<p>{html.escape(text)}</p>" for text in (careful or {}).get("notes", ()))
+    if not line:
+        return notes
+    return chart("Checked on the way", "error score of each stretch. 100 is about the limit", end,
+                 lines=[("var(--second)", line)], limit=100, floor=101, height=110, tip=tip) + notes
 
 
 def blank_page(record, samples):
@@ -526,6 +546,50 @@ def blank_page(record, samples):
             "badly made has more of them. The figures are the drive's own. They have no unit and no agreed limit, so "
             "compare blanks in the same drive.</p></section>")
     return _page("Blank disc", record["summary"], body)
+
+
+def tune_page(record):
+    """What a test burn has shown."""
+    learned, end = record["learned"], record["end"]
+    lines, dots, names, tip = [], [], "", {}
+    speeds = [w for w in learned["ways"] if not w["switches"]]
+    for way, colour in zip(speeds, ("var(--first)", "var(--second)", "var(--speed)", "var(--ink)")):
+        steps = COLUMNS // (len(way["curve"]) - 1)
+        line = {min(COLUMNS - 1, i * steps): v for i, v in enumerate(way["curve"])}
+        mine = [s for s in record["stripes"] if record["ways"][s["way"]]["name"] == way["name"]]
+        lines.append((colour, line))
+        dots.append((colour, [(s["at"], s["score"]) for s in mine]))
+        names += f'<span><i style="background:{colour}"></i>{html.escape(way["name"])}</span>'
+        for column, value in line.items():
+            tip.setdefault(column, [_where(column, end)]).append(f"{way['name']}: {value:.0f}")
+    drawn = chart("Error score", "each dot is a stripe that was burned at that speed. 100 is about the limit", end,
+                  lines=lines, dots=dots, limit=100, floor=101, height=240, tip=tip)
+    drawn += f'<div class="names">{names}</div>'
+
+    def counted(way, key, places):
+        found = way[key]
+        return f"{num(found['average'], places)} on average, worst {found['max']:,}" if found else ""
+    rows = _grid_table(["", "Error score", "PI errors", "PI failures", "Really burned at", "A full disc takes"], (
+        (w["name"], f"{w['score']:.0f}", counted(w, "pi_errors", 0), counted(w, "pi_failures", 2),
+         " to ".join(dict.fromkeys(f"{x:.1f}x" for x in w["real_x"] or ())),
+         f"{w['minutes']:.0f} minutes" if w["minutes"] else "") for w in learned["ways"]))
+    notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
+    said = [s["text"] for s in learned["switches"]] + record.get("notes", [])
+    more = "".join(f"<p>{html.escape(text)}</p>" for text in said)
+    together = record.get("together")
+    if together:
+        more += (f"<p><b>Together with earlier ones, that is {together['tests']} test burns: "
+                 f"{html.escape(together['verdict']['title'])}.</b> {html.escape(together['verdict']['reason'])}</p>")
+    more = f"<section><h2>Also</h2>{more}</section>" if more else ""
+    about = _about({**record, "disc": {**record["disc"], "blocks": end}})
+    body = (f"{notice}{drawn}<section><h2>How each came out</h2>{rows}</section>{more}"
+            f'<section><h2>Details</h2>{_table([*about, ("Stripes", len(record["stripes"]))])}</section>'
+            '<section class="soft"><p style="max-width:70ch">The error score puts PI errors and PI failures together. '
+            "0 is perfect. 100 is about as much as a player should have to cope with: PI errors at their limit on "
+            "average, or one PI failure in every block. The lines allow for where on the disc each stripe was, which "
+            "makes as much of a difference as the speed. A difference only counts if the chance that there is none is "
+            "below 5%, for all comparisons together.</p></section>")
+    return _page(record["verdict"]["title"], record["verdict"]["reason"], body)
 
 
 def check_page(record):
