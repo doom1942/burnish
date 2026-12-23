@@ -43,7 +43,7 @@ jobs:
       - name: The whole tour
         if: always()
         run: |
-          FAKE_MAKER=plextor make app-test 2>&1 | tail -60
+          make app-test 2>&1 | tail -60
       - if: always()
         run: |
           show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }

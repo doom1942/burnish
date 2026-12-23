@@ -220,8 +220,9 @@ def chart(title, note, end, lines=(), bars=None, limit=None, floor=0, height=150
         out.append(f'<path d="{path}" fill="none" stroke="{colour}" stroke-width="2" '
                    f'stroke-linejoin="round" stroke-linecap="round"/>')
     for colour, pts in dots:
+        radius = 2.5 if len(pts) > 100 else 4
         out.append(f'<g fill="{colour}" fill-opacity=".55">' + "".join(
-            f'<circle cx="{LEFT + share * span:.1f}" cy="{y(v):.1f}" r="2.5"/>' for share, v in pts) + "</g>")
+            f'<circle cx="{LEFT + share * span:.1f}" cy="{y(v):.1f}" r="{radius}"/>' for share, v in pts) + "</g>")
     if lost:
         path = "".join(f"M{x(c):.1f},{TOP}V{base}" for c in sorted(lost))
         out.append(f'<path d="{path}" stroke="var(--lost)" stroke-width="2"/>')

@@ -150,6 +150,7 @@ class TestLearning(unittest.TestCase):
                                                       "6x with switch B on", "6x with switch C on"])
         good = learn.work_out([made_up(ways, lambda way, at: -1.0 if way.switches == 2 else 0)])
         self.assertEqual(good["best"]["switches"], ["a"])
+        self.assertEqual(good["best"]["name"], f"{good['best']['x']:g}x with switch A on")
         self.assertIn("with switch A on", good["verdict"]["title"])
         self.assertRegex(good["switches"][0]["text"], r"^Switch A on: [56]\d% fewer errors\.$")
         self.assertIn("no clear difference", good["switches"][1]["text"])
@@ -194,7 +195,7 @@ class TestLearning(unittest.TestCase):
             self.assertAlmostEqual(way["score"], score, delta=0.05 * score)
         self.assertEqual(found["verdict"]["title"], "No clear winner")
         self.assertIn("other discs may suit this drive better", found["verdict"]["reason"])
-        self.assertEqual(found["best"], {"x": 3.0, "switches": []})
+        self.assertEqual(found["best"], {"x": 3.0, "switches": [], "name": "3x"})
         self.assertTrue(all("no clear difference" in s["text"] for s in found["switches"]), found["switches"])
 
     def test_words(self):
@@ -331,7 +332,7 @@ class TestTestBurns(Small):
                 self.assertEqual((code, err), (0, ""))
                 self.assertIn("Burns best at 4x. 6x leaves 2", out)
                 record = self.result("tune")
-                self.assertEqual(record["learned"]["best"], {"x": 4.0, "switches": []})
+                self.assertEqual(record["learned"]["best"], {"x": 4.0, "switches": [], "name": "4x"})
                 self.assertEqual((len(record["stripes"]), record["stopped"], record["notes"]), (36, None, []))
                 # A disc that cannot be used again is closed, so that any drive can read it
                 self.assertEqual(os.path.exists(self.disc + ".open"), kind == "dvd")

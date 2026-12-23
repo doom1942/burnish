@@ -168,7 +168,7 @@ struct TestBurnView: View {
     }
 
     private func heading(_ name: String, _ meaning: String) -> some View {
-        Text(name).foregroundStyle(.secondary).help(meaning)
+        Text(name).foregroundStyle(.secondary).fixedSize().help(meaning)
     }
 
     private func name(_ name: String, _ ways: [Way]) -> some View {
@@ -207,7 +207,7 @@ struct TestBurnView: View {
     }
 
     @ViewBuilder private func figures(_ record: JSON, _ ways: [Way]) -> some View {
-        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 5) {
+        Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 5) {
             GridRow {
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 heading("Score", "0 is perfect. 100 is about as many errors as a player should have to cope with.")

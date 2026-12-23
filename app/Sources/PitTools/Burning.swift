@@ -527,7 +527,7 @@ private struct BurnOptions: View {
                 GridRow {
                     Text("Speed").foregroundStyle(.secondary)
                     Picker("Speed", selection: $model.plan.speed) {
-                        if let x = model.plan.disc?.known.best.x.double { Text("Best known: \(x.short)x").tag(BurnPlan.best) }
+                        if let best = model.plan.disc?.known.best.name.string { Text("Best known: \(best)").tag(BurnPlan.best) }
                         Text("Fastest").tag(0.0)
                         ForEach(speeds, id: \.self) { Text("\($0.short)x").tag($0) }
                     }
@@ -581,10 +581,6 @@ private struct BurnOptions: View {
             if let problem = model.plan.noSimulation {
                 Text(problem).foregroundColor(Ink.bad).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array((model.plan.disc?.info.switches.array ?? []).enumerated()), id: \.offset) { _, item in
-                Toggle(item.name.string ?? "", isOn: has(item.key.string ?? ""))
-                    .help((item.text.string ?? "") + " It is put back after the burn.")
-            }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow {
                     Text("Book type").foregroundStyle(.secondary)
@@ -603,6 +599,13 @@ private struct BurnOptions: View {
                             .frame(width: 90)
                             .help("How many sectors go on the first layer, as a multiple of 16. With 0 it is half of them.")
                     }
+                }
+            }
+            if model.hasSwitches {
+                Text("The drive’s own switches").foregroundStyle(.secondary).padding(.top, 4)
+                    .help("Settings that this drive has, but that its maker does not document. They are put back after the burn.")
+                ForEach(Array((model.plan.disc?.info.switches.array ?? []).enumerated()), id: \.offset) { _, item in
+                    Toggle(item.name.string ?? "", isOn: has(item.key.string ?? "")).help(item.text.string ?? "")
                 }
             }
         }

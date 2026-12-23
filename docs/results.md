@@ -125,6 +125,8 @@ are not telling you about the disc.
 
 ## Benchmark
 
+<img src="images/benchmark.png" width="75%" alt="The Benchmark screen: read speed across the disc and a plot of seek times">
+
 - **Read speed** is in x and in MB/s. 1x is 1.385 MB/s for a DVD, 0.15 MB/s for a CD
   and 4.5 MB/s for a Blu-ray disc. Most drives turn the disc at a constant rate, so
   the speed rises towards the edge. Sudden dips are places the drive had trouble with.

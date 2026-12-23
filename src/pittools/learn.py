@@ -221,6 +221,7 @@ def work_out(tests):
               "against": [{"x": x, "ratio": round(r[0], 3), "sure": r[1] > 1 or r[2] < 1} for x, r in against.items()]}
     if helps:
         result["best"]["switches"] = [min(helps, key=lambda e: e["ratio"])["key"]]
+    result["best"]["name"] = switches.way_name(best, switches.named(result["best"]["switches"]))
     result["verdict"] = _verdict(result, plain, best, against, keeps_speed(stripes))
     return result
 

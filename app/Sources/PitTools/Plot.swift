@@ -187,9 +187,10 @@ struct Plot: View {
                 }
                 pen.stroke(path, colour, width: 2)
             case .dots(let points, let colour):
+                let radius = points.count > 100 ? 2.2 : 3.8
                 for point in points {
                     let x = box.minX + point.share * box.width, y = height(point.value)
-                    path.addEllipse(in: CGRect(x: x - 2.2, y: y - 2.2, width: 4.4, height: 4.4))
+                    path.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
                 }
                 pen.fill(path, colour.opacity(0.7))
             }

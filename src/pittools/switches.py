@@ -29,7 +29,7 @@ PAGE = 0x30
 class Switch(NamedTuple):
     key: str            # what the command line calls it
     bit: int
-    name: str
+    name: str           # with what it may be, if that is not certain
     text: str
     phrase: str         # for the middle of a sentence, when it is not as usual
 
@@ -38,13 +38,13 @@ SWITCHES = (
     Switch("smartburn-off", 0x20, "SmartBurn off",
            "SmartBurn has the drive slow down by itself when it runs into trouble. It is on unless you turn it off.",
            "SmartBurn off"),
-    Switch("a", 0x02, "Switch A",
+    Switch("a", 0x02, "Switch A (HyperTuning?)",
            "Not documented. Probably HyperTuning: the drive works out how to burn this disc before it starts.",
            "switch A on"),
-    Switch("b", 0x04, "Switch B",
+    Switch("b", 0x04, "Switch B (Online HyperTuning?)",
            "Not documented. Probably Online HyperTuning: the drive goes on adjusting that while it burns.",
            "switch B on"),
-    Switch("c", 0x08, "Switch C",
+    Switch("c", 0x08, "Switch C (OverSpeed?)",
            "Not documented. Probably OverSpeed: the drive offers faster speeds than the disc was made for.",
            "switch C on"),
 )
