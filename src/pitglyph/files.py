@@ -152,7 +152,7 @@ class _Iso(_System):
         if not plain:
             return None
         root = self._place(plain[156:190])
-        self.label = plain[40:72].decode("ascii", "replace").strip()
+        self.label = plain[40:72].decode("ascii", "replace").strip("\0 ")       # filled up with either
         first = self.cache.read(root[0], mmc.SECTOR)
         extra = first[34:first[0]]
         if extra[:2] == b"SP" and extra[4:6] == b"\xbe\xef":

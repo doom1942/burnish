@@ -777,6 +777,14 @@ class TestFiles(WithDisc):
                 self.assertEqual({k: v for k, v in found.items() if v != inside.get(k)}, {})
                 self.assertEqual(set(found), set(inside))
 
+    def test_a_name_that_is_filled_up_with_zeros(self):
+        """As hdiutil does. The standard wants spaces."""
+        image, _inside = self.make(False)
+        with open(image, "r+b") as f:
+            f.seek(16 * 2048 + 40)
+            f.write(b"HOLIDAY".ljust(32, b"\0"))
+            self.assertEqual(files.read_tree(files.ImageReader(f), os.path.getsize(image) // 2048).label, "HOLIDAY")
+
     def test_a_disc_made_by_a_mac(self):
         """UDF 2.50 keeps its directories in a partition of their own. Made with newfs_udf on macOS 15."""
         with gzip.open(os.path.join(HERE, "discs", "udf-2.50.img.gz")) as f:
