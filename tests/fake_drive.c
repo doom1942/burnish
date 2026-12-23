@@ -13,7 +13,8 @@
  *
  * FAKE_MAKER chooses whose way of reporting errors the drive uses: plextor, benq,
  * nec, asus, pioneer or lg. Unset means Lite-On's, and older is a Lite-On that
- * wants its older commands for CDs.
+ * wants its older commands for CDs. plextor is a PX-716. plextor760 is a PX-760, which does not
+ * count errors here, but makes write strategies when it is asked to.
  * FAKE_DISC chooses the disc: dvd (default, a DVD-RW), dvd-r, dvd-rdl, dvd+r, dvd+rw,
  * dvd+rdl, cd (a CD-R), cdaudio, cdrw or bd.
  * FAKE_BLOCKS sets its size in 2048-byte sectors (default 65536).
@@ -108,6 +109,7 @@ static int made_by(const char *maker) {
 /* The name in an INQUIRY: 8 letters for the maker, 16 for the model, 4 for the firmware. */
 static const char *drive_name(void) {
     return made_by("plextor") ? "PLEXTOR DVDR   PX-716A  FAKE" : made_by("benq") ? "BENQ    DVD DD DW1640   FAKE" :
+           made_by("plextor760") ? "PLEXTOR DVDR   PX-760A  FAKE" :
            made_by("nec") ? "_NEC    DVD_RW ND-4550A FAKE" : made_by("asus") ? "ASUS    DRW-1612BL      FAKE" :
            made_by("pioneer") ? "PIONEER DVD-RW  DVR-112 FAKE" : made_by("older") ? "PLDS    DVD-RW DS8A5SH  FAKE" :
            made_by("lg") ? "HL-DT-STBD-RE BU40N     FAKE" : "ASUS    SDRW-08D2S-U    FAKE";
@@ -513,7 +515,7 @@ static void own_add(uint8_t type, const char *code, uint8_t x) {
 static int own_mode(void) {
     const char *path = getenv("FAKE_OWN");
     FILE *f = own.mode < 0 && path ? fopen(path, "rb") : NULL;
-    if (!made_by("plextor")) return 1;
+    if (!made_by("plextor") && !made_by("plextor760")) return 1;
     if (f && fread(&own, sizeof own, 1, f) != 1) own.mode = -1;
     if (f) fclose(f);
     if (own.mode < 0) {
@@ -522,20 +524,21 @@ static int own_mode(void) {
     }
     return own.mode;
 }
-/* This is a PX-716, so it only knows the modes off and auto. */
+/* A PX-716 only knows the modes off and auto, and makes no strategy when it is asked to. */
 static int own_command(const uint8_t *c, const uint8_t *d, size_t cap, uint8_t *r, size_t *len, size_t *asked,
                        uint8_t sense[18]) {
-    if (!made_by("plextor") || (c[0] != 0xE4 && c[0] != 0xE5)) return NOT_MINE;
+    int newer = made_by("plextor760"), mode = c[2] & 15;
+    if ((!made_by("plextor") && !newer) || (c[0] != 0xE4 && c[0] != 0xE5)) return NOT_MINE;
     own_mode();
     *asked = (size_t)(c[9] << 8 | c[10]);
     if (c[0] == 0xE4 && !c[1]) {
-        if (c[2] & 0x10 && (c[2] & 15) < 2) own.mode = c[2] & 15;
+        if (c[2] & 0x10 && (mode < 2 || (newer && (mode == 4 || mode == 8)))) own.mode = mode;
         r[2] = (uint8_t)own.mode; *len = 8;
     } else if (c[0] == 0xE4 && c[1] == 2 && !c[2]) {
         *len = 8 + 32 * (size_t)own.count;
         put16(r, (uint32_t)*len - 2); r[6] = (uint8_t)own.count; r[7] = 32;
         memcpy(r + 8, own.entry, 32 * (size_t)own.count);
-    } else if (c[0] == 0xE4 && c[1] == 4 && c[2] & 1) {
+    } else if (newer && c[0] == 0xE4 && c[1] == 4 && c[2] & 1) {
         if (!fault("blank") || (profile() != 0x1B && profile() != 0x11)) return check_condition(sense, 5, 0x30, 0);
         own_add(profile() == 0x1B ? 0xA1 : 0x25, profile() == 0x1B ? "FAKEDISCR01" : "FAKEDISC0001", 8);
         keep_busy(1, c[2] & 4 ? 600 : 90);

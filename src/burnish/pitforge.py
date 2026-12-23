@@ -276,7 +276,7 @@ def cmd_strategies(args, out):
         raise DriveError("only a Plextor PX-716, PX-755 or PX-760 is known to make write strategies of its own")
     with session, burn.awake():
         out.event("opening", drive=drive.name)
-        own, new = strategies.Strategies(session), []
+        own, new = strategies.Strategies(session, drive.product), []
         if args.mode:
             own.set_mode(args.mode)
         for number, on in ((args.on, True), (args.off, False)):
@@ -292,7 +292,7 @@ def cmd_strategies(args, out):
                 raise DriveError(problem)
             out.say(f"Making a write strategy for {disc_line(disc)}. "
                     + ("That writes on the disc, and takes a while." if args.create == "full" else
-                       "That takes a few minutes."))
+                       "Nothing is written for that, and it takes a few minutes."))
             out.event("stage", stage="strategy")
             out.burning = True
             new = own.create(args.create == "full", args.add, lambda seconds: out.progress(
@@ -301,7 +301,8 @@ def cmd_strategies(args, out):
             out.end_progress()
             out.say(f"The drive has {'a new strategy for this kind of disc' if new else 'not made a new strategy'}.")
         rows = own.list()
-    out.event("strategies", mode=own.mode, modes=strategies.MEANINGS, strategies=rows, new=new)
+    out.event("strategies", mode=own.mode, modes=[[name, strategies.MEANINGS[name]] for name in own.modes],
+              on_request=own.on_request, strategies=rows, new=new)
     if args.json:
         print(json.dumps({"mode": own.mode, "strategies": rows}, indent=2))
         return 0
@@ -348,12 +349,11 @@ def cmd_share(args, out):
 
 def cmd_database(args, out):
     """What is in the shared database."""
-    if args.update or args.update_if_old:
-        fetched = shared.update(args.update_if_old)
-        if fetched and not args.json:
-            out.say("Fetched what others have found.")
+    fetched = (args.update or args.update_if_old) and shared.update(args.update_if_old)
+    if fetched and not args.json:
+        out.say("Fetched what others have found.")
     data = shared.load()
-    out.event("database", database=data, page=shared.PAGE)
+    out.event("database", database=data, page=shared.PAGE, fetched=bool(fetched))
     if args.json:
         print(json.dumps(data, indent=2))
         return 0

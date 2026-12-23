@@ -392,7 +392,8 @@ def _burn(args, out, drive, session, what, copy):
     if args.copies > 1:
         record["copy"] = [copy, args.copies]
     one_x = writer.one_x(disc["kind"])
-    out.event("start", record=record, columns=COLUMNS, requested_x=parts[0][2], mb_s_1x=round(one_x / 1000, 4))
+    out.event("start", record=record, columns=COLUMNS, requested_x=parts[0][2], mb_s_1x=round(one_x / 1000, 4),
+              parts=[[start, x] for start, _kbps, x in parts])
     with _switched(session, bits) as make_sure:
         if target["erases_first"]:
             out.say("Erasing the disc first")

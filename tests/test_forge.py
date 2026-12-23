@@ -826,9 +826,11 @@ class TestStrategies(Small):
         self.assertIn("   2  on   DVD-R  TTG02         8x, used 2 times\n", listed)
         told = json.loads(self.ask("--json"))
         self.assertEqual((told["mode"], [s["code"] for s in told["strategies"]]), ("auto", ["RITEK   R04", "TTG02"]))
-        event = next(e for e in self.events("strategies")[1] if e["event"] == "strategies")
-        self.assertEqual((event["mode"], len(event["strategies"]), sorted(event["modes"])),
-                         ("auto", 2, ["auto", "forced", "off", "on"]))
+        for maker, modes in (("plextor", ["off", "auto"]), ("plextor760", ["off", "auto", "forced", "on"])):
+            self.put_in("dvd+r", FAKE_MAKER=maker)
+            event = next(e for e in self.events("strategies")[1] if e["event"] == "strategies")
+            self.assertEqual((event["mode"], len(event["strategies"]), [name for name, _meaning in event["modes"]]),
+                             ("auto", 2, modes))
 
     def test_changing_them(self):
         self.assertIn("Mode: off. The drive only uses those in its firmware", self.ask("--mode", "off"))
@@ -837,10 +839,14 @@ class TestStrategies(Small):
         self.assertNotIn("RITEK", self.ask("--delete", "1", "--yes"))
         self.assertIn("It has made none", self.ask("--delete", "2", "--yes"))
         self.assertIn("Mode: off", self.ask(), "the drive forgot it")
-        self.assertIn("probably does not know forced", self.cli("strategies", "--mode", "forced")[2])
+        self.assertIn("only knows off and auto", self.cli("strategies", "--mode", "forced")[2])
         self.assertIn("no strategy 7", self.cli("strategies", "--on", "7")[2])
+        self.assertIn("only makes strategies by itself", self.cli("strategies", "--create", "quick", "--yes")[2])
+        self.put_in("dvd+r", FAKE_MAKER="plextor760")
+        self.assertIn("Mode: forced. The drive makes a new one for every disc", self.ask("--mode", "forced"))
 
     def test_making_one(self):
+        self.put_in("dvd+r", FAKE_MAKER="plextor760", FAKE_OWN=self.own)
         for how in ("quick", "full"):
             out = self.ask("--create", how, "--yes")
             self.assertIn("Making a write strategy for DVD+R, FAKEDISC-R01-001", out)
@@ -852,9 +858,9 @@ class TestStrategies(Small):
             self.assertEqual([s["number"] for s in found], [3, 4])
         self.assertFalse(os.path.exists(self.disc), "something was burned")
         self.assertIn("Add --yes", self.cli("strategies", "--create", "quick")[2])
-        self.put_in("dvd", FAKE_MAKER="plextor")
+        self.put_in("dvd", FAKE_MAKER="plextor760")
         self.assertIn("with a DVD+R or a DVD-R", self.cli("strategies", "--create", "quick", "--yes")[2])
-        self.put_in("dvd+r", FAKE_MAKER="plextor")
+        self.put_in("dvd+r", FAKE_MAKER="plextor760")
         self.fill()
         self.assertIn("with a blank disc", self.cli("strategies", "--create", "quick", "--yes")[2])
 

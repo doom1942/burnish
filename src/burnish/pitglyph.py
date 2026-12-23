@@ -21,6 +21,7 @@ from . import (
     report,
     scan,
     shared,
+    strategies,
     switches,
     warmth,
     writer,
@@ -69,7 +70,8 @@ def cmd_list(args, out):
     drives = []
     for d in list_drives():
         points = mount_points(d.bsd) if d.bsd else []
-        drives.append({**d._asdict(), "name": d.name, "mounted_at": points[0] if points else None})
+        drives.append({**d._asdict(), "name": d.name, "mounted_at": points[0] if points else None,
+                       "makes_strategies": strategies.may_have_them(d.vendor, d.product)})
     if args.events:
         out.event("drives", drives=drives)
         return 0

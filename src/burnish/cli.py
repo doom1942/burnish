@@ -202,13 +202,14 @@ def build_parser():
     c.add_argument("--out-dir", help="where to save the result (default: with those of the app, where burns look)")
     c.add_argument("--yes", action="store_true", help="required: this burns the disc six times")
     c = command("strategies", pitforge.cmd_strategies, "write strategies that a Plextor PX-716, 755 or 760 has made")
-    c.add_argument("--mode", choices=tuple(strategies.MODES), help="how the drive uses them. Only the last two of "
-                   "those models know forced and on")
+    c.add_argument("--mode", choices=tuple(strategies.MODES), help="how the drive uses them. A PX-716 only knows off "
+                   "and auto")
     c.add_argument("--on", type=int, metavar="N", help="use this one")
     c.add_argument("--off", type=int, metavar="N", help="do not use this one")
     c.add_argument("--delete", type=int, metavar="N", help="delete this one")
     c.add_argument("--create", choices=("quick", "full"),
-                   help="have it make one for the blank DVD+R or DVD-R in it. A full one uses up the disc")
+                   help="have a PX-755 or PX-760 make one for the blank DVD+R or DVD-R in it. A quick one only "
+                        "simulates writing. A full one uses up the disc")
     c.add_argument("--add", action="store_true", help="keep the ones that it has for this kind of disc")
     c.add_argument("--json", action="store_true")
     c.add_argument("--yes", action="store_true", help="required for --create and --delete")

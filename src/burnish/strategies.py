@@ -5,14 +5,16 @@
 
 A write strategy is the shape of the laser's pulses for one kind of disc. Every drive has
 them in its firmware. The PX-716, PX-755 and PX-760 can also work one out by trying it on a
-disc, and keep up to 31 of those. They are the only drives known to do that when a program
-asks. The commands are the ones that QPxTool sends. Nobody has tried them on a real drive
-with Burnish yet.
+disc, and keep up to 31 of those. The PX-716 only does that by itself, after it has burned a
+disc that it does not know a few times. The other two also do it when a program asks. The
+commands are the ones that QPxTool sends. Nobody has tried them on a real drive with Burnish
+yet.
 
   E4 00 [10h + mode]      the mode, and how to change it
   E4 02                   the list, 32 bytes for each
-  E4 04 [how]             make one for the disc in the drive. 1 is quick and 5 full. 2 more adds
-                          it to those there are for this disc, and does not replace them
+  E4 04 [how]             make one for the disc in the drive. 1 is quick, which only simulates
+                          writing, and 5 full. 2 more adds it to those there are for this disc,
+                          and does not replace them
   E5 02                   turn one on or off, or delete it
 """
 
@@ -23,6 +25,7 @@ from . import mmc, writer
 from .drive import DriveError
 
 MODELS = re.compile(r"PX-7(16|55|60)")
+ON_REQUEST = re.compile(r"PX-7(55|60)")
 MODES = {"off": 0, "auto": 1, "forced": 4, "on": 8}
 MEANINGS = {"off": "only uses those in its firmware",
             "auto": "uses its own where there is one, and makes one for a disc that it does not know",
@@ -43,10 +46,13 @@ def _command(session, code, *parts, alloc=0, data=b""):
 
 
 class Strategies:
-    """Those of one drive. Raises DriveError if it does not know what is meant."""
+    """Those of one drive. Raises DriveError if it does not know what is meant. `on_request` is
+    whether it makes one when it is asked to, and `modes` what it knows."""
 
-    def __init__(self, session):
+    def __init__(self, session, model=""):
         self.session = session
+        self.on_request = bool(ON_REQUEST.search(model))
+        self.modes = tuple(MODES) if self.on_request else ("off", "auto")
         self.mode = self.ask_mode()
 
     def ask_mode(self, wanted=None):
@@ -60,9 +66,11 @@ class Strategies:
         return name
 
     def set_mode(self, wanted):
+        if wanted not in self.modes:
+            raise DriveError(f"this drive only knows {' and '.join(self.modes)}")
         self.mode = self.ask_mode(wanted)
         if self.mode != wanted:
-            raise DriveError(f"the drive stays on {self.mode}, so it probably does not know {wanted}")
+            raise DriveError(f"the drive stays on {self.mode}")
 
     def list(self):
         """[{"number", "disc", "code", "x", "on", "used"}]. "used" is how often."""
@@ -86,6 +94,9 @@ class Strategies:
 
     def create(self, full=False, add=False, on_wait=lambda seconds: None):
         """Have the drive make one for the blank disc in it. Returns those that are new."""
+        if not self.on_request:
+            raise DriveError("this drive only makes strategies by itself, once it has burned a disc that it does not "
+                             "know a few times")
         before = self.list()
         cdb = bytes([0xE4, 4, (5 if full else 1) | (2 if add else 0)]).ljust(12, b"\0")
         self.session.do(cdb, "making a strategy", direction="none", timeout_ms=120000)
