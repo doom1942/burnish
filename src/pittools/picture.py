@@ -19,7 +19,7 @@ RINGS = 40
 #        inner and outer radius of the data area in mm, sectors in one full layer
 SHAPES = {"cd": (25, 58, 359_849), "dvd": (24, 58, 2_295_104), "bd": (24, 58, 12_219_392)}
 CLASSES = [name for name, _first, _second in GRADES] + ["Poor", "Unreadable"]
-STATES = ["good", "slow", "recovered", "bad"]
+STATES = ["good", "slow", "recovered", "bad", "different"]
 
 
 def column_of(sector, end):

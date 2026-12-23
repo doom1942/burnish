@@ -397,7 +397,7 @@ class _Udf(_System):
 # --------------------------------------------------------------------------
 # bad spots
 
-PROBLEMS = ("unreadable", "over the limits", "needed a retry", "slow")     # worst first
+PROBLEMS = ("unreadable", "different", "over the limits", "needed a retry", "slow")     # worst first
 
 
 def affected(tree, spots):
