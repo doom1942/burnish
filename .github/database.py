@@ -125,7 +125,8 @@ def tables(data, today):
 adds it, and these tables are made anew. [How it works]({shared.HOME}/blob/main/docs/database.md)
 
 The error score is 0 for a perfect disc. 100 is about as much as a player should have to cope with. Scores
-from different drives cannot be compared, because every drive counts in its own way.
+from different drives cannot be compared, because every drive counts in its own way. All of this is under
+[the same licence]({shared.HOME}/blob/main/LICENSE) as Burnish.
 
 ## The best way to burn
 
