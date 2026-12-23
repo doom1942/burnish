@@ -55,8 +55,9 @@ def _benq(session, rom, double):
 
 
 def _ricoh(session, rom, double):
-    r = session.insist(bytes([0x5A, 0x08, 0x30, 0, 0, 0, 0, 0, 12, 0]), alloc=12)       # only its drives have this page
-    if not r.ok or len(r.data) < 9 or r.data[8] & 0x3F != 0x30:
+    # Its own page of settings. A Lite-On can have it too, but without the bit for underrun protection
+    r = session.insist(bytes([0x5A, 0x08, 0x30, 0, 0, 0, 0, 0, 12, 0]), alloc=12)
+    if not r.ok or len(r.data) < 11 or r.data[8] & 0x3F != 0x30 or not r.data[10] & 1:
         return False
     book = ROM if rom else PLUS_R_DL if double else PLUS_R
     return session.insist(bytes([0xF9, 0x14, book, 0xFF]).ljust(12, b"\0"), direction="none").ok

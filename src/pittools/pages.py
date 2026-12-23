@@ -484,6 +484,7 @@ def burn_page(record, steps):
                    + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
                    + "</p>" for a in record.get("after") or ())
     then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
+    then = _checked_on_the_way(record.get("careful")) + then
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
                     ("Getting the laser ready", seconds(stats["ready_s"])), ("Writing", seconds(stats["write_s"])),
@@ -498,6 +499,19 @@ def burn_page(record, steps):
             "is. Only a scan can tell that.</p></section>")
     title = "Failed burn" if record.get("stopped") else "Simulated burn" if record.get("simulated") else "Burned disc"
     return _page(title, record["summary"], body)
+
+
+def _checked_on_the_way(careful):
+    """What a burn that checked itself has found."""
+    if not careful:
+        return ""
+    rows = _grid_table(["From", "To", "Burned at", "Error score", "PI errors", "PI failures"], (
+        (mmc.size_text(c["start"]), mmc.size_text(c["until"]), f"{c['x']:g}x",
+         f"{c['score']:.0f}" if "score" in c else "not checked",
+         *(f"{num(c[key]['average'], 2)} on average, worst {c[key]['max']:,}" if key in c else ""
+           for key in ("pi_errors", "pi_failures"))) for c in careful["checks"]))
+    notes = "".join(f"<p>{html.escape(text)}</p>" for text in careful["notes"])
+    return f"<section><h2>Checked on the way</h2>{rows}{notes}</section>"
 
 
 def blank_page(record, samples):
@@ -526,6 +540,50 @@ def blank_page(record, samples):
             "badly made has more of them. The figures are the drive's own. They have no unit and no agreed limit, so "
             "compare blanks in the same drive.</p></section>")
     return _page("Blank disc", record["summary"], body)
+
+
+def tune_page(record):
+    """What a test burn has shown."""
+    learned, end = record["learned"], record["end"]
+    lines, dots, names, tip = [], [], "", {}
+    speeds = [w for w in learned["ways"] if not w["switches"]]
+    for way, colour in zip(speeds, ("var(--first)", "var(--second)", "var(--speed)", "var(--ink)")):
+        steps = COLUMNS // (len(way["curve"]) - 1)
+        line = {min(COLUMNS - 1, i * steps): v for i, v in enumerate(way["curve"])}
+        mine = [s for s in record["stripes"] if record["ways"][s["way"]]["name"] == way["name"]]
+        lines.append((colour, line))
+        dots.append((colour, [(s["at"], s["score"]) for s in mine]))
+        names += f'<span><i style="background:{colour}"></i>{html.escape(way["name"])}</span>'
+        for column, value in line.items():
+            tip.setdefault(column, [_where(column, end)]).append(f"{way['name']}: {value:.0f}")
+    drawn = chart("Error score", "each dot is a stripe that was burned at that speed. 100 is about the limit", end,
+                  lines=lines, dots=dots, limit=100, floor=20, height=240, tip=tip)
+    drawn += f'<div class="names">{names}</div>'
+
+    def counted(way, key, places):
+        found = way[key]
+        return f"{num(found['average'], places)} on average, worst {found['max']:,}" if found else ""
+    rows = _grid_table(["", "Error score", "PI errors", "PI failures", "Really burned at", "A full disc takes"], (
+        (w["name"], f"{w['score']:.0f}", counted(w, "pi_errors", 0), counted(w, "pi_failures", 2),
+         f"{w['real_x'][0]:.1f}x to {w['real_x'][1]:.1f}x" if w["real_x"] else "",
+         f"{w['minutes']:.0f} minutes" if w["minutes"] else "") for w in learned["ways"]))
+    notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
+    said = [s["text"] for s in learned["switches"]] + record.get("notes", [])
+    more = "".join(f"<p>{html.escape(text)}</p>" for text in said)
+    together = record.get("together")
+    if together:
+        more += (f"<p><b>Together with earlier ones, that is {together['tests']} test burns: "
+                 f"{html.escape(together['verdict']['title'])}.</b> {html.escape(together['verdict']['reason'])}</p>")
+    more = f"<section><h2>Also</h2>{more}</section>" if more else ""
+    about = _about({**record, "disc": {**record["disc"], "blocks": end}})
+    body = (f"{notice}{drawn}<section><h2>How each came out</h2>{rows}</section>{more}"
+            f'<section><h2>Details</h2>{_table([*about, ("Stripes", len(record["stripes"]))])}</section>'
+            '<section class="soft"><p style="max-width:70ch">The error score puts PI errors and PI failures together. '
+            "0 is perfect. 100 is about as much as a player should have to cope with: PI errors at their limit on "
+            "average, or one PI failure in every block. The lines allow for where on the disc each stripe was, which "
+            "makes as much of a difference as the speed. A difference only counts if the chance that there is none is "
+            "below 5%, for all comparisons together.</p></section>")
+    return _page(record["verdict"]["title"], record["verdict"]["reason"], body)
 
 
 def check_page(record):

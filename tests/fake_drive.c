@@ -35,6 +35,10 @@
  *   sessions a disc that was written in two goes
  *   guarded  a disc with copy protection
  *   stays    the drive says that it opens, but the disc stays in
+ *   quick    a blank DVD-RW that was only erased quickly
+ *   closed   error counts only work once the disc is finished
+ *   gaps     leaves a gap wherever a DVD+R pauses
+ *   stubborn will not change its burn switches once a burn has begun
  *   two      two identical drives are connected
  * FAKE_DISC_FILE names the file that holds what is on a rewritable or writable
  * disc. Without the file the disc is blank. Burning writes to it and erasing
@@ -44,6 +48,9 @@
  * A blank disc also has focus and tracking errors, for the makers whose drives can say so.
  * After the drive has opened, FAKE_NEXT says that somebody puts in another disc. What is on
  * that is in a file with .2 at the end of its name, and then .3 and so on.
+ * FAKE_LASER makes the errors on a burned disc depend on how it was burned: at 6x they climb
+ * towards the edge, at 2x there are more everywhere, and 4x is best. Set to a, burn switch A
+ * also halves them. What was burned how is kept in a file ending in .how.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
@@ -184,8 +191,29 @@ static uint32_t stride(void) {
     const char *s = getenv("FAKE_STRIDE");
     return s ? (uint32_t)strtoul(s, NULL, 10) : step();
 }
+/* How one block was burned: its speed in x, and 16 if switch A was on. */
+static const char *how_file(void) {
+    static char path[1024];
+    snprintf(path, sizeof path, "%s.how", disc_file());
+    return path;
+}
+static int laser_errors(uint32_t at, uint32_t noise, uint32_t *first, uint32_t *second) {
+    const char *laser = getenv("FAKE_LASER");
+    FILE *f = laser && disc_file() ? fopen(how_file(), "rb") : NULL;
+    int how = f && !fseek(f, (long)(at / 16), SEEK_SET) ? fgetc(f) : EOF;
+    if (f) fclose(f);
+    if (how == EOF || !how) return 0;
+    double across = (double)at / disc_room(), errors = 9 + 6 * across;
+    if ((how & 15) == 6) errors *= 0.9 + 3 * across * across;
+    if ((how & 15) == 2) errors *= 1.8;
+    if (how & 16 && !strcmp(laser, "a")) errors *= 0.5;
+    *first = (uint32_t)(errors * (0.7 + 0.6 * (noise & 63) / 63) + 0.5);
+    *second = errors / 60 * 256 > (noise * 37 & 255);
+    return 1;
+}
 static void count_errors(uint32_t at, uint32_t *first, uint32_t *second) {
     uint32_t noise = (at / step() * 2654435761u) >> 24;
+    if (laser_errors(at, noise, first, second)) return;
     int mark = at / 1600 == disc_blocks() / 1600 * 2 / 3;
     *first = noise % 5 + (uint32_t)((uint64_t)at * 6 / disc_blocks()) + (mark ? 45 : 0);
     *second = mark ? 2 + noise % 5 : !disc_is("cd") && noise > 248;
@@ -205,11 +233,13 @@ static int check_condition(uint8_t sense[18], int key, int asc, int ascq) {
 enum { NO_ANSWER = -1, NOT_MINE = -2 };
 
 /* What a writer can do, as features of GET CONFIGURATION: number, current, size, data. */
+static int erased = -1;         /* 1 if a DVD-RW was erased quickly. It then has to be written in one go */
+static int quickly_erased(void) { return erased < 0 ? fault("quick") : erased; }
 static size_t features(uint8_t *r, uint32_t first, int only) {
     int cd = disc_is("cd"), dvd = dash();
     struct { uint16_t number; uint8_t flags, size, data[8]; } list[] = {
         { 0x0000, 0x03, 8, { 0, profile(), 1, 0, 0, 0x10 } },
-        { 0x0021, (uint8_t)(cd || dvd), 4, { 0x01 } },          /* incremental streaming */
+        { 0x0021, (uint8_t)(cd || (dvd && !quickly_erased())), 4, { 0x01 } },     /* incremental streaming */
         { 0x002D, (uint8_t)cd, 4, { 0x46 } },                   /* CD track at once: BUF, test write, RW */
         { 0x002E, (uint8_t)cd, 4, { 0x66, 0, 0x0C, 0 } },       /* CD mastering: BUF, SAO, test write, RW */
         { 0x002F, (uint8_t)dvd, 4, { 0x46 } },                  /* DVD-R and -RW: BUF, test write, RW */
@@ -231,8 +261,15 @@ static size_t features(uint8_t *r, uint32_t first, int only) {
 static uint8_t write_page[52] = { 0x05, 0x32, 0x40, 0x05, 0x08 };
 static uint32_t write_kbps = 8310;
 static void set_write_speed(uint32_t kbps) { write_kbps = kbps >= 8310 ? 8310 : kbps >= 5540 ? 5540 : 2770; }
-static size_t mode_page(uint8_t *r, int page) {
+static int drive_switches;      /* in page 30h, as on a real SDRW-08D2S-U: it has four, and lists them first */
+static size_t mode_page(uint8_t *r, int page, int changeable) {
     if (page == 0x05) { memcpy(r, write_page, sizeof write_page); return sizeof write_page; }
+    if (page == 0x30 && made_by("")) {
+        r[0] = 0x30; r[1] = 14;
+        r[2] = changeable ? 0 : 0x2E; r[3] = changeable ? 0x2E : (uint8_t)drive_switches;
+        r[4] = r[5] = changeable ? 0xFF : 0;
+        return 16;
+    }
     if (page != 0x2A) return 0;
     r[0] = 0x2A; r[1] = 0x26; r[2] = 0x3F; r[3] = 0x17; r[4] = 0xF1; r[5] = 0x01; r[6] = 0x29;
     put16(r + 8, 11080); put16(r + 12, 1024); put16(r + 14, 11080);
@@ -247,8 +284,9 @@ static size_t mode_page(uint8_t *r, int page) {
 static struct {
     int64_t next;           /* the only sector that can be written next */
     uint32_t reserved;      /* sectors promised with RESERVE TRACK or a cue sheet */
-    int track_closed, writes, quickly_erased, formatted;
+    int track_closed, writes, formatted;
 } burn;
+static int in_steps(void) { return dash() && !(write_page[2] & 15); }
 
 /* A disc that is not finished has a file ending in .open next to it. */
 static const char *open_mark(void) {
@@ -259,6 +297,12 @@ static const char *open_mark(void) {
 static int unfinished(void) { return disc_file() && !access(open_mark(), F_OK); }
 static void begin_disc(void) { FILE *f = fopen(open_mark(), "wb"); if (f) fclose(f); }
 static void finish_disc(void) { unlink(open_mark()); memset(&burn, 0, sizeof burn); }
+static void note_how(int64_t lba, uint32_t count) {
+    FILE *f = getenv("FAKE_LASER") ? fopen(how_file(), access(how_file(), F_OK) ? "wb" : "r+b") : NULL;
+    if (f && !fseek(f, (long)(lba / 16), SEEK_SET))
+        for (uint32_t i = 0; i < count; i += 16) fputc((int)(write_kbps / 1385) | (drive_switches & 2 ? 16 : 0), f);
+    if (f) fclose(f);
+}
 
 /* Whether this disc can take a write there now. 0 or the reason, as a sense code. */
 static int refuses(int64_t lba, uint32_t count) {
@@ -266,7 +310,9 @@ static int refuses(int64_t lba, uint32_t count) {
     if (!fault("blank") && !unfinished() && profile() != 0x1A) return 0x3005;       /* it is finished */
     if (profile() == 0x1A && !burn.formatted && fault("blank")) return 0x3110;      /* not formatted */
     if (strchr(disc(), '+') && (lba % 16 || count % 16)) return 0x2400;             /* not whole blocks */
-    if ((cd || dash()) && (kind != 2 || !burn.reserved)) return 0x2C00;             /* not told what is coming */
+    if (in_steps() && (quickly_erased() || !(write_page[2] & 0x20) || write_page[5] != 16 || lba % 16 || count % 16))
+        return 0x2C00;                                                              /* not a whole packet */
+    if ((cd || dash()) && !in_steps() && (kind != 2 || !burn.reserved)) return 0x2C00;  /* not told what is coming */
     if (profile() != 0x1A && lba != burn.next) return 0x2102;                       /* out of order */
     if (lba + count > (int64_t)(burn.reserved ? burn.reserved : disc_room())) return 0x2100;
     return 0;
@@ -290,6 +336,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
             finish_disc();
             keep_busy(c[1] & 2, 11);
         }
+        if (burn.next && (in_steps() || (plus_r && fault("gaps")))) burn.next += burn.next % 32 ? 0 : 16;
         return 0;
     case 0x5B:                                            /* CLOSE TRACK or SESSION */
         if (c[2] == 1) burn.track_closed = 1;
@@ -298,7 +345,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         keep_busy(c[1] & 1, 6);
         return 0;
     case 0x1A: case 0x5A: {                               /* MODE SENSE */
-        size_t head = c[0] == 0x1A ? 4 : 8, n = mode_page(r + head, c[2] & 0x3F);
+        size_t head = c[0] == 0x1A ? 4 : 8, n = mode_page(r + head, c[2] & 0x3F, c[2] >> 6 == 1);
         if (!n) return NOT_MINE;
         *len = head + n; *asked = c[0] == 0x1A ? c[4] : (size_t)(c[7] << 8 | c[8]);
         if (head == 4) r[0] = (uint8_t)(*len - 1);
@@ -307,6 +354,13 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
     }
     case 0x15: case 0x55: {                               /* MODE SELECT */
         size_t head = c[0] == 0x15 ? 4 : 8;
+        if (cap == head + 16 && d[head] == 0x30 && made_by("")) {
+            if (d[head + 1] != 14 || d[head + 2] != 0x2E || d[head + 3] & ~0x2E) return check_condition(sense, 5, 0x26, 0);
+            if (fault("stubborn") && unfinished()) return check_condition(sense, 5, 0x2C, 0);
+            attention |= d[head + 3] != drive_switches && !(dash() && unfinished());  /* it looks at the disc afresh */
+            drive_switches = d[head + 3];
+            return 0;
+        }
         if (cap < head + 10 || (d[head] & 0x3F) != 0x05) return check_condition(sense, 5, 0x26, 0);
         memcpy(write_page + 2, d + head + 2, cap - head - 2 < 50 ? cap - head - 2 : 50);
         return 0;
@@ -345,6 +399,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         take_time(count * 2.048 / (write_kbps * (0.6 + 0.4 * lba / disc_room())));
         burn.next = lba + count;
         if (pretend || lba < 0) return 0;                 /* before the start is the gap */
+        note_how(lba, count);
         if (access(path, F_OK)) begin_disc();
         FILE *f = fopen(path, access(path, F_OK) ? "wb" : "r+b");
         if (!f || fseek(f, (long)lba * 2048, SEEK_SET) || fwrite(d, 2048, count, f) != count || fclose(f))
@@ -355,9 +410,10 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (!discs[which_disc()].rewritable || profile() == 0x1A) return check_condition(sense, 5, 0x30, 5);
         if (pretend) return 0;
         unlink(path);
+        unlink(how_file());
         finish_disc();
         keep_busy(c[1] & 0x10, c[1] & 7 ? 40 : 600);
-        burn.quickly_erased = c[1] & 7;
+        erased = (c[1] & 7) != 0;
         return 0;
     default: return NOT_MINE;
     }
@@ -513,8 +569,10 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         put16(r, 34); r[2] = r[3] = 1; r[5] = 4; r[6] = 1;
         put32(r + 24, disc_blocks());
         if (fault("blank")) {                             /* erased quickly, a DVD-RW may not say where it starts */
-            int says = !burn.quickly_erased || disc_is("cd");
+            int says = !quickly_erased() || disc_is("cd");
             r[6] |= 0x40; r[7] = (uint8_t)says; put32(r + 16, says ? disc_room() : 0);
+        } else if (unfinished() && profile() != 0x1A) {   /* where it goes on */
+            r[7] = 1; put32(r + 12, (uint32_t)burn.next); put32(r + 16, disc_room() - (uint32_t)burn.next);
         }
         len = 36; asked = c[7] << 8 | c[8]; break;
     case 0x28: case 0xBE: {                               /* READ(10), READ CD */
@@ -596,6 +654,8 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         int nec = made_by("nec");
         uint32_t first, second;
         if (fault("silent") || never_answers(position)) return NO_ANSWER;
+        if (fault("blank") && !fault("plain")) return check_condition(sense, 5, 0x64, 0);
+        if (fault("closed") && unfinished()) return check_condition(sense, 5, 0x24, 0);
         if (nec && c[1] == 0x01) { testing = 1; return 0; }
         if (nec && c[1] == 0x02 && testing) return c[8] == (disc_is("cd") ? 75 : 1) ? 0 : check_condition(sense, 5, 0x24, 0);
         if (nec && c[1] == 0x0F && testing) { testing = 0; len = asked = 8; break; }
@@ -823,6 +883,10 @@ static IOReturn mmc_track(void *self, UInt8 kind, UInt32 number, REPLY) {
     (void)self; return ASK(10, 0x52, kind, BYTE(number, 3), BYTE(number, 2), BYTE(number, 1), BYTE(number, 0), 0,
                            BYTE(size, 1), BYTE(size, 0));
 }
+static IOReturn mmc_settings(void *self, UInt8 long_lba, UInt8 no_blocks, UInt8 which, UInt8 page, REPLY) {
+    (void)self; return ASK(10, 0x5A, (uint8_t)(long_lba << 4 | no_blocks << 3), (uint8_t)(which << 6 | page), 0, 0, 0, 0,
+                           BYTE(size, 1), BYTE(size, 0));
+}
 static IOReturn mmc_speeds(void *self, UInt8 kind, UInt32 lba, UInt16 most, UInt8 type, REPLY) {
     (void)self; return ASK(12, 0xAC, kind, BYTE(lba, 3), BYTE(lba, 2), BYTE(lba, 1), BYTE(lba, 0), 0, 0,
                            BYTE(most, 1), BYTE(most, 0), type);
@@ -835,7 +899,7 @@ static MMCDeviceInterface mmc_table = {
     .Release = release, .GetSCSITaskDeviceInterface = get_device, .TestUnitReady = mmc_ready, .Inquiry = mmc_inquiry,
     .ReadFormatCapacities = mmc_formats, .ReadTableOfContents = mmc_toc, .GetConfiguration = mmc_features,
     .ReadDiscInformation = mmc_disc, .ReadTrackInformation = mmc_track, .GetPerformanceV2 = mmc_speeds,
-    .ReadDVDStructure = mmc_structure,
+    .ReadDVDStructure = mmc_structure, .ModeSense10 = mmc_settings,
 };
 static MMCDeviceInterface *mmc = &mmc_table;
 

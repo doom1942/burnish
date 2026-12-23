@@ -8,7 +8,7 @@ import json
 import os
 import time
 
-from . import bench, blank, check, drivers, files, info, mmc, pages, report, scan, writer
+from . import bench, blank, check, drivers, files, forge, info, learn, mmc, pages, report, scan, switches, writer
 from .drive import DriveError, Session, disc_sectors, list_drives, mount_points, open_drive, pick_drive
 from .output import disc_line, finish, gb, minutes, new_record, readable_disc, sentence, take
 from .picture import (
@@ -69,11 +69,12 @@ def cmd_list(args, out):
 
 
 def cmd_info(args, out):
+    drive = pick_drive(args.device)
     if args.shared:
-        with Session(pick_drive(args.device).selector, shared=True) as session:
+        with Session(drive.selector, shared=True) as session:
             details = info.gather(session)
+            details["switches"] = switches.Switches(session).describe()
     else:
-        drive = pick_drive(args.device)
         try:
             session = open_drive(drive, args.unmount, out.say)
         except DriveError as e:
@@ -86,15 +87,20 @@ def cmd_info(args, out):
             return 0
         with session:
             details = info.gather(session)
+            details["switches"] = switches.Switches(session).describe()
             if args.timing and details["disc"]:
                 details["spindle"] = bench.spin_test(session)
     disc = details["disc"]
+    known = learn.known(drive.name, disc) if disc else None
     if args.events:
         out.say(", ".join(filter(None, (disc["type"], disc["manufacturer_code"], gb(disc.get("blocks") or 0))))
                 if disc else details["state"].capitalize())
-        out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None)
+        out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None,
+                  test_burn=forge.outlook(disc) if disc else None, known=known)
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
+        if known and not args.json:
+            print(f"\nTest burns of this kind of disc: {known['verdict']['title']}. {known['verdict']['reason']}")
     return 0
 
 
@@ -656,6 +662,9 @@ def cmd_show(args, out):
     elif test == "blank":
         out.event("start", record=record, columns=COLUMNS)
         out.event("progress", share=1, **BlankPicture(end).add(data))
+    elif test == "tune":
+        out.event("start", record=record, columns=COLUMNS)
+        out.hint(f"{record['date']}  {record['drive']}\n{record['verdict']['title']}. {record['verdict']['reason']}")
     else:
         steps, seeks = data
         out.event("start", record=record, columns=COLUMNS, states=STATES, categories=bench.SEEKS,
@@ -665,7 +674,7 @@ def cmd_show(args, out):
         if seeks:
             out.event("progress", share=1, seeks=[[round(abs(b - a) / end, 4), ms, n]
                                                   for n, rows in seeks.items() for a, b, ms in rows])
-    if test not in ("check", "quality"):
+    if test not in ("check", "quality", "tune"):
         out.hint(f"{record['date']}  {record['drive']}\n{record['summary']}")
     base = os.path.splitext(args.result)[0]
     paths = {k: f"{base}.{k}" for k in ("html", "csv", "json") if os.path.exists(f"{base}.{k}")}
@@ -676,7 +685,8 @@ def cmd_show(args, out):
 def cmd_report(args, out):
     """Rebuild the HTML page of a saved result."""
     record, data = _open_result(args.result, out)
-    draw = {"check": lambda: pages.check_page(record), "quality": lambda: pages.quality_page(record, data),
+    draw = {"check": lambda: pages.check_page(record), "tune": lambda: pages.tune_page(record),
+            "quality": lambda: pages.quality_page(record, data),
             "burn": lambda: pages.burn_page(record, data), "blank": lambda: pages.blank_page(record, data)}
     page = draw.get(record["test"], lambda: pages.benchmark_page(record, *data))()
     path = args.out or os.path.splitext(args.result)[0] + ".html"

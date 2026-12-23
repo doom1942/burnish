@@ -357,6 +357,8 @@ static Reply ask(Drive *d, const UInt8 *c, void *data, size_t len) {
     case 0x46: r.ior = (*m)->GetConfiguration(m, c[1] & 3, (UInt16)(c[2] << 8 | c[3]), data, size, &r.status, &r.sense); break;
     case 0x51: r.ior = (*m)->ReadDiscInformation(m, data, size, &r.status, &r.sense); break;
     case 0x52: r.ior = (*m)->ReadTrackInformation(m, c[1] & 3, number, data, size, &r.status, &r.sense); break;
+    case 0x5A: r.ior = (*m)->ModeSense10(m, c[1] >> 4 & 1, c[1] >> 3 & 1, c[2] >> 6, c[2] & 63, data, size,
+                                         &r.status, &r.sense); break;
     case 0xAC: r.ior = (*m)->GetPerformanceV2(m, c[1] & 31, number, (UInt16)(c[8] << 8 | c[9]), c[10], data, size,
                                               &r.status, &r.sense); break;
     case 0xAD: if (!(c[1] & 15))        /* it cannot ask about Blu-ray discs */

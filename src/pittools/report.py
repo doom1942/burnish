@@ -149,6 +149,11 @@ def save_check(base, record):
     return _write_both({"json": base + ".json", "html": base + ".html"}, record, pages.check_page(record))
 
 
+def save_tune(base, record):
+    """Write a test burn as .json and .html. Returns the paths."""
+    return _write_both({"json": base + ".json", "html": base + ".html"}, record, pages.tune_page(record))
+
+
 def _load_old(path):
     """A CSV file from version 0.1, which only timed reads of /dev/rdisk."""
     with open(path, newline="", encoding="utf-8") as f:
@@ -178,7 +183,7 @@ def _base(path):
 def load(path):
     """Open a saved result from any of its files. Returns (record, data), where
     data is a Scan for a quality scan, (steps, seeks) for a timed test, the steps
-    of a burn, the readings of a blank disc, and None for a drive check."""
+    of a burn, the readings of a blank disc, and None for a drive check or a test burn."""
     base = _base(path)
     folder = os.path.dirname(base)
     try:
@@ -192,7 +197,7 @@ def load(path):
         if isinstance(after, dict):                     # version 0.7.0 could only do one thing after a burn
             title, _, reason = after["summary"].partition(". ")
             record["after"] = [{**after, "title": title, "reason": reason}]
-        if record["test"] == "check":
+        if record["test"] in ("check", "tune"):
             return record, None
         rows = []
         if record.get("csv"):

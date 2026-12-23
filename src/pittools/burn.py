@@ -18,6 +18,14 @@ from .drive import DriveError, list_drives, release_from_macos
 # --------------------------------------------------------------------------
 # before burning
 
+BEST = -1.0             # a speed: the one that test burns found
+
+
+def speed(text):
+    """What can be given as a burn speed: a number, or "best"."""
+    return BEST if text == "best" else float(text)
+
+
 def pick_speed(disc, x):
     """The speed to ask for, as (kB/s, x): the fastest one on offer that is not over x, or
     simply the fastest if x is 0."""
