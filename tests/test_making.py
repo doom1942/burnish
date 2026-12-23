@@ -344,7 +344,7 @@ class TestMaking(unittest.TestCase):
                     subprocess.run(["/sbin/mount", "-t", kind, "-o", "rdonly", device, where], check=True)
                     self.compare_with(where)
                 finally:
-                    subprocess.run(["umount", where], check=False)
+                    subprocess.run(["/sbin/umount", where], check=False)
                     subprocess.run(["hdiutil", "detach", "-force", device], stdout=subprocess.DEVNULL, check=False)
 
     @unittest.skipUnless(shutil.which("7z"), "needs 7-Zip")
