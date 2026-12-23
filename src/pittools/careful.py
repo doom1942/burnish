@@ -21,7 +21,9 @@ LEG = 384 * MB              # how much to burn between two checks
 SAMPLE = 16 * MB            # how much of it to look at
 TOO_MANY = 70               # a score that always means to slow down
 RISING = 30                 # or this, if it is also twice what the stretch before had
-STARVED = 30                # percent of the drive's buffer. Less means that the Mac does not keep up
+STARVED = 30                # percent of the drive's buffer. If it has less for a fifth of the time, the Mac
+                            # does not keep up. A moment does not count: a real drive with a small buffer
+                            # had less than that now and then in good burns too
 
 
 def problem_with(disc):
@@ -55,10 +57,10 @@ class Guard:
     def kbps(self):
         return self.speeds[self.at][1]
 
-    def judge(self, score, buffer_pct):
-        """Take in how the last stretch went. Returns what changes because of it, in words, or
-        None."""
-        starved = buffer_pct is not None and buffer_pct < STARVED
+    def judge(self, score, levels=()):
+        """Take in how the last stretch went: its score, or None, and how full the drive's buffer
+        was from time to time. Returns what changes because of it, in words, or None."""
+        starved = sum(level < STARVED for level in levels) > len(levels) / 5
         bad = score is not None and (score > TOO_MANY or (score > RISING and self.last is not None
                                                           and score > 2 * self.last))
         self.last = score
@@ -90,15 +92,14 @@ class Check:
         if self.working:
             self.on_check(None)
             try:
-                if self.counter.driver is None:
-                    self.counter.find(at)
-                what.update(figures(self.counter.count(at - CLEAR - SAMPLE, SAMPLE)))
+                with self.counter.on(at):
+                    what.update(figures(self.counter.count(at - CLEAR - SAMPLE, SAMPLE)))
             except DriveError as e:
                 self.working = False
                 self.note(f"The drive cannot count errors on a disc that is not finished ({e}), so the rest is "
                           "burned without checking.")
         self.found.append(what)
-        change = self.guard.judge(what.get("score"), min(levels, default=None))
+        change = self.guard.judge(what.get("score"), levels)
         if change:
             self.note(f"After {mmc.size_text(at)}: {change}.")
         writing.set_speed(self.guard.kbps)          # in any case, because counting has its own speed

@@ -255,32 +255,33 @@ class TestGuard(unittest.TestCase):
 
     def test_it_slows_down_and_stays_there(self):
         guard = self.guard()
-        said = [guard.judge(score, buffer) for score, buffer in (
-            (10, 100), (90, 100), (20, 100), (22, 100), (25, 20), (30, 90), (200, 90))]
+        said = [guard.judge(score, levels) for score, levels in (
+            (10, [98]), (90, [98]), (20, [98]), (22, [98]), (25, [98, 98, 20]), (30, [98]), (200, [98]))]
         self.assertEqual(said, [None, "the error score reached 90, so it goes on at 6x", None, None,
                                 "the Mac could not keep up, so it goes on at 4x", None,
                                 "the error score reached 200, and 4x is as slow as it should go"])
         self.assertEqual((guard.x, guard.kbps), (4.0, 5540))
 
     def test_what_counts_as_trouble(self):
-        for scores, buffer, slower in (((71,), 100, True), ((69,), 100, False), ((14, 31), 100, True),
-                                       ((16, 31), 100, False), ((5, 29), 100, False), ((5,), 29, True),
-                                       ((None,), 29, True), ((None,), None, False)):
+        for scores, levels, slower in (((71,), [98], True), ((69,), [98], False), ((14, 31), [98], True),
+                                       ((16, 31), [98], False), ((5, 29), [98], False), ((5,), [29], True),
+                                       ((5,), [98] * 9 + [0], False), ((5,), [98] * 7 + [0] * 2, True),
+                                       ((None,), [29], True), ((None,), [], False)):
             guard = self.guard()
             for score in scores:
-                guard.judge(score, buffer)
-            with self.subTest(scores=scores, buffer=buffer):
+                guard.judge(score, levels)
+            with self.subTest(scores=scores, levels=levels):
                 self.assertEqual(guard.x < 8, slower)
 
     def test_the_slowest_speed(self):
         guard = self.guard(3.0)
-        self.assertEqual(guard.judge(200, 100), "the error score reached 200, and 3x is as slow as it should go")
+        self.assertEqual(guard.judge(200), "the error score reached 200, and 3x is as slow as it should go")
         self.assertEqual(guard.x, 3.0)
 
     def test_it_never_goes_faster_than_was_asked_for(self):
         guard = self.guard(4.0)
         for _ in range(5):
-            self.assertIsNone(guard.judge(1, 100))
+            self.assertIsNone(guard.judge(1))
         self.assertEqual(guard.x, 4.0)
 
     def test_where_it_stops(self):
@@ -590,8 +591,9 @@ class TestCarefulBurns(Small):
 
     def test_every_maker_of_drives(self):
         """What some need to count errors has to be switched off again before more is written."""
-        for maker in ("", "plextor", "benq", "nec", "asus"):
-            for kind in ("dvd+r", "dvd+rw"):
+        for kind in ("dvd+r", "dvd+rw"):
+            usual = None
+            for maker in ("", "plextor", "benq", "nec", "asus"):
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(self.disc)
                 self.put_in(kind, FAKE_MAKER=maker)
@@ -599,7 +601,11 @@ class TestCarefulBurns(Small):
                     code, out, err = self.burn("--careful", "--compare", "--after", "none")
                     self.assertEqual((code, err), (0, ""))
                     self.assertIn("Identical", out)
-                    self.assertEqual(len([c for c in self.result("burn")["careful"]["checks"] if "score" in c]), 22)
+                    scores = [round(c["score"]) for c in self.result("burn")["careful"]["checks"]]
+                    self.assertEqual(len(scores), 22)
+                    usual = usual or scores
+                    for score, expected in zip(scores, usual):
+                        self.assertAlmostEqual(score, expected, delta=6)
 
     def test_a_drive_that_cannot_check_an_open_disc(self):
         self.put_in("dvd+r", FAKE_DRIVE="closed")

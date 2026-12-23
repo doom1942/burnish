@@ -114,10 +114,8 @@ def _tune(args, out, drive, session, disc, bits):
         out.burning = False
     out.saving = True
     out.end_progress()
-    with contextlib.suppress(DriveError):
-        if stopped:
-            test.writer.flush(limit=120)
-        else:
+    if not stopped:
+        with contextlib.suppress(DriveError):
             test.close()
     results = [s for s in test.stripes if "score" in s]
     record.update(stripes=results, notes=test.notes, failed=test.failed, stopped=stopped)

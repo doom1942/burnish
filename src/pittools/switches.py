@@ -136,5 +136,6 @@ class Switches:
             yield self
         finally:
             with contextlib.suppress(DriveError):
+                self.session.wait_ready()
                 self.now = self.read()          # a drive may have changed them by itself
                 self.set(self.before)

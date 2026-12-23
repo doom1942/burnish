@@ -147,30 +147,34 @@ def test_data(size=MB * mmc.SECTOR):
 
 
 class Counter:
-    """Counts the errors in part of a disc that may not be finished. Whatever the drive needs
-    for that is switched off again after each time, because more may have to be written."""
+    """Counts the errors in part of a disc that may not be finished."""
 
     def __init__(self, session, maker):
         self.session, self.maker = session, maker
         self.driver = None
 
-    def find(self, written):
-        """Find out how this drive reports errors. Raises drivers.NotSupported."""
-        self.driver, _reading = drivers.find_driver(self.session, KIND, self.maker, written)
-        self._done()
-
-    def _done(self):
-        with contextlib.suppress(DriveError):
-            self.driver.stop(self.session)
-        self.session.before_closing = None
+    @contextlib.contextmanager
+    def on(self, written):
+        """Have the drive count errors for as long as this lasts, on a disc with this many
+        sectors on it. Whatever that takes is switched off again, because more may have to be
+        written. Raises drivers.NotSupported."""
+        if self.driver is None:                 # this also starts it
+            self.driver, _reading = drivers.find_driver(self.session, KIND, self.maker, written)
+        else:
+            self.driver.blocks = written
+            self.session.before_closing = self.driver.stop
+            self.driver.start(self.session)
+        try:
+            self.driver.set_speed(self.session, CHECK_X)
+            yield
+        finally:
+            with contextlib.suppress(DriveError):
+                self.driver.stop(self.session)
+            self.session.before_closing = None
 
     def count(self, start, sectors):
         """A scan of these sectors."""
-        self.session.before_closing = self.driver.stop
-        self.driver.start(self.session)
-        self.driver.set_speed(self.session, CHECK_X)
         result = scan.run_scan(self.session, self.driver, start + sectors, start=start)
-        self._done()
         if result.stopped == INTERRUPTED:
             raise KeyboardInterrupt
         if result.stopped and len(result.samples) < 8:
@@ -201,7 +205,7 @@ class Test:
         self.end = disc["room"]
         self.stripes = []
         self.notes = []
-        self.failed = None              # the way, as a number, that the burn broke down at
+        self.failed = None              # the way, as a number, that the burn broke down with
         self.stuck = False              # the switches of the drive cannot be changed any more
         self.tuned = set()              # speeds that the drive has set its laser at
         self.closed = False
@@ -224,11 +228,15 @@ class Test:
                 on_stripe(stripe, n)
                 try:
                     self._burn_one(drive, stripe, source, on_batch and (lambda share, n=n: on_batch(n, share)))
+                except KeyboardInterrupt:
+                    with contextlib.suppress(DriveError, KeyboardInterrupt):    # it takes no other orders until then
+                        self.writer.flush(limit=120)
+                    raise
                 except DriveError as e:
                     if len(self.stripes) < 2 * len(self.ways):
                         raise
-                    self.failed, share = self.ways.index(stripe.way), 100 * stripe.offset // self.end
-                    self.note(f"The burn broke down at {stripe.way.name}, {share}% of the way across the disc: {e}. "
+                    how = "could not go on" if self.failed is None else f"broke down at {stripe.way.name}"
+                    self.note(f"The burn {how}, {100 * stripe.offset // self.end}% of the way across the disc: {e}. "
                               f"The {len(self.stripes)} stripes before that still count.")
                     break
 
@@ -249,13 +257,17 @@ class Test:
             start, left = self.writer.goes_on_at()
             if left < stripe.sectors:
                 raise DriveError("the disc is full")
-        going = writer.Burn(start)
-        self.writer.write(start + stripe.sectors, source, going,
-                          on_batch=show and (lambda now, _new: show((now.written - start) / stripe.sectors)))
-        self.writer.flush(limit=300)
+        going, number = writer.Burn(start), self.ways.index(way)
+        try:
+            self.writer.write(start + stripe.sectors, source, going,
+                              on_batch=show and (lambda now, _new: show((now.written - start) / stripe.sectors)))
+            self.writer.flush(limit=300)
+        except DriveError:
+            self.failed = number
+            raise
         stats = writer.stats_of(going, "dvd")
         self.stripes.append({
-            "way": self.ways.index(way), "start": start, "sectors": stripe.sectors,
+            "way": number, "start": start, "sectors": stripe.sectors,
             "real_x": stats.get("average", {}).get("x"), "ready_s": stats["ready_s"],
             "pauses": stats["pauses"], "lowest_buffer_pct": stats["lowest_buffer_pct"]})
 
@@ -277,21 +289,24 @@ class Test:
 
     def count(self, on_result=lambda stripe: None):
         """Count the errors in every stripe."""
-        last = self.stripes[-1]
-        written = last["start"] + last["sectors"]
+        written = self.stripes[-1]["start"] + self.stripes[-1]["sectors"]
         try:
-            self.counter.find(written)
+            self._count(written, on_result)
         except drivers.NotSupported:
             self.say("The drive wants the disc closed before it counts errors.")
             self.closed = True
             self.writer.finish_steps()
-            self.counter.find(written)
+            self._count(written, on_result)
+
+    def _count(self, written, on_result):
         # Round after round, but jumping about, so that even the first few cover all of the disc
-        for n in sorted(range(len(self.stripes)), key=lambda n: int(f"{n // len(self.ways):06b}"[::-1], 2)):
-            stripe = self.stripes[n]
-            first, sectors = settled(stripe["start"], stripe["sectors"])
-            stripe.update(at=round((first + sectors / 2) / self.end, 4), **figures(self.counter.count(first, sectors)))
-            on_result(stripe)
+        order = sorted(range(len(self.stripes)), key=lambda n: int(f"{n // len(self.ways):06b}"[::-1], 2))
+        with self.counter.on(written):
+            for stripe in (self.stripes[n] for n in order):
+                first, sectors = settled(stripe["start"], stripe["sectors"])
+                result = self.counter.count(first, sectors)
+                stripe.update(at=round((first + sectors / 2) / self.end, 4), **figures(result))
+                on_result(stripe)
 
     def close(self):
         """Close the disc, so that it can be read like any other. One that will be erased anyway
