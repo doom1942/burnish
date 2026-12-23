@@ -15,6 +15,7 @@ struct RootView: View {
                 case .benchmark: BenchmarkView()
                 case .quality: QualityView()
                 case .surface: SurfaceView()
+                case .burn: BurnView()
                 case .info: InfoView()
                 case .check: CheckView()
                 case .saved: SavedView()
@@ -37,6 +38,12 @@ struct RootView: View {
         }
     }
 
+    private var startHelp: String {
+        if model.drives.isEmpty { return "Connect a drive first" }
+        if model.tab != .burn { return "Start this test" }
+        return model.canStart ? "Burn the image. You are asked once more before it starts" : "Choose an image and put in a disc first"
+    }
+
     private var drivePicker: some View {
         Picker("Drive", selection: $model.driveID) {
             if model.drives.isEmpty { Text("No drive connected").tag("") }
@@ -50,13 +57,14 @@ struct RootView: View {
     @ViewBuilder private var startButton: some View {
         if model.running != nil {
             Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
-                .disabled(model.stopping)
-                .help("Stop and keep what has been read so far")
+                .disabled(!model.canStop)
+                .help(model.running == .burn ? "Stop. The disc cannot be read after that"
+                        : "Stop and keep what has been read so far")
         } else {
-            Button { model.start() } label: { Text("Start").frame(minWidth: 52) }
+            Button { model.start() } label: { Text(model.tab == .burn ? "Burn" : "Start").frame(minWidth: 52) }
                 .modifier(Prominent())
                 .disabled(!model.canStart)
-                .help(model.drives.isEmpty ? "Connect a drive first" : "Start this test")
+                .help(startHelp)
         }
     }
 }
@@ -116,10 +124,8 @@ struct Caption: View {
 
     var body: some View {
         let disc = record.disc
-        let size = disc.blocks.double.map { sectors -> String in
-            let bytes = sectors * 2048
-            return bytes >= 1e9 ? "\((bytes / 1e9).short) GB" : "\(Int((bytes / 1e6).rounded())) MB"
-        }
+        // What was burned, or how big a blank disc is. Otherwise what the drive says is there
+        let size = (["burn", "blank"].contains(record.test.string) ? record.end : disc.blocks).double.map(Plot.size)
         HStack(spacing: 20) {
             Text([disc.type.string, disc.manufacturer_code.string, size].compactMap { $0 }.joined(separator: ", "))
                 .foregroundColor(.primary)
@@ -186,7 +192,7 @@ struct Headline: View {
             } else if let title {
                 Text(title).font(.system(size: 30, weight: .semibold))
                 Text(detail ?? "").foregroundStyle(.secondary).textSelection(.enabled)
-                if let stopped = shown.record.stopped.string {
+                if tab != .burn, let stopped = shown.record.stopped.string {
                     Text("Partial test: \(stopped).").foregroundStyle(.secondary)
                 }
             } else {
@@ -198,8 +204,10 @@ struct Headline: View {
 
     private func progress(_ shown: Results) -> String {
         if model.stopping { return "Stopping and saving" }
-        guard let sector = shown.now.sector.double else {
-            return ["seek": "Seeking", "jitter": "Measuring jitter"][shown.stage] ?? "Getting ready"
+        let stages = ["seek": "Seeking", "jitter": "Measuring jitter", "files": "Finding the files on the bad spots",
+                      "erase": "Erasing", "prepare": "Getting the laser ready", "close": "Closing the disc"]
+        guard let sector = shown.now.sector.double, stages[shown.stage] == nil else {
+            return stages[shown.stage] ?? "Getting ready"
         }
         var parts = ["\((sector * 2048 / 1e9).formatted(.number.precision(.fractionLength(2)))) GB"]
         if let speed = shown.now.speed_x.double { parts.append("\(speed.formatted(.number.precision(.fractionLength(1))))x") }
@@ -235,15 +243,24 @@ struct QualityView: View {
         let shown = model.results[.quality] ?? Results()
         Bench(about: shown.record) {
             if let reason = shown.unsupported {
-                Unsupported(reason: reason)
+                Unsupported(reason: reason, isBlank: shown.isBlankCheck)
+            } else if shown.isBlankCheck {
+                blankGraphs(shown)
             } else {
                 graphs(shown)
             }
         } side: {
-            Headline(tab: .quality, title: shown.record.grade.grade.string, detail: verdict(shown),
-                     hint: "Counts the errors the drive has to correct while it reads. Fewer is better.")
-            DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
-            numbers(shown)
+            if shown.isBlankCheck {
+                Headline(tab: .quality, title: shown.record.blank.exists ? "Blank disc" : nil, detail: shown.record.summary.string,
+                         hint: "This disc is blank.")
+                blankNumbers(shown.record)
+            } else {
+                Headline(tab: .quality, title: shown.record.grade.grade.string, detail: verdict(shown),
+                         hint: "Counts the errors the drive has to correct while it reads. Fewer is better.")
+                DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
+                numbers(shown)
+            }
+            FilesOnBadSpots(found: shown.record.files)
             if shown.record.jitter.exists {
                 Rows(title: "Jitter") {
                     Row("Average", percent(shown.record.jitter.jitter.average))
@@ -299,6 +316,34 @@ struct QualityView: View {
         }
     }
 
+    /// How well the laser stays on a blank disc. These have no limits.
+    @ViewBuilder private func blankGraphs(_ shown: Results) -> some View {
+        let sizes = Plot.sizes(sectors: shown.end)
+        let readout: (Int) -> [String] = { column in
+            guard let tracking = shown.tracking[column], let focus = shown.focus[column] else { return [] }
+            return ["tracking \(tracking.short), focus \(focus.short)", Plot.place(column, sectors: shown.end)]
+        }
+        Plot(names: [.init(text: "Tracking errors", colour: Ink.first)], note: "how far the laser strays from its groove",
+             marks: [.line(shown.tracking, Ink.first)], floor: 40, ticks: sizes, readout: readout)
+        Plot(names: [.init(text: "Focus errors", colour: Ink.second)], note: "how far it is from being sharp",
+             marks: [.line(shown.focus, Ink.second)], floor: 40, ticks: sizes, readout: readout)
+    }
+
+    @ViewBuilder private func blankNumbers(_ record: JSON) -> some View {
+        ForEach(["tracking", "focus"], id: \.self) { name in
+            Rows(title: name == "tracking" ? "Tracking errors" : "Focus errors") {
+                Row("Average", record.blank[name].average.double?.short)
+                Row("Worst", record.blank[name].max.double?.short)
+            }
+        }
+        let speeds = record.write_speeds_x.array.compactMap(\.double)
+        if !speeds.isEmpty {
+            Rows(title: "Can be burned at") { Text(speeds.map { "\($0.short)x" }.joined(separator: ", ")).monospacedDigit() }
+        }
+        Text("Compare blanks with each other in the same drive. There is no agreed limit for these figures.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
     private func percent(_ value: JSON) -> String? { value.double.map { "\($0.short)%" } }
 
     private func note(_ measure: JSON, _ live: JSON, _ final: JSON) -> String {
@@ -316,12 +361,15 @@ struct QualityView: View {
     private func numbers(_ shown: Results) -> some View {
         let first = shown.record.stats["first"], second = shown.record.stats["second"]
         let names = [shown.start["first"].name.string ?? "PI errors", shown.start["second"].name.string ?? "PI failures"]
-        let rows: [(String, Double?, Double?)] = [
+        var rows: [(String, Double?, Double?)] = [
             ("Average", first.average.double, second.average.double),
             ("Worst", first.max.double ?? shown.now.first_max.double, second.max.double ?? shown.now.second_max.double),
-            ("Total", first.total.double ?? shown.now.first_total.double, second.total.double ?? shown.now.second_total.double),
             ("Limit", shown.start["first"].limit.double, shown.start["second"].limit.double),
         ]
+        if !shown.record.sampled.exists {       // a quick scan does not count everything
+            rows.insert(("Total", first.total.double ?? shown.now.first_total.double,
+                         second.total.double ?? shown.now.second_total.double), at: 2)
+        }
         return Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 5) {
             GridRow {
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
@@ -357,6 +405,7 @@ struct QualityView: View {
                 Text("Scan").foregroundStyle(.secondary)
                 Picker("Scan", selection: $model.scanMegabytes) {
                     Text("Whole disc").tag(0)
+                    Text("Quick scan").tag(AppModel.quick)
                     Text("First 100 MB").tag(100)
                     Text("First 500 MB").tag(500)
                     Text("First 1 GB").tag(1000)
@@ -368,16 +417,48 @@ struct QualityView: View {
     }
 }
 
-/// Shown when a drive has no command for error counts.
+/// The files that have bad spots, worst first.
+struct FilesOnBadSpots: View {
+    let found: JSON
+
+    private static let most = 6
+
+    var body: some View {
+        if found.exists {
+            let affected = found.affected.array, count = found.affected_count.int ?? affected.count
+            Rows(title: "Files on bad spots") {
+                if affected.isEmpty { Text("None. The bad spots are not in a file.").foregroundStyle(.secondary) }
+                ForEach(Array(affected.prefix(Self.most).enumerated()), id: \.offset) { _, file in
+                    let path = file.path.string ?? ""
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(path.split(separator: "/").last.map(String.init) ?? path).lineLimit(1).truncationMode(.middle)
+                        Text(file.problem.string ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    .help(path)
+                }
+                if count > Self.most {
+                    Text("and \((count - Self.most).formatted()) more in the report").foregroundStyle(.secondary)
+                }
+                if found.complete.exists, !found.complete.bool {
+                    Text("Not every folder could be read.").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// Shown when a drive has no command for error counts, or none for a blank disc.
 struct Unsupported: View {
     @EnvironmentObject private var model: AppModel
     let reason: String
+    let isBlank: Bool
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("No error counts from this drive").font(.system(size: 22, weight: .semibold)).foregroundColor(Ink.label)
+            Text(isBlank ? "This disc is blank" : "No error counts from this drive")
+                .font(.system(size: 22, weight: .semibold)).foregroundColor(Ink.label)
             Text(reason).foregroundColor(Ink.tick).multilineTextAlignment(.center).frame(maxWidth: 420)
-            Button("Check the surface instead") { model.tab = .surface }
+            if !isBlank { Button("Check the surface instead") { model.tab = .surface } }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Ink.screen)
@@ -387,13 +468,14 @@ struct Unsupported: View {
 
 // MARK: - Benchmark and surface
 
-/// Read speed across the disc, in x on the left and MB/s on the right.
+/// Speed across the disc, in x on the left and MB/s on the right.
 struct SpeedPlot: View {
     let shown: Results
+    var name = "Read speed"
 
     var body: some View {
         let oneX = shown.oneX
-        Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: "MB/s on the right",
+        Plot(names: [.init(text: name, colour: Ink.speed)], note: "MB/s on the right",
              marks: [.line(shown.rate.mapValues { $0 / oneX }, Ink.speed)], floor: 8, unit: "x", right: oneX,
              ticks: Plot.sizes(sectors: shown.end)) { column in
             guard let rate = shown.rate[column] else { return [] }
@@ -478,6 +560,7 @@ struct SurfaceView: View {
                     }
                 }
             }
+            FilesOnBadSpots(found: shown.record.files)
             Rows(title: "Image check") { imageCheck(shown) }
             Rows(title: "Read speed") {
                 Row("Average", speedText(shown.transfer.average))

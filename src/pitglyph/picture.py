@@ -11,7 +11,7 @@ disc to the end. The disc map has rings from the hub to the edge.
 import math
 
 from . import mmc
-from .scan import GRADES, Sums
+from .scan import GRADES, PLACES, Sums
 
 COLUMNS = 720
 RINGS = 40
@@ -46,10 +46,12 @@ def _level(value, limit, shares):
 class ScanPicture:
     """first, second and speed are {column: value}. lost is the columns with a
     place that could not be read. rings is a list of indexes into CLASSES, from
-    the hub outwards, or None where nothing has been read."""
+    the hub outwards, or None where nothing has been read. A quick scan looks at
+    fewer places than there are columns, so there each one stands for a few."""
 
-    def __init__(self, kind, end, layer_break=None):
+    def __init__(self, kind, end, layer_break=None, quick=False):
         self.kind, self.end, self.layer_break = kind, end, layer_break
+        self.quick = quick
         self.first, self.second, self.speed, self.lost = {}, {}, {}, set()
         self.rings = [None] * RINGS
         self.first_total = self.second_total = self.first_max = self.second_max = 0
@@ -93,7 +95,7 @@ class ScanPicture:
             self.second_max = max(self.second_max, second)
             changed["second"].add(column)
             stain(sector, _level(second, kind.second_limit, second_shares))
-            if self._last and seconds > self._last[1]:
+            if self._last and seconds > self._last[1] and not (self.quick and sector - self._last[0] > 4 * kind.step):
                 pace = self._pace.setdefault(column, [0, 0.0])
                 pace[0] += sector - self._last[0]
                 pace[1] += seconds - self._last[1]
@@ -107,6 +109,9 @@ class ScanPicture:
                 lost.add(column_of(sector, self.end))
             self._patches += 1
         self.lost |= lost
+        if self.quick:
+            for name, line in (("first", self.first), ("second", self.second), ("speed", self.speed)):
+                changed[name] |= self._spread(line, changed[name])
         return {
             "first": [[c, self.first[c]] for c in sorted(changed["first"]) if c in self.first],
             "second": [[c, self.second[c]] for c in sorted(changed["second"])],
@@ -116,6 +121,19 @@ class ScanPicture:
             "first_max": self.first_max, "second_max": self.second_max,
             "first_total": self.first_total, "second_total": self.second_total,
         }
+
+
+    @staticmethod
+    def _spread(line, columns):
+        """Give the columns up to the next place the value of the one before. Returns those."""
+        wide, filled = COLUMNS // PLACES, set()
+        for column in columns:
+            if column in line:
+                for other in range(column + 1, (column // wide + 1) * wide):
+                    if other not in line:
+                        line[other] = line[column]
+                        filled.add(other)
+        return filled
 
 
 def jitter_lines(samples, end):
@@ -165,3 +183,46 @@ class TransferPicture:
                     states.add(column)
         return {"rate": [[c, self.rate[c]] for c in sorted(rates)],
                 "state": [[c, self.state[c]] for c in sorted(states)], "counts": self.counts}
+
+
+class BurnPicture:
+    """rate is {column: MB/s}. buffer is {column: how full the drive's buffer got at its
+    emptiest, in percent}."""
+
+    def __init__(self, end):
+        self.end = end
+        self.rate, self.buffer = {}, {}
+        self._sums = {}
+
+    def add(self, steps):
+        rates, levels = set(), set()
+        for sector, sectors, seconds, level in steps:
+            for column in range(column_of(sector, self.end), column_of(sector + sectors - 1, self.end) + 1):
+                total = self._sums.setdefault(column, [0, 0.0])
+                total[0] += sectors
+                total[1] += seconds
+                self.rate[column] = round(total[0] * mmc.SECTOR / total[1] / 1e6, 2)
+                rates.add(column)
+                if level is not None:
+                    self.buffer[column] = min(level, self.buffer.get(column, 100))
+                    levels.add(column)
+        return {"rate": [[c, self.rate[c]] for c in sorted(rates)],
+                "buffer": [[c, self.buffer[c]] for c in sorted(levels)]}
+
+
+class BlankPicture:
+    """tracking and focus are {column: the largest figure there}."""
+
+    def __init__(self, end):
+        self.end = end
+        self.tracking, self.focus = {}, {}
+
+    def add(self, samples):
+        changed = set()
+        for sector, tracking, focus, _seconds in samples:
+            column = column_of(sector, self.end)
+            changed.add(column)
+            self.tracking[column] = max(tracking, self.tracking.get(column, 0))
+            self.focus[column] = max(focus, self.focus.get(column, 0))
+        return {name: [[c, line[c]] for c in sorted(changed)]
+                for name, line in (("tracking", self.tracking), ("focus", self.focus))}

@@ -18,9 +18,9 @@ Fixes go into the newest release only.
 ## What to know about PitGlyph
 
 - It runs as you, never as root, and installs nothing in the background. The one
-  exception is `burn --dvd-compat-growisofs`, which uses `sudo` and says so.
-- It sends commands straight to optical drives. The tests in the app only read.
-  Erasing and burning are on the command line and need `--yes`.
+  exception is `burn --with growisofs`, which uses `sudo` and says so.
+- It sends commands straight to optical drives. The tests only read. Only Burn writes
+  and erases. The app asks before it does, and the command line needs `--yes`.
 - It goes online only when you choose Check for Updates, which asks GitHub for the
   newest version number.
 - Each download has a checksum next to it, and a signed record of the source it was

@@ -39,10 +39,13 @@
  * Many commands over one connection:
  *   macscsi --device disk5 --session
  *   Prints READY, then reads one request per line from stdin:
- *       CDBHEX in|out|none LENGTH TIMEOUT_MS [DATAHEX]
- *   Each answer is a status line followed by the bytes read, if any.
+ *       CDBHEX in|out|none LENGTH TIMEOUT_MS
+ *   After an "out" line come the LENGTH bytes to send. Each answer is a status
+ *   line, followed by the bytes read, if any.
  *   Quality scans need this. They send one command per 32 KB of disc, and
  *   letting go of the drive in between lets macOS mount the disc again.
+ *   With --shared, the drive stays with macOS, so it also works while the disc
+ *   is mounted. Only commands that ask about the drive or the disc go through.
  *
  * Listing drives, without touching them:
  *   macscsi --list
@@ -267,7 +270,7 @@ static void close_drive(Drive *d) {
     memset(d, 0, sizeof *d);
 }
 
-static int open_drive(Drive *d, const char *spec) {
+static int open_drive(Drive *d, const char *spec, int shared) {
     SInt32 score = 0;
     IOReturn kr;
 
@@ -290,6 +293,8 @@ static int open_drive(Drive *d, const char *spec) {
     HRESULT hr = (*d->plugin)->QueryInterface(d->plugin,
         CFUUIDGetUUIDBytes(kIOMMCDeviceInterfaceID), (LPVOID *)&d->mmc);
     if (hr != S_OK || !d->mmc) return fail("no_mmc_interface", kIOReturnUnsupported, EXIT_TRANSPORT);
+
+    if (shared) return EXIT_GOOD;
 
     d->device = (*d->mmc)->GetSCSITaskDeviceInterface(d->mmc);
     if (!d->device) return fail("no_task_interface", kIOReturnUnsupported, EXIT_TRANSPORT);
@@ -330,6 +335,36 @@ static Reply run_command(Drive *d, UInt8 *cdb, int cdb_len, void *data, size_t l
         r.ior = (*task)->ExecuteTaskSync(task, &r.sense, &r.status, &r.transferred);
     (*task)->GetSCSIServiceResponse(task, &r.service);
     (*task)->Release(task);
+    return r;
+}
+
+/* The commands that Apple's MMCDeviceInterface sends for a program that has not taken
+ * the drive over. It has a call for each, so the command is taken apart again here. It
+ * does not say how much the drive sent. The replies hold their own length. */
+static Reply ask(Drive *d, const UInt8 *c, void *data, size_t len) {
+    MMCDeviceInterface **m = d->mmc;
+    UInt32 number = (UInt32)c[2] << 24 | (UInt32)c[3] << 16 | (UInt32)c[4] << 8 | c[5];
+    UInt16 size = (UInt16)(len > 0xFFFF ? 0xFFFF : len);
+    Reply r;
+    memset(&r, 0, sizeof r);
+    r.status = kSCSITaskStatus_No_Status;
+    r.ior = kIOReturnUnsupported;
+    switch (c[0]) {
+    case 0x00: r.ior = (*m)->TestUnitReady(m, &r.status, &r.sense); break;
+    case 0x12: r.ior = (*m)->Inquiry(m, data, size, &r.status, &r.sense); break;
+    case 0x23: r.ior = (*m)->ReadFormatCapacities(m, data, size, &r.status, &r.sense); break;
+    case 0x43: r.ior = (*m)->ReadTableOfContents(m, c[1] >> 1 & 1, c[2] & 15, c[6], data, size, &r.status, &r.sense); break;
+    case 0x46: r.ior = (*m)->GetConfiguration(m, c[1] & 3, (UInt16)(c[2] << 8 | c[3]), data, size, &r.status, &r.sense); break;
+    case 0x51: r.ior = (*m)->ReadDiscInformation(m, data, size, &r.status, &r.sense); break;
+    case 0x52: r.ior = (*m)->ReadTrackInformation(m, c[1] & 3, number, data, size, &r.status, &r.sense); break;
+    case 0xAC: r.ior = (*m)->GetPerformanceV2(m, c[1] & 31, number, (UInt16)(c[8] << 8 | c[9]), c[10], data, size,
+                                              &r.status, &r.sense); break;
+    case 0xAD: if (!(c[1] & 15))        /* it cannot ask about Blu-ray discs */
+                   r.ior = (*m)->ReadDVDStructure(m, number, c[6], c[7], data, size, &r.status, &r.sense);
+               break;
+    }
+    r.service = r.ior == kIOReturnSuccess ? kSCSIServiceResponse_TASK_COMPLETE : r.service;
+    r.transferred = r.ior == kIOReturnSuccess && r.status == kSCSITaskStatus_GOOD ? size : 0;
     return r;
 }
 
@@ -375,7 +410,7 @@ static int parse_dir(const char *s) {
     return -1;
 }
 
-static int run_session(Drive *d) {
+static int run_session(Drive *d, int shared) {
     UInt8 *data = malloc(MAX_TRANSFER);
     char *line = NULL;
     size_t cap = 0;
@@ -389,7 +424,6 @@ static int run_session(Drive *d) {
         const char *dir_name = strtok_r(NULL, " \n", &save);
         const char *len_text = strtok_r(NULL, " \n", &save);
         const char *timeout_text = strtok_r(NULL, " \n", &save);
-        const char *data_hex = strtok_r(NULL, " \n", &save);
         UInt8 cdb[16];
         int cdb_len = cdb_hex ? parse_cdb(cdb_hex, cdb) : -1;
         int dir = dir_name ? parse_dir(dir_name) : -1;
@@ -399,9 +433,13 @@ static int run_session(Drive *d) {
 
         int ok = cdb_len > 0 && dir >= 0 && len >= 0 && len <= MAX_TRANSFER && timeout > 0;
         if (ok) memset(data, 0, (size_t)len);
-        if (ok && dir == kSCSIDataTransfer_FromInitiatorToTarget)
-            ok = data_hex && parse_hex(data_hex, data, MAX_TRANSFER) == len;
-        if (ok) {
+        if (dir == kSCSIDataTransfer_FromInitiatorToTarget && len > 0) {
+            /* The bytes follow in any case, so without them there is no telling where the next line starts */
+            if (len > MAX_TRANSFER || fread(data, 1, (size_t)len, stdin) != (size_t)len) break;
+        }
+        if (ok && shared) {
+            r = ask(d, cdb, data, (size_t)len);
+        } else if (ok) {
             r = run_command(d, cdb, cdb_len, data, dir == kSCSIDataTransfer_NoDataTransfer ? 0 : (size_t)len,
                             dir, (UInt32)timeout);
         } else {
@@ -452,7 +490,7 @@ static int run_once(Drive *d, UInt8 *cdb, int cdb_len, size_t len, int dir, UInt
 static int usage(void) {
     fprintf(stderr,
         "usage: macscsi --list\n"
-        "       macscsi --device disk5|IODVDServices/0|auto --session\n"
+        "       macscsi --device disk5|IODVDServices/0|auto --session [--shared]\n"
         "       macscsi --device SPEC --cdb HEX [--alloc N] [--dir in|out|none]\n"
         "               [--timeout-ms N] [--data-out FILE] [--data-in FILE]\n"
         "A command is 6, 10, 12 or 16 bytes. Example, INQUIRY:\n"
@@ -463,7 +501,7 @@ static int usage(void) {
 int main(int argc, char **argv) {
     const char *device = NULL, *cdb_hex = NULL, *data_in = NULL, *data_out = NULL;
     long len = 0, timeout_ms = 30000;
-    int session = 0, dir = kSCSIDataTransfer_FromTargetToInitiator;
+    int session = 0, shared = 0, dir = kSCSIDataTransfer_FromTargetToInitiator;
     UInt8 cdb[16];
     int cdb_len = 0;
 
@@ -471,6 +509,7 @@ int main(int argc, char **argv) {
         const char *arg = argv[i], *value = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(arg, "--list")) return list_drives();
         if (!strcmp(arg, "--session")) { session = 1; continue; }
+        if (!strcmp(arg, "--shared")) { shared = 1; continue; }
         if (!value) return usage();
         i++;
         if (!strcmp(arg, "--device")) device = value;
@@ -482,7 +521,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(arg, "--dir")) { if ((dir = parse_dir(value)) < 0) return usage(); }
         else return usage();
     }
-    if (!device || (!session && !cdb_hex)) return usage();
+    if (!device || (!session && (!cdb_hex || shared))) return usage();
     if (!session) {
         cdb_len = parse_cdb(cdb_hex, cdb);
         if (cdb_len < 0 || len < 0 || len > MAX_TRANSFER || timeout_ms <= 0) return usage();
@@ -491,9 +530,9 @@ int main(int argc, char **argv) {
 
     Drive drive;
     memset(&drive, 0, sizeof drive);
-    int code = open_drive(&drive, device);
+    int code = open_drive(&drive, device, shared);
     if (code == EXIT_GOOD)
-        code = session ? run_session(&drive)
+        code = session ? run_session(&drive, shared)
                        : run_once(&drive, cdb, cdb_len, (size_t)len, dir, (UInt32)timeout_ms,
                                   data_in, data_out);
     close_drive(&drive);

@@ -31,8 +31,8 @@ open build/PitGlyph.app
 
 No drive is needed. The tests use a simulated one, which can also be scratched, empty
 or unplugged: see the top of `tests/fake_drive.c`. `tests/replies` holds what real
-drives answered. With `brew install cdrtools`, the tests burn and erase simulated discs
-as well.
+drives answered. With `brew install cdrtools`, the tests also let `cdrecord` burn
+simulated discs.
 
 [How it works](docs/ARCHITECTURE.md) explains the parts.
 
@@ -54,8 +54,8 @@ as well.
   them to learn how a drive behaves is fine. Say so where you did.
 - **Be honest about hardware.** Say which drive and firmware something was tested on, or
   that it was only the simulated one.
-- **Anything that can change a disc needs `--yes`**, and must be sure which drive it is
-  for.
+- **Anything that can change a disc needs `--yes`**, and a question in the app. It must
+  be sure which drive it is for, and say so if there is something on the disc.
 - New source files start with the licence header that the others have.
 
 By contributing you agree to license your work under [Apache-2.0](LICENSE), and confirm

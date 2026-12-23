@@ -17,7 +17,13 @@ def gather(session):
     info = {"drive": inquiry, "disc": None, "features": [], "profiles": [], "unavailable": {}}
 
     def ask(name, cdb, alloc, parser):
-        r = session.execute(cdb, alloc=alloc)
+        try:
+            r = session.execute(cdb, alloc=alloc)
+        except DriveError as e:
+            if not session.shared:
+                raise
+            info["unavailable"][name] = str(e)      # macOS has no way to ask this for others
+            return None
         if not r.ok:
             info["unavailable"][name] = r.why
             return None
@@ -66,11 +72,24 @@ def gather(session):
             "manufacturer code", mmc.read_disc_structure(0x00, 4096, True), 4096,
             lambda data: (mmc.parse_media_id_blu_ray(data), mmc.parse_layers_blu_ray(data))) or (None, None)
     elif profile in (0x09, 0x0A):
-        disc["manufacturer_code"] = ask("manufacturer code", mmc.read_atip(), 28, mmc.parse_atip)
+        disc["manufacturer_code"], disc["room"] = ask(
+            "manufacturer code", mmc.read_atip(), 28,
+            lambda data: (mmc.parse_atip(data), mmc.parse_atip_room(data))) or (None, None)
+    if kind == "dvd":
+        disc["room"] = _room_on_dvd(disc)
     speeds = ask("write speeds", mmc.get_write_speeds(), 1032, mmc.parse_write_speeds)
     disc["write_speeds_kbps"] = speeds or []
     info["disc"] = disc
     return info
+
+
+def _room_on_dvd(disc):
+    """How many sectors fit on a writable DVD when it is blank, or None if the drive does
+    not say. One that was erased quickly may leave out the first answer."""
+    free = (disc["track_1"] or {}).get("free_blocks")
+    if disc.get("disc_status") == "blank" and free and disc["profile"] != 0x1A:
+        return free
+    return max((f["blocks"] for f in disc["format_capacities"] or ()), default=0) // mmc.ECC * mmc.ECC or None
 
 
 def last_resort(drive, reason):
@@ -113,6 +132,8 @@ def panel(info):
         if disc.get("blocks"):
             row("Size", f"{disc['blocks'] * 2048 / 1e9:.2f} GB ({disc['blocks']:,} sectors)")
         row("Status", disc.get("disc_status"))
+        if disc.get("disc_status") == "blank" and disc.get("room"):
+            row("Room", f"{disc['room'] * 2048 / 1e9:.2f} GB ({disc['room']:,} sectors)")
         if disc.get("last_session") == "reserved/damaged":
             row("Problem", "The last session is reserved or damaged. A full erase usually recovers it.")
         row("Book type", disc.get("book_type"))

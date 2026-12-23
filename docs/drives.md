@@ -1,7 +1,7 @@
 # Drives
 
 Every test except Disc quality uses standard commands that any CD, DVD or Blu-ray
-writer understands. Error counts are different. There is no standard command for them,
+writer understands. So does Burn. Error counts are different. There is no standard command for them,
 so each maker added its own, and many drives have none.
 
 To find out what works with yours, put in a disc, open **Drive check** and press Start.
@@ -44,11 +44,33 @@ The percentages use QPxTool's scale and have not been checked on a real drive.
 Lite-On drives can measure jitter too, but nobody seems to have published how to ask them.
 [How it works](ARCHITECTURE.md#jitter) says what is known, and how you can help.
 
+## Blank discs
+
+Disc quality checks a blank disc if the drive can say how well its laser stays on it.
+
+| Made by | Models | Discs |
+|---|---|---|
+| Lite-On, and others with MediaTek chips | Not known. PitGlyph asks, and says so if yours cannot | CD, DVD |
+| Plextor | Premium, PX-708A2, PX-712A, PX-714A, PX-716A | CD, DVD |
+| BenQ | DW1620, DW1625, DW1640, DW1650, DW1655 | DVD |
+
+These commands have not been tried on a real drive yet.
+
+## Discs that can be burned
+
+| Disc | |
+|---|---|
+| CD-R, DVD-R, DVD+R | Blank ones |
+| CD-RW, DVD-RW | Blank or not. What is on them is erased first |
+| DVD+RW | Blank or not. What is on them is written over |
+| DVD+R DL, DVD-R DL | Blank ones, with an image that needs both layers |
+| Blu-ray, DVD-RAM | Not yet. For Blu-ray discs, `pitglyph burn --with growisofs` lets another program do it |
+
 ## What has been tried
 
 | Drive | Firmware | Connection | What works |
 |---|---|---|---|
-| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | It answers the commands for disc details and error counts on a DVD+R, and PitGlyph is [tested against its answers](../tests/replies). A whole scan has not been run yet. [Read speed and surface](../examples/sample-transfer-report.html) by `/dev/rdisk`, erase and burn worked with version 0.1.0 |
+| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | Disc quality has scanned a whole DVD+R, and PitGlyph is [tested against what it answers](../tests/replies). The commands that Burn sends have erased and burned a DVD-RW and burned a DVD+R on it, sent by another program. Burn itself, quick scans and the check of a blank disc have not been tried on it yet. [Read speed and surface](../examples/sample-transfer-report.html) worked by `/dev/rdisk` with version 0.1.0 |
 
 ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one you have:
 `1c6b` is Lite-On and `152e` is LG.
@@ -61,13 +83,14 @@ ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one
 
 | | CD | DVD | Blu-ray |
 |---|---|---|---|
-| Disc details | S | S | S |
+| Disc details | S | R | S |
 | Read speed and surface | S | R | S |
 | Seek, burst, spindle | S | S | S |
-| Error counts | S | S | S |
+| Error counts | S | R | S |
 | Jitter | S | S | |
-| Erase | S | R | |
-| Burn | R | R | |
+| Blank discs | S | S | |
+| Erase | S | S | |
+| Burn | S | S | |
 
 ## What is missing
 

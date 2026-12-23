@@ -3,6 +3,26 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.7.0 (23 December 2026)
+
+- **Burn** is a new screen. Choose or drop a disc image, and it burns CD-R, CD-RW, DVD-R,
+  DVD-RW, DVD+R and DVD+RW discs, also with two layers. It shows the write speed and the
+  drive's buffer as it goes, and then scans the new disc. It erases rewritable discs too.
+  No other program is needed any more. Nobody has burned a disc with it on a real drive
+  yet, so try a rewritable disc first.
+- **Quick scan** gives a grade in a few minutes, from 360 places on the disc.
+- **Files on bad spots.** Disc quality and Surface say which files are on the weak or
+  unreadable parts of a disc.
+- **Blank discs.** Disc quality shows how well the laser stays on a blank disc, and how
+  fast it can be burned. Lite-On, Plextor and BenQ drives have a command for it. It has
+  not been tried on a real drive yet.
+- Scans from before 0.6.0 are put right when you open them. Their PI errors were about 7%
+  too low on some drives.
+- PitGlyph waits for macOS to finish looking at a disc, and no longer gives up at once.
+- On the command line, `burn` and `erase` no longer need `cdrecord`. `burn --with cdrecord`
+  still uses it, and `--with growisofs` replaces `--dvd-compat-growisofs`. `burn` now scans
+  the disc afterwards unless you add `--after none`.
+
 ## 0.6.0 (22 December 2026)
 
 - **Drive check** finds out what works with your drive in one to two minutes. It then

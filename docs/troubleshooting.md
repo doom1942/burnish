@@ -35,10 +35,31 @@ Unplug the drive and plug it in again. Please
 [report the drive](https://github.com/doom1942/pitglyph/issues/new?template=drive.yml),
 so that others know.
 
+## A burn went wrong
+
+- **"Writing stopped at sector …"** The drive gave up. Try another disc first, and a
+  slower speed. If every brand of disc fails, the laser may be worn out.
+- **"The laser could not be set for this disc."** The drive does not get on with this
+  brand of disc, or the disc is bad.
+- **The disc is not readable in other drives.** Compare it with the image in Surface. If
+  that matches, the burn is right, and the other drive does not like the disc.
+- **The disc is damaged after a burn that broke off.** A CD-RW or DVD-RW can be erased
+  and used again. If a quick erase is not enough, tick **Erase every sector**. A disc
+  that can only be written once cannot be saved.
+- **"The drive is in use."** macOS looks at a disc when it goes in, and that can take
+  half a minute. Wait, and try again. When macOS asks what to do with a blank disc,
+  choose **Ignore**.
+
 ## "The disc could not be unmounted"
 
 Something is using it. Close any windows and files that are open on the disc, and
 programs that may be playing it, and try again.
+
+## macOS asks whether PitGlyph may read a folder
+
+It asks when the disc image you chose is on your desktop, in Documents or in Downloads.
+PitGlyph only reads the image. If you said no, you can change that in System Settings >
+Privacy & Security > Files & Folders.
 
 ## "The drive could not be opened"
 

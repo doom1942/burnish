@@ -1,4 +1,5 @@
 * text=auto eol=lf
+*.gz binary
 *.icns binary
 *.png binary
 examples/*.html linguist-generated

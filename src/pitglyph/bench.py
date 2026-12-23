@@ -227,6 +227,13 @@ def mark_slow(result, factor=2.5):
             step[3] = "slow"
 
 
+def bad_spots(result, block):
+    """What a surface test found, for files.affected(): [(first sector, next sector, what), ...]"""
+    return sorted([(at, at + block, "unreadable") for at in result.bad]
+                  + [(at, at + block, "needed a retry") for at in result.recovered]
+                  + [(s[0], s[0] + s[1], "slow") for s in result.steps if s[3] == "slow"])
+
+
 def transfer_stats(result, sectors_1x):
     """Speeds in MB/s (1 MB = 1,000,000 bytes) and in x."""
     good = [s for s in result.steps if s[3] != "bad"]

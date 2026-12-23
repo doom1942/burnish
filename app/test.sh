@@ -25,11 +25,19 @@ case $target in
 *) app=$target ;;
 esac
 
+# What is on the disc, and an image to burn over it
+mkdir -p build/tour/files
+mkfile -n 1g build/tour/disc
+for n in 1 2 3 4 5 6 7 8; do head -c 50000000 /dev/urandom >"build/tour/files/Film $n.mov"; done
+hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/tour/holiday.iso build/tour/files
+
 # A Plextor, because the app can show the most with one
-MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 PITGLYPH_TOUR=$root/build/tour \
-    "$app/Contents/MacOS/PitGlyph"
-# One full scan, one that was stopped, and one that was cut short by quitting
-test "$(find build/tour/scans -name 'pitglyph-quality-*.json' | wc -l)" -eq 3
+MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC_FILE=$root/build/tour/disc \
+    PITGLYPH_TOUR=$root/build/tour PITGLYPH_TOUR_IMAGE=$root/build/tour/holiday.iso "$app/Contents/MacOS/PitGlyph"
+# A full scan, one that was stopped, a quick one, one after the burn, and one that was cut short by quitting
+test "$(find build/tour/scans -name 'pitglyph-quality-*.json' | wc -l)" -eq 5
+head -c "$(stat -f %z build/tour/holiday.iso)" build/tour/disc | cmp - build/tour/holiday.iso
+rm -rf build/tour/disc build/tour/files build/tour/holiday.iso
 
 # The command line tool inside the app, by its own name and through a link
 command=$app/Contents/Resources/bin/pitglyph

@@ -8,7 +8,9 @@ import os
 import plistlib
 import re
 import shutil
+import signal
 import subprocess
+import threading
 import time
 from typing import NamedTuple, Optional
 
@@ -20,6 +22,10 @@ INTERRUPTED = "stopped before the end"      # why a test ended early, if a perso
 
 class DriveError(RuntimeError):
     """Something the user needs to know about, in words they can act on."""
+
+
+class InUse(DriveError):
+    """macOS or another program has the drive."""
 
 
 class NoAnswer(DriveError):
@@ -35,6 +41,8 @@ NO_ANSWER = {0x01: "the drive took too long to answer", 0x02: "the drive took to
              0x03: "the drive stopped responding", 0x04: "the drive is no longer connected",
              0x05: "the command did not reach the drive"}
 NOT_DELIVERED = 1       # kSCSIServiceResponse_SERVICE_DELIVERY_OR_TARGET_FAILURE
+EXIT_BUSY = 4           # macscsi: the drive is in use
+BUSY, EXCLUSIVE = 0xE00002D5, 0xE00002C5        # kIOReturnBusy, kIOReturnExclusiveAccess
 
 
 def find_helper():
@@ -148,6 +156,34 @@ def release_from_macos(drive, unmount):
 # --------------------------------------------------------------------------
 # commands
 
+@contextlib.contextmanager
+def held_back():
+    """Ctrl-C waits until the end of this block. In here a command is on its way, and its
+    answer would otherwise be taken for that of the next one, such as the one that tidies
+    up. If the drive hangs, pressing it again after a while does not wait."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    pressed = []
+
+    def note(number, frame):
+        if pressed and time.monotonic() - pressed[0][2] > 3:
+            raise KeyboardInterrupt
+        pressed.append((number, frame, time.monotonic()))
+    before = {number: signal.signal(number, note) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    if pressed:
+        number, frame, _when = pressed[0]
+        if callable(before[number]):
+            before[number](number, frame)
+        elif before[number] == signal.SIG_DFL:
+            raise KeyboardInterrupt
+
+
 class Reply:
     def __init__(self, status, sense, data):
         self.ok = status == 0
@@ -163,6 +199,15 @@ class Reply:
         return self.sense[12] if len(self.sense) > 12 else 0
 
     @property
+    def ascq(self):
+        return self.sense[13] if len(self.sense) > 13 else 0
+
+    @property
+    def busy(self):
+        """Whether the drive only has to be asked again in a moment."""
+        return self.sense_key in (0x02, 0x06) and self.asc != 0x3A
+
+    @property
     def why(self):
         return mmc.sense_text(self.sense)
 
@@ -172,21 +217,27 @@ class Session:
 
     The drive stays claimed until close(), so macOS cannot mount the disc again
     between commands.
+
+    A shared one leaves the drive with macOS, so it also works while the disc is
+    mounted. It can only ask about the drive and the disc.
     """
 
     before_closing = None       # called with the session, such as to leave a test mode
 
-    def __init__(self, selector):
+    def __init__(self, selector, shared=False):
+        self.shared = shared
         # A separate process group, so Ctrl-C reaches only this program. That
         # leaves time to save a partial scan and release the drive.
-        self._proc = subprocess.Popen([find_helper(), "--device", selector, "--session"],
+        self._proc = subprocess.Popen([find_helper(), "--device", selector, "--session",
+                                       *(["--shared"] if shared else [])],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, start_new_session=True)
         greeting = self._proc.stdout.readline().decode("utf-8", "replace").strip()
         if greeting != "READY":
             reason = self._proc.stderr.read().decode("utf-8", "replace").strip()
             self.close()
-            raise DriveError(reason.replace("macscsi: ", "") or "the drive could not be opened")
+            raise (InUse if self._proc.returncode == EXIT_BUSY else DriveError)(
+                reason.replace("macscsi: ", "") or "the drive could not be opened")
 
     def __enter__(self):
         return self
@@ -213,18 +264,21 @@ class Session:
     def execute(self, cdb, alloc=0, direction="in", timeout_ms=30000, data=b""):
         """Send one command. direction is "in", "out" (sends data) or "none"."""
         size = len(data) if direction == "out" else alloc
-        request = f"{cdb.hex()} {direction} {size} {timeout_ms} {data.hex()}\n"
-        try:
-            self._proc.stdin.write(request.encode("ascii"))
-            self._proc.stdin.flush()
-            line = self._proc.stdout.readline().decode("ascii", "replace")
-        except OSError:
-            line = ""
-        if not line:
-            raise DriveError("lost the connection to the drive")
-        fields = dict(re.findall(r"(\w+)=(\S+)", line))
-        payload = self._proc.stdout.read(int(fields["TRANSFERRED"]))
+        request = f"{cdb.hex()} {direction} {size} {timeout_ms}\n".encode("ascii")
+        with held_back():
+            try:
+                self._proc.stdin.write(request + data if direction == "out" else request)
+                self._proc.stdin.flush()
+                line = self._proc.stdout.readline().decode("ascii", "replace")
+            except OSError:
+                line = ""
+            if not line:
+                raise DriveError("lost the connection to the drive")
+            fields = dict(re.findall(r"(\w+)=(\S+)", line))
+            payload = self._proc.stdout.read(int(fields["TRANSFERRED"]))
         ior = int(fields["IOR"], 16)
+        if ior in (BUSY, EXCLUSIVE):
+            raise InUse("another program is using the drive")
         if ior:
             raise DriveError(f"macOS could not deliver a command to the drive (0x{ior:08x})")
         status = int(fields["STATUS"], 16)
@@ -232,9 +286,18 @@ class Session:
             raise NoAnswer(status)
         return Reply(status, bytes.fromhex(fields["SENSE_HEX"]), payload)
 
+    def insist(self, cdb, **kw):
+        """Like execute, but asks again if the drive only wanted to say that something had
+        changed (a unit attention). It does not do the command then."""
+        for _ in range(3):
+            r = self.execute(cdb, **kw)
+            if r.sense_key != 0x06:
+                break
+        return r
+
     def do(self, cdb, what, **kw):
-        """Like execute, for commands that must succeed."""
-        r = self.execute(cdb, **kw)
+        """For commands that must succeed."""
+        r = self.insist(cdb, **kw)
         if not r.ok:
             raise DriveError(f"{what} failed: {r.why}")
         return r
@@ -250,7 +313,7 @@ class Session:
                 return
             if r.asc == 0x3A:
                 raise DriveError("there is no disc in the drive")
-            if r.sense_key not in (0x02, 0x06) or time.monotonic() > deadline:
+            if not r.busy or time.monotonic() > deadline:
                 raise DriveError(f"the drive is not ready: {r.why}")
             time.sleep(delay)
             delay = min(delay * 2, 0.5)
@@ -267,3 +330,27 @@ class Session:
             if r.ok:
                 return True
         return self.execute(mmc.set_cd_speed(kbps, cav), direction="none").ok
+
+
+PATIENCE = 30           # seconds to wait for macOS to let go of a disc
+
+
+def open_drive(drive, unmount, say=lambda text: None):
+    """Take the disc from macOS and open the drive. macOS looks at a disc when it goes in
+    and whenever a program lets go of it, so this can take a few tries."""
+    deadline, told = time.monotonic() + PATIENCE, False
+    while True:
+        for point in release_from_macos(drive, unmount):
+            say(f"Unmounted {point}. The disc stays in.")
+        try:
+            return Session(drive.selector)
+        except InUse as e:
+            if time.monotonic() > deadline:
+                raise InUse("the drive is in use. macOS may still be looking at the disc, or another program has the "
+                            f"drive. Wait a moment and try again ({str(e).splitlines()[-1]})") from e
+        if not told:
+            say("Waiting for macOS to let go of the disc")
+            told = True
+        time.sleep(0.5)
+        # It may have been mounted under another name in the meantime
+        drive = next((d for d in list_drives() if d.selector == drive.selector), drive)

@@ -45,6 +45,11 @@ def read_atip(alloc=28):
     return struct.pack(">BBB4xHB", 0x43, 0x02, 0x04, alloc, 0)
 
 
+def read_last_session():
+    """READ TOC format 1: where the last session starts."""
+    return bytes([0x43, 0, 0x01, 0, 0, 0, 0, 0, 12, 0])
+
+
 def get_write_speeds(alloc=1032):
     """GET PERFORMANCE type 3: the write speeds this drive offers for this disc."""
     return struct.pack(">BBI2xHBB", 0xAC, 0, 0, (alloc - 8) // 16, 0x03, 0)
@@ -71,13 +76,83 @@ def set_streaming():
     return bytes([0xB6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0])
 
 
-def streaming_limits(kbps, last_lba):
-    """Parameter data for SET STREAMING: this many kB in 1000 ms, whole disc."""
-    return struct.pack(">7I", 0, 0, last_lba, kbps, 1000, kbps, 1000)
+def streaming_limits(kbps, last_lba, write_kbps=None):
+    """Parameter data for SET STREAMING: this many kB in 1000 ms, whole disc.
+    Writing gets the same speed as reading, unless it is given its own."""
+    return struct.pack(">7I", 0, 0, last_lba, kbps, 1000, write_kbps or kbps, 1000)
 
 
-def set_cd_speed(kbps, cav=False):
-    return struct.pack(">BBHH5xB", 0xBB, 1 if cav else 0, min(kbps, 0xFFFF), 0xFFFF, 0)
+def set_cd_speed(kbps, cav=False, write_kbps=0xFFFF):
+    return struct.pack(">BBHH5xB", 0xBB, 1 if cav else 0, min(kbps, 0xFFFF), min(write_kbps, 0xFFFF), 0)
+
+
+# --------------------------------------------------------------------------
+# commands: writing. writer.py knows which ones a disc needs, and in what order
+
+ECC = 16                # sectors in one error correction block of a DVD
+CD_GAP = 150            # sectors before the first one of a CD, which have to be written too
+
+CALIBRATE = bytes([0x54, 0x01, 0, 0, 0, 0, 0, 0, 0, 0])
+FLUSH = bytes([0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+START_FLUSH = bytes([0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0])            # returns at once
+STOP_FORMATTING, CLOSE_TRACK, CLOSE_SESSION, CLOSE_DISC_SHORT, CLOSE_DISC = 0, 1, 2, 5, 6
+
+
+def write_10(lba, count):
+    """A sector before the start of a CD has a negative number."""
+    return struct.pack(">BBIBHB", 0x2A, 0, lba & 0xFFFFFFFF, 0, count, 0)
+
+
+def write_parameters(simulate=False, cd=False):
+    """MODE SELECT with page 05h: the whole disc in one go, and no harm done if the
+    drive's buffer runs empty. CDs, DVD-R and DVD-RW need it. DVD+R must not get it. The
+    cue sheet of a CD has the kind of track and sector. Returns the command and its data."""
+    page = bytearray(52)
+    page[:5] = 0x05, 50, 0x42 | (0x10 if simulate else 0), 0 if cd else 0x05, 0 if cd else 0x08
+    page[15] = 150                      # frames of silence between tracks, from the days of audio
+    data = bytes(8) + bytes(page)
+    return struct.pack(">BB5xHB", 0x55, 0x10, len(data), 0), data
+
+
+def reserve_track(sectors):
+    return struct.pack(">B4xIB", 0x53, sectors, 0)
+
+
+def cue_sheet(sectors):
+    """SEND CUE SHEET for a CD that is one data track. Returns the command and its data."""
+    end = sectors + CD_GAP
+    rows = ((0x41, 0x00, 0, 0x14, 0, 0, 0, 0),              # the lead-in
+            (0x41, 0x01, 0, 0x10, 0, 0, 0, 0),              # the gap before track 1
+            (0x41, 0x01, 1, 0x10, 0, 0, 2, 0),              # track 1, from two seconds
+            (0x41, 0xAA, 1, 0x14, 0, end // 4500, end // 75 % 60, end % 75))
+    data = b"".join(map(bytes, rows))
+    return bytes([0x5D, 0, 0, 0, 0, 0]) + len(data).to_bytes(3, "big") + b"\0", data
+
+
+def close(function, track=0):
+    return struct.pack(">BBBBHxxxB", 0x5B, 0x01, function, 0, track, 0)
+
+
+def blank(whole):
+    """BLANK, for a CD-RW or DVD-RW. Quickly, it only erases what says that something is there."""
+    return bytes([0xA1, 0x10 | (0 if whole else 1)]) + bytes(10)
+
+
+def format_plus_rw(restart=False):
+    """FORMAT UNIT for a DVD+RW, in the background. Returns the command and its data."""
+    data = bytes([0, 0x82, 0, 8]) + struct.pack(">IBBBB", 0xFFFFFFFF, 0x26 << 2, 0, 0, 1 if restart else 0)
+    return bytes([0x04, 0x11, 0, 0, 0, 0]), data
+
+
+def split_layers(sectors):
+    """SEND DISC STRUCTURE format 20h: how much goes on the first layer. Returns the
+    command and its data."""
+    data = struct.pack(">HxxB3xI", 10, 0, sectors)
+    return struct.pack(">B6xBHxB", 0xBF, 0x20, len(data), 0), data
+
+
+def read_buffer_capacity():
+    return bytes([0x5C, 0, 0, 0, 0, 0, 0, 0, 12, 0])
 
 
 # --------------------------------------------------------------------------
@@ -103,6 +178,11 @@ REWRITABLE = {0x0A, 0x12, 0x13, 0x14, 0x17, 0x1A, 0x2A, 0x43}
 
 def profile_name(number):
     return PROFILES.get(number, f"0x{number:04X}")
+
+
+def short_name(name):
+    """A disc as people say it: a DVD-RW, and not a DVD-RW sequential."""
+    return name.split(" sequential")[0].split(" restricted")[0].split(" random")[0].split(" layer jump")[0]
 
 
 def disc_kind(profile):
@@ -141,6 +221,11 @@ COPY_PROTECTION = {0: "none", 1: "CSS or CPPM", 2: "CPRM", 3: "AACS"}
 # --------------------------------------------------------------------------
 # replies
 
+def size_text(sectors):
+    size = sectors * SECTOR
+    return f"{size / 1e9:.2f} GB" if size >= 1e9 else f"{size / 1e6:.{0 if size >= 1e7 else 1}f} MB"
+
+
 def _ascii(b):
     return b.decode("ascii", "replace").replace("\x00", " ").strip()
 
@@ -178,6 +263,7 @@ def parse_disc_information(data):
         "sessions": data[9] << 8 | data[4],
         "first_track_in_last_session": data[10] << 8 | data[5],
         "last_track": data[11] << 8 | data[6],
+        "background_format": ("none", "stopped", "running", "complete")[data[7] & 0x03],
     }
 
 
@@ -295,6 +381,24 @@ def parse_atip(data):
     return f"{data[8]:02d}m{data[9]:02d}s{data[10]:02d}f"
 
 
+def parse_atip_room(data):
+    """The same: how many sectors fit, from the last place its lead-out can start."""
+    _need(data, 15, "ATIP")
+    return (data[12] * 60 + data[13]) * 75 + data[14] - CD_GAP
+
+
+def parse_last_session(data):
+    _need(data, 12, "READ TOC")
+    return struct.unpack(">I", data[8:12])[0]
+
+
+def parse_buffer_capacity(data):
+    """The drive's write buffer: its size and how much of it is free, in bytes."""
+    _need(data, 12, "READ BUFFER CAPACITY")
+    size, free = struct.unpack(">II", data[4:12])
+    return {"size": size, "free": free}
+
+
 def parse_write_speeds(data):
     """Write speeds in kB/s, fastest first."""
     _need(data, 8, "GET PERFORMANCE")
@@ -315,7 +419,17 @@ def sense_text(sense):
         (0x30, None): "wrong kind of disc", (0x04, 0x01): "still spinning up",
         (0x57, 0x00): "could not read the table of contents",
         (0x64, 0x00): "not a data track", (0x6F, None): "copy protected",
+        (0x04, 0x07): "still busy, for example with erasing", (0x04, 0x08): "still writing",
+        (0x0C, None): "it could not write there",
+        (0x21, 0x02): "not where writing can go on", (0x26, None): "value not accepted",
+        (0x27, None): "write protected", (0x2C, None): "out of order", (0x72, None): "the disc could not be closed",
+        (0x73, None): "the laser could not be set for this disc",
     }
     text = known.get((asc, ascq)) or known.get((asc, None))
     codes = f"{key:X}/{asc:02X}/{ascq:02X}"
     return f"{text} ({codes})" if text else f"sense {codes}"
+
+
+def progress_of(sense):
+    """How far the drive is with a long job, from 0 to 1, if it says so while it is busy."""
+    return int.from_bytes(sense[16:18], "big") / 65536 if len(sense) > 17 and sense[15] & 0x80 else None

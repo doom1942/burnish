@@ -10,7 +10,7 @@ replaced it. macOS has a direct equivalent in Apple's public `SCSITaskLib`.
 | Layer | Windows | Used here for |
 |---|---|---|
 | `SCSITaskDeviceInterface` | ASPI, SPTI | Everything. Sends any command and returns the data and the error details |
-| `MMCDeviceInterface` | none | The way in: an optical drive only hands out a `SCSITaskDeviceInterface` through this |
+| `MMCDeviceInterface` | none | The way in: an optical drive only hands out a `SCSITaskDeviceInterface` through this. It can also ask about a disc that is mounted |
 | `diskutil` (DiskArbitration) | volume notifications | Unmounting the disc |
 | `/dev/rdiskN` | `\\.\D:` | Optional plain reads, with no speed control |
 
@@ -40,6 +40,15 @@ program releases the drive, macOS sees the disc again and mounts it. A test
 therefore has to keep one connection from start to finish, which is what
 `macscsi --session` is for: commands in on stdin, replies out on stdout.
 
+macOS also looks at a disc when it goes in, and then too step 4 fails for a while.
+`open_drive()` in `drive.py` unmounts the disc and tries for up to 30 seconds.
+
+`macscsi --session --shared` stops after step 2 and leaves the drive with macOS. It then
+has only the calls of `MMCDeviceInterface`, which ask about the drive and the disc and
+cannot read, write or erase. The Burn screen uses it to say what is in the drive while
+the disc stays mounted. These calls have no way to ask for the size of a disc, or about
+Blu-ray discs.
+
 If the drive cannot be opened, `info` falls back to `dvd+rw-mediainfo` when that
 is installed, and says that it did.
 
@@ -55,9 +64,13 @@ is installed, and says that it did.
 | `src/pitglyph/scan.py` | Reading error counts and jitter across a disc, and grading it |
 | `src/pitglyph/check.py` | Trying everything once, and noting what the drive answered |
 | `src/pitglyph/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
-| `src/pitglyph/burn.py` | Erasing, burning and simulated writes through `cdrecord` |
+| `src/pitglyph/blank.py` | Focus and tracking errors on a blank disc |
+| `src/pitglyph/files.py` | Which files are on a disc, and which of them are on bad spots |
+| `src/pitglyph/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
+| `src/pitglyph/burn.py` | Disc images, choosing a speed, simulated writes, and handing over to `cdrecord` |
 | `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
-| `src/pitglyph/report.py` | Saves and loads results, and draws the web pages |
+| `src/pitglyph/report.py` | Judges, saves and loads results |
+| `src/pitglyph/pages.py` | Draws the web pages |
 | `src/pitglyph/cli.py` | The commands |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
@@ -74,8 +87,8 @@ that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
 python.org. Results are kept in `~/Library/Application Support/PitGlyph/Scans`.
 
 `make app-test` starts the app with `PITGLYPH_TOUR` set. It then runs every test
-on the simulated drive, stops one halfway, opens a saved result, takes a picture
-of each screen, and fails if anything went wrong.
+on the simulated drive, stops one halfway, erases and burns a disc, opens a saved
+result, takes a picture of each screen, and fails if anything went wrong.
 
 ## Error counts
 
@@ -156,6 +169,61 @@ program that is known to be right would settle it.
 3. Add it to `TestDrivers.MAKERS`. The tests then check that it finds the same errors as
    every other family, and that it leaves the drive as it was.
 
+## Quick scans
+
+A quick scan is `run_quick()` in `scan.py`. It calls the ordinary scan for 16 readings (2
+on a CD, 8 on a Blu-ray disc) at each of 360 places, so it works with every family of
+drives. Speed is only measured from one reading to the next in the same place. The record
+has `sampled`, and no totals.
+
+## Blank discs
+
+`blank.py` has a class for each maker. The commands are the ones QPxTool sends. None has
+been tried on a real drive with PitGlyph, so the JSON file keeps some of the drive's
+answers in `answers`.
+
+| Family | Commands |
+|---|---|
+| Lite-On / MediaTek | `DF 08 01` starts at the speed in byte 7, with byte 3 set to 3 on DVDs, or byte 4 set to 2 on CDs, and 16 zero bytes out. `DF 08 02` returns the tracking error in byte 0 and the focus error in byte 1. `DF 02 09` says where the laser is |
+| Plextor | `F3 1F 03 01` starts, with the first and last sector. `F5` with `0C` in byte 3 returns 206 bytes, with a pair for every 25,600 sectors on DVDs or minute on CDs from byte 8. `F3 1F 04` ends |
+| BenQ, DVDs only | `FD FB "BENQ" 05`, with a speed and an address. The answer has tenths in bytes 3-4 and 5-6 |
+
+## Files
+
+`files.py` reads just enough of ISO 9660 (ECMA-119, with Joliet and Rock Ridge) and UDF
+(ECMA-167) to list every file with its extents. UDF comes first, because the ISO 9660 side
+of a Windows disc often holds nothing but a note. Directories are read 64 KB at a time,
+for at most 20 seconds, and a damaged one only costs what is in it.
+
+It is only done after a scan or a surface test that found bad spots, on the same
+connection. File names are kept in the result and never in the log, because a problem
+report quotes the log.
+
+## Burning
+
+`writer.py` does this with the standard commands of MMC-5. What each kind of disc needs,
+and in what order, follows MMC-5 and the
+[recipes of the libburnia project](https://dev.lovelyhq.com/libburnia/libburn/src/tag/1.4.0/doc/cookbook.txt),
+and was compared with what `cdrecord` sends to the simulated drive. No code was taken from
+either.
+
+| Disc | Before | The data | After |
+|---|---|---|---|
+| CD-R, CD-RW | Write parameters, speed, calibrate, cue sheet | From sector -150, starting with 150 empty ones | Flush |
+| DVD-R, DVD-RW | Write parameters, reserve the track, speed, calibrate | From 0 | Flush |
+| DVD+R | For two layers, where the second one starts. Speed, calibrate | From 0 | Flush, close the track, close the disc |
+| DVD+RW | Format in the background if it is new, speed | From 0 | Flush, stop formatting, close the session |
+
+- The first two are written in one go ("disc at once"), so they are finished as soon as
+  the drive has everything. DVD+R must not be sent write parameters.
+- A write that answers "long write in progress" is simply sent again. The drive's buffer
+  is full.
+- The clock for the write speed starts when the drive has taken more than its buffer can
+  hold. Until then nothing has to have reached the disc.
+- Drives differ in how they want a DVD+R to be closed, so three ways are tried in turn.
+- The scan afterwards happens on the same connection. A drive that still thinks the disc
+  is blank is made to stop and start it first.
+
 ## The simulated drive
 
 `tests/fake_drive.c` stands in for IOKit and answers like a USB writer, made by Lite-On
@@ -164,9 +232,11 @@ interfaces exist, and it can be scratched, slow, stuck, mounted, silent or empty
 `make test` links it with the real `macscsi.c`, which covers everything from the
 command line to the report.
 
-Burning and erasing are tested with the real `cdrecord` if it is installed. It believes
-the simulated drive is in another computer, and `tests/rscsi.py` plays the program it
-expects to find there.
+It is strict about writing. It turns away anything that comes out of order, or before it
+has been told what is coming in the way that kind of disc needs, and it keeps what was
+written in a file. To show that this is fair, the real `cdrecord` burns discs in it too,
+if it is installed. It believes the simulated drive is in another computer, and
+`tests/rscsi.py` plays the program it expects to find there.
 
 None of this proves that a real drive behaves the same way. What has been tried on real
 ones is in [drives.md](drives.md).
@@ -184,23 +254,27 @@ analysis of its own. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives` |
-| `info` | `info` | `info`, the same as `info --json`, and `panel`, the rows to show |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, and `target`, what can be burned on the disc |
+| `image` | `image` | `image`: its name, size, label and number of files, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
 | `log` | something worth telling a person happens | `text` |
-| `unsupported` | the drive does not report error counts | `message`, `detail` |
+| `unsupported` | the drive does not report error counts, or cannot check a blank disc | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x` |
-| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` after a scan, or what `check` tries next |
+| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `erase`, `prepare`, `write` and `close` in a burn, or what `check` tries next |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
+| `erased` | `erase` has finished | `target`, as in `info` |
 | `done` | the end | `record`, and `paths` of the saved files |
+| `next` | after `done`, if a burn goes on with a scan | `test`, whose events follow |
 | `error` | it could not go on | `message` |
 
-In `progress`, `first`, `second`, `speed`, `jitter`, `beta`, `rate` and `state` are lists of
-`[column, value]`. A chart has `columns` columns from the start of the disc to
+In `progress`, `first`, `second`, `speed`, `jitter`, `beta`, `rate`, `state`, `buffer`,
+`tracking` and `focus` are lists of `[column, value]`. A chart has `columns` columns from the start of the disc to
 the end. `lost` is the columns with a place that could not be read. `rings` is a
 list of `[ring, class]` for the disc map, from the hub outwards. `spread` comes last, and
 is the histogram of jitter as `bars` in those columns, with `ticks` to label them.
 
-SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`.
+SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`. They are
+ignored while a burned disc is being closed, because stopping would only spoil it.

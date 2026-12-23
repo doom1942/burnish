@@ -7,9 +7,9 @@
 <a href="LICENSE"><img src="https://img.shields.io/github/license/doom1942/pitglyph" alt="Licence: Apache-2.0"></a>
 </p>
 
-PitGlyph shows how well a CD, DVD or Blu-ray disc was burned and how healthy your
-drive is, with live graphs. If you used Nero DiscSpeed or KProbe on Windows, this
-is that kind of tool for macOS.
+PitGlyph burns discs, shows how well a CD, DVD or Blu-ray disc was burned and how
+healthy your drive is, with live graphs. If you used Nero DiscSpeed or KProbe on
+Windows, this is that kind of tool for macOS.
 
 ![The Disc quality screen: graphs of PI errors, PI failures and read speed, a map of the disc, and a grade](docs/images/disc-quality.png)
 
@@ -32,28 +32,34 @@ You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.
 
 > **PitGlyph is new.** One real drive so far is known to report error counts, an ASUS
-> SDRW-08D2S-U, and PitGlyph is tested against what it answered. The tests in the app
-> only read, so they cannot harm a disc. If you try it, please run **Drive check** and
-> say how it went with **Help > Report This Drive**.
+> SDRW-08D2S-U, and PitGlyph is tested against what it answered. The tests only read, so
+> they cannot harm a disc. **Burn** is the one part that writes, and it asks first. Nobody
+> has burned a disc with it on a real drive yet, so try a rewritable one first. If you try
+> PitGlyph, please run **Drive check** and say how it went with **Help > Report This
+> Drive**.
 
 ## What it does
 
 - **Disc quality** counts the errors your drive corrects while it reads, grades the
-  disc, and shows where the weak spots are. Your drive has to report these counts,
-  and [not all do](docs/drives.md). A few also measure jitter.
+  disc, and names the files on its weak spots. A quick scan takes a few minutes. Your
+  drive has to report these counts, and [not all do](docs/drives.md). A few also measure
+  jitter. With a blank disc, it shows how well the laser stays on it.
 - **Benchmark** measures read speed across the disc, seek times, burst rate,
   spin-up and CPU load.
 - **Surface** finds slow and unreadable areas, and can check every byte against the
   image you burned.
+- **Burn** burns a disc image, shows the write speed as it goes, and then scans the disc
+  to see how good it is. It also erases rewritable discs.
 - **Disc info** shows what the disc and the drive say about themselves, including
   who made the disc.
 - **Drive check** finds out what works with your drive.
 - **Saved** keeps every result, and puts up to four scans on one graph.
 
-Every test also runs from the [command line](docs/command-line.md), which can erase
-and burn discs too.
+Everything also runs from the [command line](docs/command-line.md).
 
-<img src="docs/images/benchmark.png" width="49%" alt="The Benchmark screen: read speed across the disc and a plot of seek times"> <img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
+<img src="docs/images/burn.png" width="49%" alt="The Burn screen: write speed across the disc and how full the drive's buffer was"> <img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
+
+<img src="docs/images/benchmark.png" width="49%" alt="The Benchmark screen: read speed across the disc and a plot of seek times"> <img src="docs/images/blank-disc.png" width="49%" alt="The Disc quality screen with a blank disc: graphs of tracking and focus errors">
 
 *The pictures show made-up discs in a simulated drive.*
 
