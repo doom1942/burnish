@@ -7,6 +7,9 @@ __pycache__/
 pittools-*.csv
 pittools-*.json
 pittools-*.html
+pitglyph-*.csv
+pitglyph-*.json
+pitglyph-*.html
 discspeed-*.csv
 discspeed-*.json
 discspeed-*.html

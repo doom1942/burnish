@@ -64,6 +64,10 @@ class TestRepository(unittest.TestCase):
             with self.subTest(file.name):
                 self.assertIn("SPDX-License-Identifier: Apache-2.0", file.read_text(encoding="utf-8")[:1500])
 
+    def test_no_results_were_added_by_accident(self):
+        results = re.compile(r"(pittools|pitglyph|discspeed)-\w+-\d{8}-\d{6}")
+        self.assertEqual([f.name for f in FILES if results.match(f.name) and f.parent.name != "examples"], [])
+
     def test_forms_have_the_fields_that_the_app_fills_in(self):
         source = (ROOT / "app/Sources/PitTools/Help.swift").read_text(encoding="utf-8")
         for form in ("bug", "drive"):
