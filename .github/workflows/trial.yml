@@ -1,0 +1,36 @@
+name: trial
+on:
+  push:
+    branches: [burn-and-check]
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir -p "trip/holiday photos/day two"
+          echo "a note" > trip/notes.txt
+          echo first > "trip/holiday photos/day two/Größe.txt"
+          python3 -c "open('trip/holiday photos/beach at noon.txt', 'w').write(''.join(f'{i:07}\n' for i in range(2000)))"
+          : > trip/empty
+          hdiutil makehybrid -iso -joliet -default-volume-name TRIP -o trip.iso trip
+          ls -la trip.iso
+          python3 - <<'P'
+          import base64, gzip
+          d = open('trip.iso', 'rb').read()
+          for s in range(0, len(d) // 2048):
+              v = d[s * 2048:(s + 1) * 2048]
+              if v[1:6] in (b"CD001", b"BEA01", b"NSR02", b"NSR03", b"TEA01"):
+                  print(s, v[0], v[1:7], v[40:72], v[80:96].hex(), v[88:120], v[156:190].hex())
+          z = gzip.compress(d, 9, mtime=0)
+          print("FIXTURE", len(d), len(z)); print(base64.b64encode(z).decode()); print("FIXTURE END")
+          P
