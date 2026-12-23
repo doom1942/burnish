@@ -679,10 +679,12 @@ class TestRecipes(Small):
     def test_a_recipe_by_hand(self):
         self.put_in("dvd+rw")
         self.assertEqual(self.burn("--speed", "4,2@100,6@300", "--after", "none")[0], 0)
-        self.assertEqual(self.result("burn")["speed"]["parts"], [[0, 4.0], [3200, 2.0]])      # no more than that fits
+        self.assertEqual(self.result("burn")["speed"]["parts"], [[0, 4.0], [3040, 2.0]])      # no more than that fits
         os.remove(self.disc)
         self.put_in("dvd-r")
         self.assertIn("can only have one speed", self.burn("--speed", "4,6@500", "--after", "none")[2])
+        with mock.patch.object(burn, "MB", 512):
+            self.assertEqual(mmc.size_text(burn.speed("8,6@2300")[1][0]), "2.30 GB")
         for text in ("4,6@", "4@500", "4,6@500,8@400", "fast"):
             with self.subTest(text), self.assertRaises(ValueError):
                 burn.speed(text)

@@ -26,7 +26,7 @@ SHORTEST = 64 * MB      # of a part of a burn that is worth its own speed
 def speed(text):
     """What can be given as a burn speed: a number, "best", or a number for each part, such as
     4,6@500,8@2000. That is 4x, 6x from 500 MB on and 8x from 2,000 MB on, and it comes back as
-    [(first sector, x)]."""
+    [(first sector, x)]. These are millions of bytes, as in what people get to see."""
     if text == "best":
         return BEST
     first, *others = text.split(",")
@@ -35,7 +35,7 @@ def speed(text):
     parts = [(0, float(first))]
     for part in others:
         x, at = part.split("@")
-        parts.append((round(float(at) * MB), float(x)))
+        parts.append((round(float(at) * MB * 1e6 / 2 ** 20), float(x)))
         if parts[-1][0] <= parts[-2][0]:
             raise ValueError("the parts are not in order")
     return parts
