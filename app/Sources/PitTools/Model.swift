@@ -17,10 +17,13 @@ enum Tab: String, CaseIterable, Identifiable {
     case surface = "Surface"
     case info = "Disc info"
     case check = "Drive check"
+    case tune = "Test burn"
+    case learned = "Best settings"
     case saved = "Results"
 
     static let pitBurn: [Tab] = [.burn, .copy, .compare]
     static let pitGlyph: [Tab] = [.quality, .benchmark, .surface, .info, .check]
+    static let pitForge: [Tab] = [.tune, .learned]
 
     var id: Self { self }
 
@@ -35,6 +38,8 @@ enum Tab: String, CaseIterable, Identifiable {
         case .surface: return "surface"
         case .info: return "info"
         case .check: return "check"
+        case .tune: return "tune"
+        case .learned: return "learned"
         case .saved: return "show"
         }
     }
@@ -49,6 +54,8 @@ enum Tab: String, CaseIterable, Identifiable {
         case .surface: return "square.grid.3x3.fill"
         case .info: return "info.circle"
         case .check: return "stethoscope"
+        case .tune: return "hammer"
+        case .learned: return "checkmark.seal"
         case .saved: return "clock.arrow.circlepath"
         }
     }
@@ -112,6 +119,9 @@ struct Results {
     var buffer: [Int: Double] = [:]     // how full the drive's own buffer was during a burn
     var tracking: [Int: Double] = [:]   // for a blank disc
     var focus: [Int: Double] = [:]
+    var stripe = JSON(nil)              // of a test burn: the one that is being burned
+    var counted: [JSON] = []            // and those that have been looked at
+    var scores: [Int: Double] = [:]     // what a burn that checks itself has found
     var checks: [JSON] = []             // [name, whether it works, details]
     var info = JSON(nil)
     var panel = JSON(nil)
@@ -173,6 +183,12 @@ struct Results {
             spin = event.result
         case "check":
             checks.append(event.row)
+        case "stripe":
+            stripe = event
+        case "counted":
+            counted.append(event.stripe)
+        case "checked":
+            note(event.check)
         case "info":
             info = event.info
             panel = event.panel
@@ -191,9 +207,16 @@ struct Results {
             if record.transfer.exists { transfer = record.transfer }
             if record.burst.exists { burst = record.burst }
             if record.spin.exists { spin = record.spin }
+            for check in record.careful.checks.array { note(check) }
         default:
             break
         }
+    }
+
+    /// A stretch of a burn that has checked itself, as a level piece of a line.
+    private mutating func note(_ check: JSON) {
+        guard let score = check.score.double, let from = check.start.int, let until = check.until.int, end > 0 else { return }
+        for column in (from * 720 / end)..<max(until * 720 / end, from * 720 / end + 1) { scores[column] = score }
     }
 
     /// Reads the record again. The tests after a burn are added to it once they are over.
@@ -240,7 +263,7 @@ struct SavedResult: Identifiable {
     var testName: String {
         isQuick ? "Quick scan" :
             ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark", "burn": "Burn", "blank": "Blank disc",
-             "transfer": "Read speed", "seek": "Seek time", "check": "Drive check", "verify": "Comparison",
+             "transfer": "Read speed", "seek": "Seek time", "check": "Drive check", "verify": "Comparison", "tune": "Test burn",
              "copy": "Copy"][test] ?? test
     }
 }
@@ -281,6 +304,8 @@ final class AppModel: ObservableObject {
     @Published var scanMegabytes = 0        // or AppModel.quick
     @Published var image: URL?              // to compare a disc with
     @Published var plan = BurnPlan()
+    @Published var testPlan = TestPlan()
+    @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
     @Published var ejecting = false
 
     static let quick = -1
@@ -338,7 +363,7 @@ final class AppModel: ObservableObject {
             if !self.drives.contains(where: { $0.id == self.driveID }) {
                 self.driveID = self.drives.first?.id ?? ""
             }
-            if self.tab == .burn { self.lookAtDisc() }
+            if [.burn, .tune].contains(self.tab) { self.lookAtDisc() }
         }
     }
 
@@ -367,8 +392,9 @@ final class AppModel: ObservableObject {
     var canStart: Bool {
         guard running == nil, !drives.isEmpty, !ejecting else { return false }
         switch tab {
-        case .saved: return false
+        case .saved, .learned: return false
         case .burn: return plan.isReady
+        case .tune: return canTest && results[.tune]?.record.ways.exists != true
         case .compare: return image != nil
         default: return true
         }
@@ -377,6 +403,7 @@ final class AppModel: ObservableObject {
     func start() {
         guard canStart else { return }
         if tab == .burn { return askToBurn() }
+        if tab == .tune { return askToTest() }
         if tab == .copy { return askWhereToCopy() }
         var arguments = [tab.command, driveID]
         if tab == .compare, let image { arguments.append(image.path) }
@@ -414,13 +441,14 @@ final class AppModel: ObservableObject {
     /// Nothing stops a drive that is erasing, and stopping while it closes a disc would only spoil it.
     var canStop: Bool {
         guard let running, !stopping else { return false }
-        return running != .burn || !["erase", "close"].contains(results[.burn]?.stage ?? "")
+        return ![.burn, .tune].contains(running) || !["erase", "close"].contains(results[running]?.stage ?? "")
     }
 
     /// Whether a disc is being written right now, and would be lost.
     var isWriting: Bool {
-        guard running == .burn, let shown = results[.burn] else { return false }
-        return shown.record.test.string == "burn" && !shown.record.simulated.bool && shown.insert == nil
+        guard let running, let shown = results[running] else { return false }
+        if running == .tune { return shown.stage == "write" }
+        return running == .burn && shown.record.test.string == "burn" && !shown.record.simulated.bool && shown.insert == nil
     }
 
     func stop() {
@@ -489,7 +517,7 @@ final class AppModel: ObservableObject {
     func stop(then done: @escaping () -> Void) -> Bool {
         guard running != nil else { return false }
         whenIdle = done
-        if canStop || (running == .burn && results[.burn]?.stage == "erase") {     // the drive goes on erasing by itself
+        if canStop || (running.map { results[$0]?.stage == "erase" } ?? false) {   // the drive goes on erasing by itself
             stopping = true
             run?.stop()
         }

@@ -21,6 +21,7 @@ from .picture import (
     BurnPicture,
     ScanPicture,
     TransferPicture,
+    column_of,
     jitter_lines,
     jitter_spread,
 )
@@ -476,6 +477,7 @@ def burn_page(record, steps):
         if picture.buffer:
             charts += chart("Drive buffer", f"never below {stats['lowest_buffer_pct']}%", end,
                             lines=[("var(--first)", picture.buffer)], floor=95, unit=" (%)", height=110, tip=tip)
+    charts += _checked_on_the_way(record.get("careful"), end)
 
     def seconds(value):
         return None if value is None else f"{value / 60:.1f} minutes" if value >= 90 else f"{value:g} seconds"
@@ -484,7 +486,6 @@ def burn_page(record, steps):
                    + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
                    + "</p>" for a in record.get("after") or ())
     then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
-    then = _checked_on_the_way(record.get("careful")) + then
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
                     ("Getting the laser ready", seconds(stats["ready_s"])), ("Writing", seconds(stats["write_s"])),
@@ -501,17 +502,21 @@ def burn_page(record, steps):
     return _page(title, record["summary"], body)
 
 
-def _checked_on_the_way(careful):
-    """What a burn that checked itself has found."""
-    if not careful:
-        return ""
-    rows = _grid_table(["From", "To", "Burned at", "Error score", "PI errors", "PI failures"], (
-        (mmc.size_text(c["start"]), mmc.size_text(c["until"]), f"{c['x']:g}x",
-         f"{c['score']:.0f}" if "score" in c else "not checked",
-         *(f"{num(c[key]['average'], 2)} on average, worst {c[key]['max']:,}" if key in c else ""
-           for key in ("pi_errors", "pi_failures"))) for c in careful["checks"]))
-    notes = "".join(f"<p>{html.escape(text)}</p>" for text in careful["notes"])
-    return f"<section><h2>Checked on the way</h2>{rows}{notes}</section>"
+def _checked_on_the_way(careful, end):
+    """What a burn that checked itself has found: a level piece of line for each stretch."""
+    line, tip = {}, {}
+    for c in (careful or {}).get("checks", ()):
+        if "score" in c:
+            said = [f"error score {c['score']:.0f}, burned at {c['x']:g}x",
+                    *(f"{name} {num(c[key]['average'], 2)} on average, worst {c[key]['max']:,}"
+                      for key, name in (("pi_errors", "PI errors"), ("pi_failures", "PI failures")) if key in c)]
+            for column in range(column_of(c["start"], end), column_of(c["until"] - 1, end) + 1):
+                line[column], tip[column] = c["score"], [*said, _where(column, end)]
+    notes = "".join(f"<p>{html.escape(text)}</p>" for text in (careful or {}).get("notes", ()))
+    if not line:
+        return notes
+    return chart("Checked on the way", "error score of each stretch. 100 is about the limit", end,
+                 lines=[("var(--second)", line)], limit=100, floor=101, height=110, tip=tip) + notes
 
 
 def blank_page(record, samples):
@@ -557,7 +562,7 @@ def tune_page(record):
         for column, value in line.items():
             tip.setdefault(column, [_where(column, end)]).append(f"{way['name']}: {value:.0f}")
     drawn = chart("Error score", "each dot is a stripe that was burned at that speed. 100 is about the limit", end,
-                  lines=lines, dots=dots, limit=100, floor=20, height=240, tip=tip)
+                  lines=lines, dots=dots, limit=100, floor=101, height=240, tip=tip)
     drawn += f'<div class="names">{names}</div>'
 
     def counted(way, key, places):
@@ -565,7 +570,7 @@ def tune_page(record):
         return f"{num(found['average'], places)} on average, worst {found['max']:,}" if found else ""
     rows = _grid_table(["", "Error score", "PI errors", "PI failures", "Really burned at", "A full disc takes"], (
         (w["name"], f"{w['score']:.0f}", counted(w, "pi_errors", 0), counted(w, "pi_failures", 2),
-         f"{w['real_x'][0]:.1f}x to {w['real_x'][1]:.1f}x" if w["real_x"] else "",
+         " to ".join(dict.fromkeys(f"{x:.1f}x" for x in w["real_x"] or ())),
          f"{w['minutes']:.0f} minutes" if w["minutes"] else "") for w in learned["ways"]))
     notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     said = [s["text"] for s in learned["switches"]] + record.get("notes", [])

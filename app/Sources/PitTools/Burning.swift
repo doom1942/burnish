@@ -41,6 +41,7 @@ struct BurnPlan {
         var compares = true
         var scan = Scan.quick
         var ejects = false
+        var checksItself = false
         var bookType = BookType.drive
         var calibrates = true
         var protects = true
@@ -54,6 +55,7 @@ struct BurnPlan {
             compares = try saved.decodeIfPresent(Bool.self, forKey: .compares) ?? compares
             scan = try saved.decodeIfPresent(Scan.self, forKey: .scan) ?? scan
             ejects = try saved.decodeIfPresent(Bool.self, forKey: .ejects) ?? ejects
+            checksItself = try saved.decodeIfPresent(Bool.self, forKey: .checksItself) ?? checksItself
             bookType = try saved.decodeIfPresent(BookType.self, forKey: .bookType) ?? bookType
             calibrates = try saved.decodeIfPresent(Bool.self, forKey: .calibrates) ?? calibrates
             protects = try saved.decodeIfPresent(Bool.self, forKey: .protects) ?? protects
@@ -87,7 +89,9 @@ struct BurnPlan {
 
     // How
     var habits = Habits.remembered() { didSet { if habits != oldValue { habits.remember() } } }
+    static let best = -1.0          // a speed: the one that test burns found
     var speed = 0.0                 // zero is the fastest there is
+    var switches = Set<String>()    // of the drive, to have on
     var copies = 1
     var simulates = false
     var layerBreak = 0              // sectors on the first layer. Zero shares them out
@@ -227,14 +231,14 @@ extension AppModel {
             guard let self, self.plan.discsSeen == which else { return }
             if event.event.string == "info" {
                 self.plan.disc = event
-                self.plan.speed = 0
+                self.plan.speed = event.known.exists ? BurnPlan.best : 0
                 self.plan.layerBreak = 0
             }
             if event.event.string == "error" { self.plan.silence = event.message.string }
         }, onEnd: { [weak self] in
             guard let self else { return }
             self.plan.isLooking = false
-            if self.plan.discsSeen != which, self.tab == .burn { self.lookAtDisc() }
+            if self.plan.discsSeen != which, [.burn, .tune].contains(self.tab) { self.lookAtDisc() }
         })
     }
 
@@ -270,7 +274,11 @@ extension AppModel {
         var arguments = ["burn", driveID] + contents + ["--yes", "--unmount", "--after", habits.scan.rawValue,
                                                        "--out-dir", Core.folder.path]
         if erasing { arguments.append("--erase") }
+        if plan.speed == BurnPlan.best { arguments += ["--speed", "best"] }
         if plan.speed > 0 { arguments += ["--speed", String(plan.speed)] }
+        if habits.checksItself, plan.target.checks_itself.bool { arguments.append("--careful") }
+        let switches = (plan.disc?.info.switches.array ?? []).compactMap { $0.key.string }.filter { plan.switches.contains($0) }
+        if !switches.isEmpty { arguments += ["--switches", switches.joined(separator: ",")] }
         if habits.compares { arguments.append("--compare") }
         if habits.ejects { arguments.append("--eject") }
         if plan.copies > 1, !plan.simulates { arguments += ["--copies", String(plan.copies)] }
@@ -314,7 +322,7 @@ extension AppModel {
     }
 
     /// For what cannot be undone, pressing Return is not enough.
-    private func makeDeliberate(_ button: NSButton) {
+    func makeDeliberate(_ button: NSButton) {
         button.hasDestructiveAction = true
         button.keyEquivalent = ""
     }
@@ -323,10 +331,11 @@ extension AppModel {
 
     /// A burn that is stopped cannot be read, so make sure.
     func confirmStoppingBurn() -> Bool {
-        let once = !plan.target.erasable.bool && plan.kind != "DVD+RW"
+        let once = !plan.target.erasable.bool && plan.kind != "DVD+RW", isTest = running == .tune
         let alert = NSAlert()
-        alert.messageText = "Stop the burn?"
-        alert.informativeText = once ? "This disc cannot be used any more after that." : "The disc has to be burned again after that."
+        alert.messageText = isTest ? "Stop the test burn?" : "Stop the burn?"
+        alert.informativeText = (isTest ? "Nothing is learned from it if you stop now. " : "")
+            + (once ? "This disc cannot be used any more after that." : "The disc has to be burned again after that.")
         alert.addButton(withTitle: "Keep Burning")
         alert.addButton(withTitle: "Stop")
         return alert.runModal() == .alertSecondButtonReturn && canStop
@@ -400,6 +409,15 @@ struct BurnView: View {
             return ["\(level.short)% full", Plot.place(column, sectors: shown.end)]
         }
         .frame(maxHeight: 200)
+        if !shown.scores.isEmpty {
+            Plot(names: [.init(text: "Checked on the way", colour: Ink.second)], note: "error score. 100 is about the limit",
+                 marks: [.line(shown.scores, Ink.second)], floor: 101, limit: 100, linesUp: true,
+                 ticks: Plot.sizes(sectors: shown.end)) { column in
+                guard let score = shown.scores[column] else { return [] }
+                return ["error score \(Int(score.rounded()))", Plot.place(column, sectors: shown.end)]
+            }
+            .frame(maxHeight: 170)
+        }
     }
 
     private func bufferNote(_ shown: Results) -> String {
@@ -509,11 +527,13 @@ private struct BurnOptions: View {
                 GridRow {
                     Text("Speed").foregroundStyle(.secondary)
                     Picker("Speed", selection: $model.plan.speed) {
+                        if let x = model.plan.disc?.known.best.x.double { Text("Best known: \(x.short)x").tag(BurnPlan.best) }
                         Text("Fastest").tag(0.0)
                         ForEach(speeds, id: \.self) { Text("\($0.short)x").tag($0) }
                     }
                     .labelsHidden()
-                    .help("Slower is not always better. Burn the same kind of disc at two speeds and compare the scans.")
+                    .help(model.plan.disc?.known.verdict.reason.string.map { "From test burns: \($0)" }
+                        ?? "Slower is not always better. A test burn finds out what suits this kind of disc.")
                 }
                 GridRow {
                     Text("Copies").foregroundStyle(.secondary)
@@ -528,12 +548,22 @@ private struct BurnOptions: View {
                     .help("Counts the errors on the new disc: in 40 places, or all of them")
                 }
             }
+            Toggle("Check itself on the way", isOn: $model.plan.habits.checksItself)
+                .disabled(model.plan.target.exists && !model.plan.target.checks_itself.bool)
+                .help("Stops every 400 MB, counts the errors in what it has just burned, and goes on slower if there are too many. "
+                    + "Takes a few minutes longer. DVD+R and DVD+RW can do this, because they go on exactly where they stopped.")
             Toggle("Compare every byte", isOn: $model.plan.habits.compares)
                 .help("Reads the new disc and compares it with what was burned")
             Toggle("Eject when it is done", isOn: $model.plan.habits.ejects)
             DisclosureGroup("Advanced", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
         }
         .disabled(model.running != nil)
+    }
+
+    /// Whether to burn with this switch of the drive on.
+    private func has(_ key: String) -> Binding<Bool> {
+        Binding(get: { model.plan.switches.contains(key) },
+                set: { if $0 { model.plan.switches.insert(key) } else { model.plan.switches.remove(key) } })
     }
 
     private var advanced: some View {
@@ -550,6 +580,10 @@ private struct BurnOptions: View {
                 .help("Goes through everything without writing. CD-R, CD-RW, DVD-R and DVD-RW can do this.")
             if let problem = model.plan.noSimulation {
                 Text(problem).foregroundColor(Ink.bad).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array((model.plan.disc?.info.switches.array ?? []).enumerated()), id: \.offset) { _, item in
+                Toggle(item.name.string ?? "", isOn: has(item.key.string ?? ""))
+                    .help((item.text.string ?? "") + " It is put back after the burn.")
             }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow {

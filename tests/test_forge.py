@@ -580,7 +580,9 @@ class TestCarefulBurns(Small):
         with open(self.disc + ".how", "rb") as f:
             how = f.read()
         self.assertEqual((how[0], how[-1]), (6, 4))
-        self.assertIn("Checked on the way", self.saved_page("burn"))
+        page = self.saved_page("burn")
+        self.assertIn("Checked on the way", page)
+        self.assertIn("so it goes on at 4x", page)
 
     def saved_page(self, test):
         with open(next(p for p in reversed(self.paths(".html")) if f"-{test}-" in p), encoding="utf-8") as f:

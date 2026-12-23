@@ -77,6 +77,7 @@ enum Core {
     static let environment: [String: String] = {
         var all = ProcessInfo.processInfo.environment
         all["MACSCSI"] = all["MACSCSI"] ?? helper.path
+        all["PITTOOLS_RESULTS"] = folder.path           // where burns look for what test burns have shown
         all["PATH"] = (all["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
             + ":/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
         return all

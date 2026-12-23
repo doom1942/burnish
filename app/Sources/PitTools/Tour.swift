@@ -94,32 +94,33 @@ enum Tour {
         if let image {
             failures += await burning(image, folder)
             failures += await copying(image, folder)
+            failures += await testBurn(folder)
             failures += await burningFiles(folder)
         }
 
         model.tab = .saved
-        await picture("8 results", folder)
+        await picture("9 results", folder)
         // What the Help menu would send, in the log for a person to look over
         print("Drive report: \(Help.driveReport()?.absoluteString ?? "nothing")")
         if Help.driveReport() == nil { failures.append("there was no drive report") }
 
         let made = model.saved.count - given.count
-        if made != 16 { failures.append("\(made) results were saved instead of 16") }
+        if made != 17 { failures.append("\(made) results were saved instead of 17") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {
             model.open(scan.id)
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)
         pointAtGraph()
-        await picture("9 opened again, dark", folder)
+        await picture("9a opened again, dark", folder)
         if model.tab != .quality { failures.append("a saved scan did not open") }
-        try? AppModel.picture()?.write(to: folder.appendingPathComponent("9 as a saved picture.png"))
+        try? AppModel.picture()?.write(to: folder.appendingPathComponent("9b as a saved picture.png"))
         NSApp.appearance = nil
         model.tab = .burn
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
             let usual = window.frame
             window.setFrame(CGRect(origin: usual.origin, size: window.minSize), display: true)
-            await picture("9 at its smallest", folder)
+            await picture("9c at its smallest", folder)
             window.setFrame(usual, display: true)
         }
         model.tab = .quality
@@ -225,6 +226,36 @@ enum Tour {
         await picture("7k image made", folder)
         if model.results[.burn]?.made == nil { failures.append("image: \(model.results[.burn]?.problem ?? "not made")") }
         model.plan = BurnPlan()
+        return failures
+    }
+
+    /// Burns stripes on the disc at each speed. After that, Burn has to know which one is best.
+    private static func testBurn(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .tune
+        if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
+            failures.append("a test burn is not possible: \(model.plan.disc?.test_burn.problem.string ?? "no reason")")
+        }
+        await picture("8a test burn, ready", folder)
+        model.burnTest(erasing: true)
+        _ = await wait(seconds: 120) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
+        await picture("8b test burn, burning", folder, wait: 0.2)
+        _ = await wait(seconds: 120) { (model.results[.tune]?.counted.count ?? 0) > 8 || model.running == nil }
+        await picture("8c test burn, counting", folder, wait: 0.2)
+        failures += await finish("the test burn")
+        await picture("8d test burn", folder)
+        let shown = model.results[.tune] ?? Results()
+        if shown.report == nil { failures.append("test burn: \(shown.problem ?? "no report was saved")") }
+        if shown.record.learned.best.x.double != 4 { failures.append("the test burn did not find that 4x is best") }
+
+        model.tab = .learned
+        if !(await wait(seconds: 30) { !model.learned.isEmpty }) { failures.append("nothing was learned from the test burn") }
+        await picture("8e best settings", folder)
+        model.tab = .burn
+        model.results[.burn] = nil
+        if !(await wait(seconds: 30) { model.plan.speed == BurnPlan.best }) { failures.append("Burn does not know the best speed") }
+        await picture("8f burn, best speed", folder)
         return failures
     }
 

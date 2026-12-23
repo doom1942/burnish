@@ -35,7 +35,7 @@ struct PitToolsApp: App {
                     .disabled(model.running != nil)
             }
             CommandMenu("Disc") {
-                Button([Tab.burn, .copy].contains(model.tab) ? "\(model.tab.rawValue)…" : "Start") { model.start() }
+                Button([Tab.burn, .copy, .tune].contains(model.tab) ? "\(model.tab.rawValue)…" : "Start") { model.start() }
                     .keyboardShortcut("r")
                     .disabled(!model.canStart)
                 Button("Stop") { model.stop() }
@@ -50,8 +50,14 @@ struct PitToolsApp: App {
             }
             CommandGroup(before: .sidebar) {
                 ForEach(Array(Tab.allCases.enumerated()), id: \.element) { i, tab in
-                    Button(tab.rawValue) { model.tab = tab }
-                        .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
+                    let button = Button(tab.rawValue) { model.tab = tab }
+                    if tab == .saved {
+                        button.keyboardShortcut("0")
+                    } else if i < 9 {
+                        button.keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
+                    } else {
+                        button
+                    }
                 }
                 Divider()
             }
