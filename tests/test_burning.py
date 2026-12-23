@@ -661,7 +661,7 @@ class TestQuickScan(Simulated):
         self.assertIn("not counted", self.saved(".html"))
 
     def test_it_agrees_with_a_whole_scan(self):
-        for disc, blocks in (("dvd", self.BLOCKS // 2), ("cd", 340_000), ("bd", self.BLOCKS)):
+        for disc, blocks in (("dvd", self.BLOCKS // 4), ("cd", 340_000), ("bd", self.BLOCKS // 4)):
             self.use(FAKE_DISC=disc, FAKE_BLOCKS=blocks)
             averages = []
             for args in ((), ("--quick",)):

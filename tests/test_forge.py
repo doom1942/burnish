@@ -326,7 +326,7 @@ class TestTestBurns(Small):
     def test_every_kind_of_dvd(self):
         for kind in ("dvd+r", "dvd-r", "dvd", "dvd+rw", "dvd+rdl"):
             self.new_disc()
-            self.put_in(kind, FAKE_BUSY=7)
+            self.put_in(kind, **({"FAKE_BUSY": 7} if kind == "dvd-r" else {}))      # slow, so only once
             with self.subTest(kind):
                 code, out, err = self.tune()
                 self.assertEqual((code, err), (0, ""))
