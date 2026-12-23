@@ -3,6 +3,26 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.10.0 (23 December 2026)
+
+Pit Tools is now **Burnish**. PitBurn, PitGlyph and PitForge keep their names inside it. Your
+results come along by themselves, so you can put the old app in the Trash.
+
+- **Recipes.** If the middle of a disc burns best at one speed and the edge at another, a test
+  burn now says so, and Burn changes the speed on the way. You can also write a recipe of your
+  own. For DVD+R and DVD+RW.
+- **Warm the drive up first.** Burn can keep the drive busy for ten minutes before it burns.
+  The new **Warm-up test** shows whether that helps yours. If it does, Burn does it by itself.
+- **A database that everyone fills together.** Press **Share** on a test burn, a burn, a warm-up
+  test or a drive check, and send the form that opens on GitHub. A program checks it and adds
+  it. Burn goes by what others have found until you make a test burn of your own. The app now
+  goes online once a day to fetch it, unless you turn that off under **Disc database**.
+- **AutoStrategy** for the Plextor PX-716, PX-755 and PX-760, which make write strategies of
+  their own. It lists them, turns them on and off, and has the last two make new ones.
+- Nobody has tried any of this on a real drive yet.
+- On the command line, `pittools` is now `burnish`, with new commands `warmth`, `strategies`,
+  `share` and `database`. `burn` has `--warm-up`, and takes a recipe as `--speed 8,6@2300`.
+
 ## 0.9.0 (23 December 2026)
 
 **PitForge** is the third part of Pit Tools. It finds out how your drive burns a kind of disc

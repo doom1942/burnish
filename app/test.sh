@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the app's self-check on the simulated drive, with an app or a disk image:
-#   app/test.sh "build/Pit Tools.app"
+#   app/test.sh "build/Burnish.app"
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -17,9 +17,9 @@ case $target in
     place=$(mktemp -d)
     trap 'rm -rf "$place"' EXIT
     hdiutil attach "$target" -nobrowse -readonly -mountpoint "$place/image" >/dev/null
-    cp -R "$place/image/Pit Tools.app" "$place/"
+    cp -R "$place/image/Burnish.app" "$place/"
     hdiutil detach "$place/image" >/dev/null
-    app="$place/Pit Tools.app"
+    app="$place/Burnish.app"
     codesign --verify --deep --strict "$app"
     ;;
 *) app=$target ;;
@@ -32,17 +32,18 @@ for n in 1 2 3 4 5 6 7 8; do head -c 50000000 /dev/urandom >"build/tour/files/Fi
 hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/tour/holiday.iso build/tour/files
 
 # A result of PitGlyph, as the app was called until version 0.8.0
-command=$app/Contents/Resources/bin/pittools
+command=$app/Contents/Resources/bin/burnish
 mkdir -p build/tour/PitGlyph/Scans
 MACSCSI=$root/build/macscsi-fake FAKE_BLOCKS=8192 "$command" quality --out-dir build/tour/PitGlyph/Scans >/dev/null
 
-# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in
+# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
+# have shared comes from a file
 MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
-    FAKE_DISC_FILE=$root/build/tour/disc PITTOOLS_TOUR=$root/build/tour PITTOOLS_TOUR_IMAGE=$root/build/tour/holiday.iso \
-    "$app/Contents/MacOS/PitTools"
+    FAKE_DISC_FILE=$root/build/tour/disc BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
+    BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
 # The one of PitGlyph, a full scan, one that was stopped, a quick one, one after the burn, and one that was cut
 # short by quitting
-test "$(find build/tour/results -name 'pittools-quality-*.json' | wc -l)" -eq 6
+test "$(find build/tour/results -name 'burnish-quality-*.json' | wc -l)" -eq 6
 test ! -e build/tour/PitGlyph
 # The copy is what was burned. Both discs with the files are the same, and hold them
 head -c "$(stat -f %z build/tour/holiday.iso)" build/tour/copy.iso | cmp - build/tour/holiday.iso
@@ -55,8 +56,8 @@ hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
 
 # The command line tool inside the app, by its own name and through a link
-ln -sf "$(cd "$(dirname "$command")" && pwd)/pittools" build/pittools-link
-MACSCSI=$root/build/macscsi-fake build/pittools-link list | grep SDRW-08D2S-U
+ln -sf "$(cd "$(dirname "$command")" && pwd)/burnish" build/burnish-link
+MACSCSI=$root/build/macscsi-fake build/burnish-link list | grep SDRW-08D2S-U
 "$command" --version
 
 # Running it must not have changed the app, or it would no longer open

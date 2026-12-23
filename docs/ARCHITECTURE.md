@@ -1,4 +1,4 @@
-# How Pit Tools works
+# How Burnish works
 
 For developers. If you want to know what the numbers mean, see [results.md](results.md).
 
@@ -35,7 +35,7 @@ up the underlying error and says so.
 
 ### Holding the drive
 
-Step 4 fails while the disc is mounted, so Pit Tools unmounts it first. When a
+Step 4 fails while the disc is mounted, so Burnish unmounts it first. When a
 program releases the drive, macOS sees the disc again and mounts it. A test
 therefore has to keep one connection from start to finish, which is what
 `macscsi --session` is for: commands in on stdin, replies out on stdout.
@@ -57,33 +57,37 @@ is installed, and says that it did.
 | File | What it does |
 |---|---|
 | `src/macscsi.c` | Talks to IOKit. Lists drives and sends commands |
-| `src/pittools/mmc.py` | Builds commands and decodes replies. No I/O |
-| `src/pittools/drive.py` | Chooses a drive, unmounts, and holds the connection |
-| `src/pittools/info.py` | Drive and disc details |
-| `src/pittools/drivers.py` | Getting error counts from each family of drives |
-| `src/pittools/scan.py` | Reading error counts and jitter across a disc, and grading it |
-| `src/pittools/check.py` | Trying everything once, and noting what the drive answered |
-| `src/pittools/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
-| `src/pittools/blank.py` | Focus and tracking errors on a blank disc |
-| `src/pittools/files.py` | Which files are on a disc, and which of them are on bad spots |
-| `src/pittools/images.py` | Reads disc images in their various forms, and writes new ones |
-| `src/pittools/build.py` | Makes a disc out of files and folders |
-| `src/pittools/video.py` | DVD-Video: where its files have to be, and where a second layer can start |
-| `src/pittools/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
-| `src/pittools/booktype.py` | Telling a drive what a DVD+R should call itself |
-| `src/pittools/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
-| `src/pittools/careful.py` | A burn that checks itself, and when it slows down |
-| `src/pittools/forge.py` | Test burns: planning the stripes, burning them, and counting their errors |
-| `src/pittools/learn.py` | What test burns say about the best way to burn a kind of disc |
-| `src/pittools/switches.py` | The burn switches of some drives |
-| `src/pittools/picture.py` | Turns readings into what a chart can show, while they arrive |
-| `src/pittools/report.py` | Judges, saves and loads results |
-| `src/pittools/pages.py` | Draws the web pages |
-| `src/pittools/output.py` | Text for people or events for programs, and the steps that commands share |
-| `src/pittools/pitburn.py`, `src/pittools/pitglyph.py`, `src/pittools/pitforge.py` | The commands of each part |
-| `src/pittools/cli.py` | Their options |
+| `src/burnish/mmc.py` | Builds commands and decodes replies. No I/O |
+| `src/burnish/drive.py` | Chooses a drive, unmounts, and holds the connection |
+| `src/burnish/info.py` | Drive and disc details |
+| `src/burnish/drivers.py` | Getting error counts from each family of drives |
+| `src/burnish/scan.py` | Reading error counts and jitter across a disc, and grading it |
+| `src/burnish/check.py` | Trying everything once, and noting what the drive answered |
+| `src/burnish/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
+| `src/burnish/blank.py` | Focus and tracking errors on a blank disc |
+| `src/burnish/files.py` | Which files are on a disc, and which of them are on bad spots |
+| `src/burnish/images.py` | Reads disc images in their various forms, and writes new ones |
+| `src/burnish/build.py` | Makes a disc out of files and folders |
+| `src/burnish/video.py` | DVD-Video: where its files have to be, and where a second layer can start |
+| `src/burnish/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
+| `src/burnish/booktype.py` | Telling a drive what a DVD+R should call itself |
+| `src/burnish/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
+| `src/burnish/careful.py` | A burn that checks itself, and when it slows down |
+| `src/burnish/warmth.py` | Warming a drive up, and the test that shows whether it helps |
+| `src/burnish/forge.py` | Test burns: planning the stripes, burning them, and counting their errors |
+| `src/burnish/learn.py` | What test burns say about the best way to burn a kind of disc |
+| `src/burnish/switches.py` | The burn switches of some drives |
+| `src/burnish/strategies.py` | The write strategies that some Plextors make |
+| `src/burnish/shared.py` | The shared database: what goes in, what is let in, and going by it |
+| `src/burnish/picture.py` | Turns readings into what a chart can show, while they arrive |
+| `src/burnish/report.py` | Judges, saves and loads results |
+| `src/burnish/pages.py` | Draws the web pages |
+| `src/burnish/output.py` | Text for people or events for programs, and the steps that commands share |
+| `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py` | The commands of each part |
+| `src/burnish/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
+| `.github/database.py` | Adds what people share to the database. A workflow runs it |
 
 ### The app
 
@@ -94,14 +98,14 @@ exactly as it did live. Stop sends SIGINT.
 
 The downloaded app carries its own Python. One built with `make app` uses the Python 3
 that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
-python.org. Results are kept in `~/Library/Application Support/Pit Tools/Results`. Those of
-PitGlyph, as the app was called before 0.8.0, are moved there when it starts.
+python.org. Results are kept in `~/Library/Application Support/Burnish/Results`. Those of
+PitGlyph and Pit Tools, as the app was called before, are moved there when it starts.
 
-`make app-test` starts the app with `PITTOOLS_TOUR` set. It then runs every test
+`make app-test` starts the app with `BURNISH_TOUR` set. It then runs every test
 on the simulated drive, stops one halfway, erases, burns, compares and copies a disc, makes a
-test burn, burns files on two more discs, opens a saved result, takes a picture of each
-screen, and fails if anything went wrong. Afterwards macOS mounts an image that it made, to see that all files
-are in it.
+test burn and a warm-up test, warms up, burns files on two more discs, opens a saved result,
+takes a picture of each screen, and fails if anything went wrong. Afterwards macOS mounts an
+image that it made, to see that all files are in it.
 
 ## Error counts
 
@@ -126,7 +130,7 @@ every time. So a family only counts if the second reading comes from further on.
 | Lite-On, older, CDs only | names that Lite-On made drives for | `DF A3`, `DF A0`, `DF 82`, `DF 97`, around ordinary reads | The computer |
 
 A maker's own commands only go to its own drives. `F3 0E` goes to any drive. It only
-reads, but some drives that do not know it may hang until they are unplugged. Pit Tools
+reads, but some drives that do not know it may hang until they are unplugged. Burnish
 says so if the drive never answers.
 
 The formats were learned from QPxTool's plug-ins, and for the older Lite-On and the
@@ -135,7 +139,7 @@ on real drives. The code here was written separately. Both are GPL and this proj
 Apache-2.0, so their code must not be copied in.
 
 Pioneer drives answer for DVDs as well. QPxTool scales those numbers by rough factors, and
-Pioneer's own manuals only say that the command is "vendor unique", so Pit Tools would not
+Pioneer's own manuals only say that the command is "vendor unique", so Burnish would not
 know what it is showing, and leaves them out.
 
 ### The Lite-On command
@@ -165,12 +169,12 @@ seven or eight. What this drive answered is in `tests/replies`.
 
 Beta is in bytes 10-11, in tenths of a percent, and can be negative. Bytes 12-13 are a
 number that falls as jitter rises. QPxTool turns it into percent with 32 - 0.024 x number
-on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. Pit Tools does the
+on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. Burnish does the
 same and saves the number itself too. Nobody has checked it against a known disc.
 
 **Lite-On** drives can measure jitter, but their command has never been published. OptiScan
 asks for it on CDs with `DF 1B A1` and `DF 1B A2`, or `DF 1B 80`, and calls the meaning of
-the answers provisional. `pittools check --untested` sends the same commands at six places
+the answers provisional. `burnish check --untested` sends the same commands at six places
 and saves the answers without showing them as jitter. Comparing them with a drive or
 program that is known to be right would settle it.
 
@@ -192,7 +196,7 @@ has `sampled`, and no totals.
 ## Blank discs
 
 `blank.py` has a class for each maker. The commands are the ones QPxTool sends. None has
-been tried on a real drive with Pit Tools, so the JSON file keeps some of the drive's
+been tried on a real drive with Burnish, so the JSON file keeps some of the drive's
 answers in `answers`.
 
 | Family | Commands |
@@ -288,6 +292,38 @@ made to stop and start, so that it takes the disc in with them. Afterwards they 
 On a finished disc, a change makes the drive look at it again. Between two stripes of a
 DVD-RW it did not.
 
+### Warming up
+
+`warmth.warm()` keeps the drive busy with whatever the disc in it allows. It tries these in
+turn:
+
+1. With a blank disc, the commands for [checking one](#blank-discs), over and over. The drive
+   follows the empty groove with its laser on.
+2. With a blank disc that is burned in one go, a simulated burn.
+3. With anything else, reading it.
+
+After the first two, the drive is made to stop and start, so that nothing of it is left and it
+takes in the disc warm. If there is no way, as with a blank DVD+R in a drive that does not
+know the first commands, `pitburn.py` asks for another disc, and then for the first one again.
+
+`warmth` burns the same 700 MB six times, in the order rest, work, warm-up, warm-up, work,
+rest, so that wear and drift cancel out. It counts errors in 12 places of each. The logarithms
+of the scores are averaged for each burn and compared as three groups. Six burns say little
+about how much two of the same kind differ, so 6% is assumed from the start, with the weight
+of eight burns. That is about what ten burns of the same disc in a real SDRW-08D2S-U showed.
+
+### Write strategies of a Plextor
+
+| Command | |
+|---|---|
+| `E4 00`, 8 bytes in | The low half of byte 2 is the mode: 0 off, 1 auto, 4 forced, 8 on. With `10h` plus a mode in byte 2 of the command, it changes |
+| `E4 02`, 8 bytes in, then 8 + 32 for each | The list. Byte 6 is how many. Each has its number, `A1` for DVD+R or `25` for DVD-R, 12 letters of the maker's code, whether it is on in byte 15, how often it was used in 16 and 17, and the speed in 18 |
+| `E4 04`, nothing in or out | Makes one for the disc in the drive. Byte 2 is 1 for a quick one and 5 for a full one, and 2 more adds it to those there are |
+| `E5 02`, 10 bytes out | `00 08 02 00 00 00 01 02`, its number, and 1 for on, 0 for off or `FF` to delete it |
+
+They were learned from QPxTool. As one of the [burn switches](#burn-switches), "its own
+strategies off" is mode 0.
+
 ## Test burns
 
 `forge.plan()` makes about 40 stripes in rounds. Each round has every way of burning once, and
@@ -306,6 +342,50 @@ on a few hundred made-up discs, and on the one real test burn there is.
 
 A speed is best if it has the fewest errors, or at most 3% more and is faster. A switch has to
 be clearly better, by at least a tenth.
+
+**Recipes.** `Model.recipe()` takes the curves of all speeds at 25 places and looks for the
+speeds that leave the fewest errors in all, with at most three changes. A change costs as much
+as 15% of the errors at one place, so that there is a reason for each. The recipe counts if
+it is sure to be better than the best single speed, and by at least 5%. The margin for that is
+two thirds of the one for a speed. On made-up discs where every speed is as good as any other
+all over, a recipe then comes up in fewer than one test burn in twenty.
+
+A burn follows a recipe by pausing at each change and asking for the next speed, on discs that
+go on without a gap. If it also checks itself, the speed that the checks allow is the limit.
+
+## The shared database
+
+[database.md](database.md) says what it is for. Sharing a result opens the form
+`ISSUE_TEMPLATE/share.yml`. `shared.link_for()` puts the result in the link, which GitHub
+allows up to about 8,000 letters, so a test burn goes in as short lists of numbers.
+
+The form gives the issue the label "shared result", and that starts the workflow
+`database.yml`. It runs `.github/database.py`, which
+
+1. reads every open issue with that label,
+2. lets in what `shared.problem_with()` has nothing against. That only knows a fixed set of
+   fields and what each may hold, because anyone on the internet can fill in the form. The text
+   never becomes part of a command, a path or a page,
+3. saves each as `reports/<number of the issue>.json` in the branch `database`,
+4. makes `burnish.json` and the tables in `README.md` anew from all of them, with
+   `shared.combine()`, which uses the same sums as for your own results,
+5. answers and closes the issue.
+
+What it does not let in gets the label "needs a look". To let it try again, take that label off
+and start the workflow by hand. An issue with the label "withdrawn" is taken out. The branch has
+nothing else in it, and nothing in it is ever run.
+
+`burnish.json` has `format`, `results`, `updated` and three lists:
+
+| List | One for each | Holds |
+|---|---|---|
+| `kinds` | drive, kind of disc and maker's code | `best`, `verdict` and `ways`, as in the result of a test burn, `tests`, and `date` of the last one |
+| `burns` | the same with a speed, switches or a recipe | How many `burns`, and `score` in the middle, `best` and `worst` |
+| `drives` | drive | How many `checks`, what `works` as how many said yes and no, `counts` for whose way of counting errors it knows, `connections`, and `warm_up` |
+
+Burnish fetches it with `curl`, which comes with macOS, and keeps the copy with the results.
+`shared.best_known()` looks at the results on this Mac first and at the copy after that. It only
+takes what the drive offers for the disc.
 
 ## Making a disc of files
 
@@ -355,28 +435,32 @@ analysis of its own. Every object has an `event`:
 
 | Event | When | Holds |
 |---|---|---|
-| `drives` | `list` | `drives` |
-| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn`, what a test burn of it would be like, and `known`, what earlier ones have shown |
+| `drives` | `list` | `drives`. `makes_strategies` is whether one makes write strategies of its own |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others` |
 | `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
 | `log` | something worth telling a person happens | `text` |
 | `unsupported` | the drive does not report error counts, or cannot check a blank disc | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
-| `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x` |
-| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, or what `check` tries next |
+| `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x`. For a burn, `parts` as `[first sector, x]` |
+| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `warm`, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, `strategy` while a drive makes one, or what `check` tries next. A warm-up test also has `rest`, and says which burn it is with `n`, `count` and `after` |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
 | `stripe` | a test burn begins with the next stripe | `n`, `count` and `way`, which is a number in `ways` of the record |
 | `counted` | it has counted the errors in one | `stripe`: where it is, how it was burned and what was found |
 | `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share` |
+| `burned` | a warm-up test has counted the errors of one burn | `n`, and `result`: what came before it, and the score in each place |
 | `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |
+| `strategies` | `strategies` | `mode`, `modes` with what each means, `on_request`, whether the drive makes one when it is asked, `strategies`, and those that are `new` |
+| `share` | `share` | `url` of the form, and `text`, what is in it |
+| `database` | `database` | `database`, the same as burnish.json, `page` on GitHub, and whether it was `fetched` just now |
 | `erased` | `erase` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |
 | `built` | `build` has finished | `image`: its name, size and checksum, and `path` |
 | `done` | the end | `record`, and `paths` of the saved files, and of the `image` after `copy` |
 | `next` | after `done`, if a burn goes on | `test`: `verify`, `quality`, or `burn` for another copy. Its events follow |
-| `insert` | another copy needs a disc | `message`, `copy` and `copies`. It goes on by itself once there is one |
+| `insert` | it needs another disc | `message`, and for another copy `copy` and `copies`. It goes on by itself once there is one |
 | `error` | it could not go on | `message` |
 
 In `progress`, `first`, `second`, `speed`, `jitter`, `beta`, `rate`, `state`, `buffer`,

@@ -31,7 +31,7 @@ guide rather than a measurement.
 | Poor | more | more | more | more | more | more |
 
 The Acceptable row is the usual guideline for each kind of disc. The steps below it
-are Pit Tools's own. A disc gets the best grade for which both of its numbers qualify.
+are Burnish's own. A disc gets the best grade for which both of its numbers qualify.
 
 **Bad** means the drive could not read or correct the disc somewhere, whatever the
 counts are.
@@ -48,7 +48,7 @@ A disc with little on it is always scanned whole.
 
 ### Files on bad spots
 
-If a scan or a surface test finds bad spots, Pit Tools reads the folders on the disc and
+If a scan or a surface test finds bad spots, Burnish reads the folders on the disc and
 says which files are on them.
 
 - **Unreadable**: the drive could not read part of this file.
@@ -94,7 +94,9 @@ count towards the grade.
 
 - **Write speed** is measured from when the drive starts to write. Before that it works
   out how to set its laser, which is **getting the laser ready**. Most drives pause a few
-  times on the way to do that again, so dips are normal.
+  times on the way to do that again, so dips are normal. If the burn followed
+  [a recipe](tuning.md#recipes), **asked for** is what that wanted at each place. A drive can
+  only go as fast as it can turn the disc, so it is slower than that near the middle.
 - **Drive buffer** is how much data was waiting in the drive. If it keeps running empty,
   your computer or the disk with the image is too slow. The drive then stops and goes on
   where it left off, so the disc is still fine.
@@ -111,8 +113,22 @@ much the drive had to correct to read it, so how much is left before it cannot.
 The **error score** puts PI errors and PI failures together, so that two burns can be
 compared by one number. 0 is perfect. 100 is about as much as a player should have to cope
 with: PI errors at their limit of 280 on average, or one PI failure in every block. It is
-Pit Tools's own, and it goes by averages, so it says nothing about a scratch.
+Burnish's own, and it goes by averages, so it says nothing about a scratch.
 [Tuning](tuning.md#what-the-result-says) explains the rest.
+
+## Warm-up test
+
+There is a line for each of the six burns, all in the same place on the same disc. Orange ones
+came after a rest, green ones right after other work, and purple ones after a rest and a
+warm-up.
+
+- **Warming up helps**: a cold drive leaves more errors, and a warm-up cures that.
+- **Warming up does not help**: a cold drive leaves more errors, also after a warm-up. Burn
+  something that does not matter first.
+- **Warming up makes no difference**: this drive burns as well when it is cold.
+
+Two burns of the same kind are never quite the same. A difference only counts if there is less
+than a 5% chance that it is a coincidence.
 
 ## Drive check
 
@@ -139,6 +155,8 @@ are not telling you about the disc.
 
 ## Surface
 
+<img src="images/surface.png" width="75%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
+
 | | |
 |---|---|
 | Read normally | At about the same speed as the area around it |
@@ -152,7 +170,7 @@ The same as Surface, and every sector is also compared with the image.
 
 - **Identical**: every byte on the disc is what it should be.
 - **Not the same**: some sectors have something else in them, could not be read, or are
-  missing because the disc is too short. Pit Tools says how many, and which files they are in.
+  missing because the disc is too short. Burnish says how many, and which files they are in.
 
 What is on the disc behind the end of the image does not count. A DVD+RW always has
 something there.

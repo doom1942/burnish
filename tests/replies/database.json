@@ -1,0 +1,192 @@
+{
+ "format": 1,
+ "results": 7,
+ "kinds": [
+  {
+   "drive": "ASUS SDRW-08D2S-U BA01",
+   "disc": "DVD-RW",
+   "code": "OPTODISCW004",
+   "tests": 1,
+   "date": "2026-12-22",
+   "best": {
+    "x": 3.0,
+    "switches": [],
+    "name": "3x"
+   },
+   "verdict": {
+    "title": "No clear winner",
+    "reason": "4x and 3x are too close to call. 3x is the one to use until another test burn says more. Even then there are more errors than a player should have to cope with, so other discs may suit this drive better."
+   },
+   "ways": [
+    {
+     "name": "4x",
+     "x": 4.0,
+     "switches": [],
+     "score": 354.2,
+     "minutes": 15.2
+    },
+    {
+     "name": "3x",
+     "x": 3.0,
+     "switches": [],
+     "score": 313.8,
+     "minutes": 19.3
+    },
+    {
+     "name": "3x with switch A on",
+     "x": 3.0,
+     "switches": [
+      "a"
+     ],
+     "score": 362.5,
+     "minutes": 19.3
+    },
+    {
+     "name": "3x with switch B on",
+     "x": 3.0,
+     "switches": [
+      "b"
+     ],
+     "score": 324.0,
+     "minutes": 19.3
+    },
+    {
+     "name": "3x with switch C on",
+     "x": 3.0,
+     "switches": [
+      "c"
+     ],
+     "score": 306.6,
+     "minutes": 19.1
+    }
+   ]
+  },
+  {
+   "drive": "PLEXTOR DVDR   PX-716A FAKE",
+   "disc": "DVD-RW",
+   "code": "FAKEDISC0001",
+   "tests": 1,
+   "date": "2026-12-23",
+   "best": {
+    "x": 4.0,
+    "switches": [],
+    "name": "4x"
+   },
+   "verdict": {
+    "title": "Burns best at 4x",
+    "reason": "6x leaves 2.8 times the errors and 2x leaves 92% more errors."
+   },
+   "ways": [
+    {
+     "name": "6x",
+     "x": 6.0,
+     "switches": [],
+     "score": 61.4,
+     "minutes": 14.1
+    },
+    {
+     "name": "4x",
+     "x": 4.0,
+     "switches": [],
+     "score": 21.6,
+     "minutes": 14.1
+    },
+    {
+     "name": "2x",
+     "x": 2.0,
+     "switches": [],
+     "score": 41.4,
+     "minutes": 14.1
+    }
+   ]
+  }
+ ],
+ "burns": [
+  {
+   "drive": "ASUS SDRW-08D2S-U BA01",
+   "disc": "DVD+R",
+   "code": "MBIPG101-R05-001",
+   "x": 3.0,
+   "switches": "a",
+   "recipe": false,
+   "burns": 1,
+   "score": 82.0,
+   "best": 82.0,
+   "worst": 82.0,
+   "date": "2026-12-23"
+  },
+  {
+   "drive": "PLEXTOR DVDR   PX-716A FAKE",
+   "disc": "DVD-RW",
+   "code": "FAKEDISC0001",
+   "x": 4.0,
+   "switches": "",
+   "recipe": false,
+   "burns": 1,
+   "score": 24.5,
+   "best": 24.5,
+   "worst": 24.5,
+   "date": "2026-12-23"
+  }
+ ],
+ "drives": [
+  {
+   "drive": "ASUS SDRW-08D2S-U BA01",
+   "checks": 1,
+   "date": "2026-12-23",
+   "connections": [
+    "USB 1c6b:a223"
+   ],
+   "counts": "Lite-On / MediaTek",
+   "works": {
+    "Error counts": [
+     1,
+     0
+    ],
+    "Cache": [
+     0,
+     1
+    ]
+   },
+   "warm_up": null
+  },
+  {
+   "drive": "LITE-ON DVDRW LH-20A1S 9L08",
+   "checks": 0,
+   "date": "2026-12-23",
+   "connections": [],
+   "counts": null,
+   "works": {},
+   "warm_up": {
+    "tests": 1,
+    "helps": true,
+    "minutes": 10,
+    "verdict": {
+     "title": "Warming up helps",
+     "reason": "After 30 minutes of rest, this drive leaves 60% more errors than right after other work. With 10 minutes of warming up, a cold drive leaves 36% fewer errors than without."
+    }
+   }
+  },
+  {
+   "drive": "PLEXTOR DVDR   PX-716A FAKE",
+   "checks": 1,
+   "date": "2026-12-23",
+   "connections": [
+    "USB 1c6b:a223"
+   ],
+   "counts": "Plextor",
+   "works": {
+    "Error counts": [
+     1,
+     0
+    ],
+    "Jitter": [
+     1,
+     0
+    ]
+   },
+   "warm_up": null
+  }
+ ],
+ "updated": "2026-12-23"
+}

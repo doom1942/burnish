@@ -1,5 +1,5 @@
 name: Build and check the disk image
-description: Builds build/PitTools.dmg and runs every test on the app inside it
+description: Builds build/Burnish.dmg and runs every test on the app inside it
 runs:
   using: composite
   steps:

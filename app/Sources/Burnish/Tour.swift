@@ -1,0 +1,350 @@
+// Copyright 2026 Lance D'Souza
+// Licensed under the Apache License, Version 2.0. See LICENSE.
+// SPDX-License-Identifier: Apache-2.0
+
+import AppKit
+
+/// Does everything once, takes a picture of each screen, and quits. This is how the
+/// app is checked without a drive: see "make app-test".
+@MainActor
+enum Tour {
+    static func beginIfAsked() {
+        guard let folder = ProcessInfo.processInfo.environment["BURNISH_TOUR"] else { return }
+        Task {
+            let failures = await walk(URL(fileURLWithPath: folder, isDirectory: true))
+            for failure in failures { print("FAILED: \(failure)") }
+            print(failures.isEmpty ? "The tour finished without problems." : "The tour found problems.")
+            fflush(stdout)
+            if !failures.isEmpty { exit(1) }
+            // Quitting has to save a running scan too. "make app-test" checks that it did
+            AppModel.shared.tab = .quality
+            AppModel.shared.start()
+            _ = await wait(seconds: 60) { (AppModel.shared.results[.quality]?.share ?? 0) > 0.1 }
+            // From the run loop, as the menu does it. Quitting waits for the main queue,
+            // which this task is on
+            NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+        }
+    }
+
+    private static func walk(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard await wait(seconds: 30, until: { !model.drives.isEmpty }) else {
+            return ["no drive was found. The log says: \(model.log.map(\.text))"]
+        }
+        await picture("0 at first", folder)
+
+        // Results that are already in the folder, if someone put any there
+        let given = model.saved
+        let image = ProcessInfo.processInfo.environment["BURNISH_TOUR_IMAGE"].map { URL(fileURLWithPath: $0) }
+        if !given.isEmpty, let image { model.useBurnImage(image) }
+        for result in given {
+            model.open(result.id)
+            let tab = Tab(test: result.test)
+            _ = await wait(seconds: 20) { model.tab == tab && model.results[tab]?.report != nil }
+            await picture("given \(result.test)", folder)
+            model.results = [:]
+        }
+        model.plan = BurnPlan()
+        if let files = ProcessInfo.processInfo.environment["BURNISH_TOUR_FILES"] {     // only for pictures of the app
+            let chosen = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: files),
+                                                                      includingPropertiesForKeys: nil)
+            model.tab = .burn
+            model.plan.habits.showsAdvanced = true
+            model.addToBurn((chosen ?? []).sorted { $0.path < $1.path })
+            _ = await wait(seconds: 30) { model.canStart }
+            await picture("given files", folder)
+            exit(0)
+        }
+
+        for (number, tab) in [Tab.info, .check, .quality, .benchmark, .surface].enumerated() {
+            let name = "\(number + 1) \(tab.rawValue.lowercased())"
+            model.tab = tab
+            model.start()
+            if tab != .info {
+                let early = tab == .check ? 0.2 : 0.6
+                _ = await wait(seconds: 60) { (model.results[tab]?.share ?? 0) > early || model.running == nil }
+                await picture(name + ", running", folder)
+            }
+            guard await wait(seconds: 180, until: { model.running == nil }) else {
+                failures.append("\(tab.rawValue) did not finish")
+                model.stop()
+                break
+            }
+            await picture(name, folder)
+            let shown = model.results[tab] ?? Results()
+            if let problem = shown.problem ?? shown.unsupported { failures.append("\(tab.rawValue): \(problem)") }
+            if tab == .info, !shown.panel.exists { failures.append("Disc info: nothing to show") }
+            if tab != .info, shown.report == nil { failures.append("\(tab.rawValue): no report was saved") }
+        }
+
+        // Stopping early has to keep what was read
+        model.tab = .quality
+        model.start()
+        _ = await wait(seconds: 60) { (model.results[.quality]?.share ?? 0) > 0.1 }
+        model.stop()
+        _ = await wait(seconds: 30) { model.running == nil }
+        if model.results[.quality]?.record.stopped.string == nil { failures.append("a stopped scan was not saved") }
+        await picture("6 stopped early", folder)
+
+        model.scanMegabytes = AppModel.quick
+        failures += await run("7 quick scan", folder) { $0.record.sampled.exists }
+        model.scanMegabytes = 0
+        if let image {
+            failures += await burning(image, folder)
+            failures += await copying(image, folder)
+            failures += await testBurn(folder)
+            failures += await warmthTest(folder)
+            failures += await strategies(folder)
+            failures += await burningFiles(folder)
+        }
+        failures += await sharing(folder)
+
+        model.tab = .saved
+        await picture("9 results", folder)
+        let made = model.saved.count - given.count
+        if made != 18 { failures.append("\(made) results were saved instead of 18") }
+        if let scan = model.saved.last(where: { $0.test == "quality" }) {
+            model.open(scan.id)
+            _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
+        }
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        pointAtGraph()
+        await picture("9a opened again, dark", folder)
+        if model.tab != .quality { failures.append("a saved scan did not open") }
+        try? AppModel.picture()?.write(to: folder.appendingPathComponent("9b as a saved picture.png"))
+        NSApp.appearance = nil
+        model.tab = .burn
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
+            let usual = window.frame
+            window.setFrame(CGRect(origin: usual.origin, size: window.minSize), display: true)
+            await picture("9c at its smallest", folder)
+            window.setFrame(usual, display: true)
+        }
+        model.tab = .quality
+        return failures
+    }
+
+    /// Runs what the open tab does, and makes sure that it gave what it should.
+    private static func run(_ name: String, _ folder: URL, worked: (Results) -> Bool) async -> [String] {
+        let model = AppModel.shared, tab = model.tab
+        model.start()
+        guard await wait(seconds: 180, until: { model.running == nil }) else {
+            model.stop()
+            return ["\(name): did not finish"]
+        }
+        await picture(name, folder)
+        let shown = model.results[tab] ?? Results()
+        return worked(shown) ? [] : ["\(name): \(shown.problem ?? shown.unsupported ?? "not as expected")"]
+    }
+
+    /// Waits for what is running to come to its end, whatever screens that goes through.
+    private static func finish(_ what: String) async -> [String] {
+        if await wait(seconds: 180, until: { AppModel.shared.running == nil }) { return [] }
+        AppModel.shared.stop()
+        return ["\(what) did not finish"]
+    }
+
+    /// Erases the disc, checks it, burns an image on it, and lets it be compared and scanned.
+    private static func burning(_ image: URL, _ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .burn
+        if !(await wait(seconds: 30) { model.plan.disc != nil }) { failures.append("the drive was not asked about the disc") }
+        if !model.plan.target.erases_first.bool { failures.append("the disc does not seem to need erasing") }
+        await picture("7a burn, before anything", folder)
+        model.erase(whole: false)
+        failures += await finish("erasing")
+        if model.results[.burn]?.erased != true { failures.append("the disc was not erased") }
+
+        model.tab = .quality
+        failures += await run("7b blank disc", folder) { $0.isBlankCheck && $0.report != nil }
+
+        model.tab = .burn
+        model.useBurnImage(image)
+        if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
+            failures.append("the image could not be burned: \(model.plan.problem ?? model.plan.target.problem.string ?? "no reason")")
+        }
+        if model.plan.speed != BurnPlan.best { failures.append("Burn does not go by what others have shared") }
+        await picture("7c burn, ready", folder)
+        model.burn(erasing: false)          // it has just been erased
+        _ = await wait(seconds: 60) { (model.results[.burn]?.share ?? 0) > 0.5 || model.running == nil }
+        await picture("7d burn, running", folder)
+        failures += await finish("the burn")
+        await picture("7e burn, the scan after it", folder)
+        if model.tab != .quality || model.results[.quality]?.report == nil { failures.append("the new disc was not scanned") }
+        if model.results[.compare]?.record.verdict.title.string != "Identical" { failures.append("the new disc is not the same") }
+        let burned = model.results[.burn] ?? Results()
+        if burned.report == nil || burned.record.stopped.exists { failures.append("burn: \(burned.problem ?? "not finished")") }
+        if burned.record.after.array.count != 2 { failures.append("the burn does not say what came after it") }
+        model.tab = .burn
+        await picture("7f burned", folder)
+        return failures
+    }
+
+    /// Copies the disc to an image, and compares it with the one that was burned.
+    private static func copying(_ image: URL, _ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .copy
+        model.copy(to: folder.appendingPathComponent("copy.iso"))
+        var failures = await finish("the copy")
+        await picture("7g copied", folder)
+        if model.results[.copy]?.made == nil { failures.append("copy: \(model.results[.copy]?.problem ?? "no image")") }
+        model.tab = .compare
+        model.image = image
+        failures += await run("7h compared", folder) { $0.record.verdict.title.string == "Identical" }
+        return failures
+    }
+
+    /// Burns files and folders on two discs, and makes an image of them.
+    private static func burningFiles(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .burn
+        model.addToBurn([folder.appendingPathComponent("files", isDirectory: true)])
+        model.addToBurn([folder.appendingPathComponent("copy.iso")])
+        model.plan.name = "Two things"
+        model.plan.copies = 2
+        model.plan.habits.scan = .none
+        model.plan.habits.warmsUp = true
+        model.plan.warmUp = 0.1
+        if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
+            failures.append("the files could not be burned: \(model.plan.problem ?? model.plan.target.problem.string ?? "no reason")")
+        }
+        await picture("7i burn files, ready", folder)
+        model.burn(erasing: true)
+        let warmed = await wait(seconds: 60) { model.results[.burn].map { $0.stage == "warm" && $0.share > 0.3 } ?? false }
+        if !warmed { failures.append("the drive was not warmed up") }
+        await picture("7i warming up", folder, wait: 0.1)
+        if !(await wait(seconds: 180) { model.results[.burn]?.insert != nil || model.running == nil }) {
+            failures.append("it did not ask for the second disc")
+        }
+        await picture("7j the next disc", folder, wait: 0.2)
+        failures += await finish("the second disc")
+        if model.results[.burn]?.record.copy[1].int != 2 { failures.append("there was no second disc") }
+        if model.results[.compare]?.record.verdict.title.string != "Identical" { failures.append("the second disc is not the same") }
+
+        model.tab = .burn
+        model.saveImage(to: folder.appendingPathComponent("made.iso"))
+        failures += await finish("the image")
+        await picture("7k image made", folder)
+        if model.results[.burn]?.made == nil { failures.append("image: \(model.results[.burn]?.problem ?? "not made")") }
+        model.plan = BurnPlan()
+        return failures
+    }
+
+    /// Burns stripes on the disc at each speed. After that, Burn has to know which one is best.
+    private static func testBurn(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .tune
+        if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
+            failures.append("a test burn is not possible: \(model.plan.disc?.test_burn.problem.string ?? "no reason")")
+        }
+        await picture("8a test burn, ready", folder)
+        model.burnTest(erasing: true)
+        _ = await wait(seconds: 120) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
+        await picture("8b test burn, burning", folder, wait: 0.2)
+        _ = await wait(seconds: 120) { (model.results[.tune]?.counted.count ?? 0) > 8 || model.running == nil }
+        await picture("8c test burn, counting", folder, wait: 0.2)
+        failures += await finish("the test burn")
+        await picture("8d test burn", folder)
+        let shown = model.results[.tune] ?? Results()
+        if shown.report == nil { failures.append("test burn: \(shown.problem ?? "no report was saved")") }
+        if shown.record.learned.best.x.double != 4 { failures.append("the test burn did not find that 4x is best") }
+
+        model.tab = .learned
+        if !(await wait(seconds: 30) { !model.learned.isEmpty }) { failures.append("nothing was learned from the test burn") }
+        await picture("8e best settings", folder)
+        model.tab = .burn
+        model.results[.burn] = nil
+        if !(await wait(seconds: 30) { model.plan.speed == BurnPlan.best }) { failures.append("Burn does not know the best speed") }
+        await picture("8f burn, best speed", folder)
+        return failures
+    }
+
+    /// Burns the disc again and again with the drive cold and warm, as far as it gets in a few seconds.
+    private static func warmthTest(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .warmth
+        if !(await wait(seconds: 30) { model.canStart }) {
+            failures.append("a warm-up test is not possible: \(model.plan.disc?.warmth.problem.string ?? "no reason")")
+        }
+        await picture("8g warm-up test, ready", folder)
+        model.testWarmth(["--rest", "0.03", "--minutes", "0.03", "--mb", "100"])
+        _ = await wait(seconds: 120) { (model.results[.warmth]?.burned.count ?? 0) > 3 || model.running == nil }
+        await picture("8h warm-up test, running", folder, wait: 0.2)
+        failures += await finish("the warm-up test")
+        await picture("8i warm-up test", folder)
+        let shown = model.results[.warmth] ?? Results()
+        if shown.report == nil || shown.burned.count != 6 { failures.append("warm-up test: \(shown.problem ?? "not finished")") }
+        return failures
+    }
+
+    /// Looks at the write strategies that a Plextor has made, and changes how it uses them.
+    private static func strategies(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        guard model.makesStrategies else { return ["this drive has no strategies of its own"] }
+        model.tab = .strategies
+        model.askForStrategies(["--mode", "off"])
+        let failures = await finish("the list of strategies")
+        await picture("8j strategies", folder)
+        let told = model.results[.strategies]?.strategies ?? JSON(nil)
+        return told.mode.string == "off" && told.strategies.array.count == 2 ? failures : failures + ["the strategies are not as expected"]
+    }
+
+    /// Makes the links that share a result, and looks at what others have shared.
+    private static func sharing(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        for (test, isGood) in [("check", true), ("warmth", false)] {        // a rest of two seconds says nothing to others
+            var told: JSON?
+            guard let result = model.saved.first(where: { $0.test == test && $0.isWorthSharing }) else { continue }
+            model.prepareToShare(result.id) { told = $0 }
+            _ = await wait(seconds: 30) { told != nil }
+            // For a person to look over
+            print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
+            if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
+        }
+        model.tab = .database
+        if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }
+        await picture("8k database", folder)
+        return failures
+    }
+
+    /// Moves the pointer onto the first graph, to show what it says there.
+    private static func pointAtGraph() {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
+              let screen = NSScreen.screens.first else { return }
+        let spot = CGPoint(x: window.frame.minX + 720, y: screen.frame.maxY - window.frame.maxY + 220)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: spot, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+    }
+
+    private static func wait(seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() > deadline { return false }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return true
+    }
+
+    private static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let file = folder.appendingPathComponent(name + ".png")
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
+        try? capture.run()
+        capture.waitUntilExit()
+        // Without permission to record the screen, draw the window again instead
+        if !FileManager.default.fileExists(atPath: file.path) { try? AppModel.picture()?.write(to: file) }
+    }
+}

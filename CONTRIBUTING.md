@@ -3,8 +3,11 @@
 ## Without writing code
 
 **Report your drive.** Put in a disc, press Start on Drive check, then choose Help >
-Report This Drive. It fills in the form for you. Drives that do not work are as useful
-to know about as those that do.
+Report This Drive. It fills in the form for you, and a program adds it to
+[the disc database](docs/database.md). Drives that do not work are as useful to know about as
+those that do.
+
+**Share what you find.** Test burns, warm-up tests and burns have a Share button.
 
 **Report a problem** with Help > Report a Problem.
 
@@ -18,7 +21,7 @@ run from there.
 git clone https://github.com/doom1942/pitglyph.git
 cd pitglyph
 make app
-open "build/Pit Tools.app"
+open "build/Burnish.app"
 ```
 
 | Command | |

@@ -1,6 +1,6 @@
 # Third party notices
 
-Pit Tools's own code uses only what comes with macOS and Python.
+Burnish's own code uses only what comes with macOS and Python.
 
 The downloadable app also contains Python, so that you do not have to install it.
 It comes from
@@ -23,5 +23,5 @@ That Python includes these parts. Their full licences are inside the app, in
 | [liblzma](https://tukaani.org/xz/) | 0BSD |
 | [zlib](https://zlib.net) | Zlib |
 
-`pittools burn --with` runs `cdrecord` or `growisofs` if you have installed them. They
+`burnish burn --with` runs `cdrecord` or `growisofs` if you have installed them. They
 are separate programs and are not included.

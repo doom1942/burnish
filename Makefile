@@ -1,4 +1,4 @@
-# Pit Tools Makefile
+# Burnish Makefile
 # Copyright 2026 Lance D'Souza - licensed under Apache-2.0 (see LICENSE).
 CC      ?= clang
 CFLAGS  ?= -O2 -Wall -Wextra
@@ -9,7 +9,7 @@ BUILD   := build
 HELPER  := $(BUILD)/macscsi
 FAKE    := $(BUILD)/macscsi-fake
 PY      := python3
-CLI     := src/pittools.py
+CLI     := src/burnish.py
 
 .PHONY: all helper app app-test dmg dmg-test lint test list info quality benchmark surface clean
 
@@ -36,11 +36,11 @@ dmg:
 
 # Runs every test in the app on the simulated drive, and saves pictures of it
 app-test: app $(FAKE)
-	app/test.sh "$(BUILD)/Pit Tools.app"
+	app/test.sh "$(BUILD)/Burnish.app"
 
 # The same with the app inside the disk image, as people get it
 dmg-test: $(FAKE)
-	app/test.sh $(BUILD)/PitTools.dmg
+	app/test.sh $(BUILD)/Burnish.dmg
 
 test: $(FAKE)
 	$(PY) -m unittest discover -s tests -v
@@ -48,7 +48,7 @@ test: $(FAKE)
 # Needs: python3 -m pip install -r requirements-dev.txt
 lint:
 	ruff check .
-	shellcheck app/*.sh app/pittools
+	shellcheck app/*.sh app/burnish
 	actionlint
 	zizmor --offline --min-severity medium .github
 	codespell
@@ -61,4 +61,4 @@ info quality benchmark surface: helper
 	$(PY) $(CLI) $@ $(DEVICE) --unmount
 
 clean:
-	rm -rf $(BUILD) app/.build src/__pycache__ src/pittools/__pycache__ tests/__pycache__
+	rm -rf $(BUILD) app/.build src/__pycache__ src/burnish/__pycache__ tests/__pycache__

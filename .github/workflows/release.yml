@@ -7,7 +7,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [src/pittools/__init__.py]
+    paths: [src/burnish/__init__.py]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/pittools/__init__.py)
+          version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/burnish/__init__.py)
           published=$(gh release list --limit 100 --json tagName --jq "map(select(.tagName == \"v$version\")) | length")
           test "$published" -eq 0 && new=true || new=false
           echo "Version $version, new: $new" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -41,7 +41,7 @@ jobs:
     needs: version
     if: needs.version.outputs.new == 'true'
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 75
     environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
-          path: build/PitTools.dmg*
+          path: build/Burnish.dmg*
           retention-days: 7
 
   publish:
@@ -79,10 +79,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-      - run: sha256sum --check PitTools.dmg.sha256
+      - run: sha256sum --check Burnish.dmg.sha256
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: PitTools.dmg
+          subject-path: Burnish.dmg
       - name: Publish it with the notes from the changelog
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,6 +90,6 @@ jobs:
         run: |
           python3 .github/release-notes.py "$VERSION" > notes.md
           # A draft first, so that nobody sees a release without its files
-          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Pit Tools $VERSION" \
-            --notes-file notes.md PitTools.dmg PitTools.dmg.sha256
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Burnish $VERSION" \
+            --notes-file notes.md Burnish.dmg Burnish.dmg.sha256
           gh release edit "v$VERSION" --draft=false --latest

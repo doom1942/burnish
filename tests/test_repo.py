@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from pittools import VERSION  # noqa: E402
+from burnish import VERSION  # noqa: E402
 
 FILES = [ROOT / name for name in subprocess.run(
     ["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT, stdout=subprocess.PIPE,
@@ -65,19 +65,17 @@ class TestRepository(unittest.TestCase):
                 self.assertIn("SPDX-License-Identifier: Apache-2.0", file.read_text(encoding="utf-8")[:1500])
 
     def test_no_results_were_added_by_accident(self):
-        results = re.compile(r"(pittools|pitglyph|discspeed)-\w+-\d{8}-\d{6}")
+        results = re.compile(r"(burnish|pitglyph|discspeed)-\w+-\d{8}-\d{6}")
         self.assertEqual([f.name for f in FILES if results.match(f.name) and f.parent.name != "examples"], [])
 
     def test_forms_have_the_fields_that_the_app_fills_in(self):
-        source = (ROOT / "app/Sources/PitTools/Help.swift").read_text(encoding="utf-8")
-        for form in ("bug", "drive"):
+        source = (ROOT / "app/Sources/Burnish/Help.swift").read_text(encoding="utf-8")
+        call = re.search(r'"bug\.yml", \[(.*?)\]\)', source, re.S).group(1)
+        for form, sent in (("bug", set(re.findall(r'"(\w+)": ', call))), ("share", {"result", "data"})):
             page = (ROOT / f".github/ISSUE_TEMPLATE/{form}.yml").read_text(encoding="utf-8")
-            fields = set(re.findall(r"^    id: (\w+)$", page, re.M))
-            call = re.search(rf'form\("{form}\.yml", \[(.*?)\]\)', source, re.S).group(1)
-            sent = set(re.findall(r'"(\w+)": ', call)) - {"title"}
             with self.subTest(form):
                 self.assertTrue(sent)
-                self.assertLessEqual(sent, fields)
+                self.assertLessEqual(sent, set(re.findall(r"^    id: (\w+)$", page, re.M)))
 
     def test_the_bundled_python_is_pinned(self):
         lock = json.loads((ROOT / "app/python.json").read_text())

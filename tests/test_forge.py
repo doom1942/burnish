@@ -1,4 +1,4 @@
-# Pit Tools tests: test burns, the drive's burn switches, and burns that check themselves.
+# Burnish tests: test burns, the drive's burn switches, and burns that check themselves.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -18,9 +18,22 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_burning import WithDisc  # noqa: E402
-from test_pittools import connect  # noqa: E402
+from test_burnish import connect  # noqa: E402
 
-from pittools import careful, drive, forge, learn, mmc, scan, switches, writer  # noqa: E402
+from burnish import (  # noqa: E402
+    burn,
+    careful,
+    drive,
+    forge,
+    info,
+    learn,
+    mmc,
+    scan,
+    strategies,
+    switches,
+    warmth,
+    writer,
+)
 
 SPEEDS = [(8.0, 11080), (6.0, 8310), (4.0, 5540), (3.0, 4155)]
 
@@ -48,6 +61,9 @@ class TestSwitches(unittest.TestCase):
 
         def do(self, cdb, _what, **kw):
             return self.insist(cdb, **kw)
+
+        def execute(self, _cdb, alloc=0):
+            return drive.Reply(0, b"", b"\x05\x80\x00\x32\x1f\0\0\0ASUS    SDRW-08D2S-U    BA01"[:alloc])
 
         def wait_ready(self):
             pass
@@ -108,7 +124,7 @@ def made_up(ways, effect=lambda way, at: 0.0, noise=0.2, seed=1, spoil=lambda n,
         level = math.log(50) + sum(u * math.cos(math.pi * i * at) for i, u in enumerate(ups))
         stripes.append({"way": ways.index(s.way), "at": at, "real_x": min(s.way.x, 3.3 + 4.7 * at),
                         "score": math.exp(level + effect(s.way, at) + rng.gauss(0, noise) + spoil(n, at))})
-    return {"end": 2295104, "stripes": stripes,
+    return {"end": 2295104, "stripes": stripes, "disc": {"profile": 0x1B},
             "ways": [{"x": w.x, "kbps": w.kbps, "switches": switches.keys(w.switches)} for w in ways]}
 
 
@@ -129,6 +145,33 @@ class TestLearning(unittest.TestCase):
         best, titles = self.titles(lambda way, at: 2.4 * max(0, at - 0.5) if way.x == 8 else 0)
         self.assertNotIn(8.0, best)
         self.assertGreater(sum(t.startswith("Burns best") for t in titles), 80)
+
+    def test_a_recipe(self):
+        """8x is best on the inner half of the disc, and 6x on the outer half."""
+        def effect(way, at):
+            return {8: 2.4 * max(0, at - 0.5), 6: 0.2, 4: 0.4, 3: 0.6}[way.x]
+        found = [learn.work_out([made_up(self.ways, effect, noise=0.1, seed=seed)]) for seed in range(60)]
+        recipes = [f["best"]["recipe"] for f in found if "recipe" in f["best"]]
+        self.assertGreater(len(recipes), 40)
+        for recipe in recipes:
+            self.assertEqual((recipe[0], len(recipe)), ([0.0, 8.0], 2))
+            self.assertTrue(0.3 < recipe[1][0] < 0.75, recipe)
+        good = next(f for f in found if "recipe" in f["best"])
+        self.assertRegex(good["best"]["name"], r"^8x, then [64]x$")
+        self.assertRegex(good["verdict"]["title"], r"^Burns best at 8x, then [64]x$")
+        self.assertRegex(good["verdict"]["reason"],
+                         r"^8x up to 2\.\d\d GB and [64]x after that leaves \d+% fewer errors than [64]x all along\.")
+
+    def test_a_disc_that_cannot_follow_a_recipe_gets_none(self):
+        test = made_up(self.ways, lambda way, at: {8: 2.4 * max(0, at - 0.5), 6: 0.2}.get(way.x, 0.5), noise=0.05)
+        self.assertIn("recipe", learn.work_out([test])["best"])
+        test["disc"]["profile"] = 0x11
+        self.assertNotIn("recipe", learn.work_out([test])["best"])
+
+    def test_there_is_no_recipe_out_of_nothing(self):
+        for effect in (lambda way, at: 0, lambda way, at: {8: 0.3, 4: 0.2, 3: 0.4}.get(way.x, 0)):
+            found = [learn.work_out([made_up(self.ways, effect, seed=seed)]) for seed in range(150)]
+            self.assertLess(sum("recipe" in f["best"] for f in found), 10)
 
     def test_nothing_is_made_up(self):
         """Neither from nothing, nor from a cold drive or dust. Now and then it has to be wrong:
@@ -199,7 +242,7 @@ class TestLearning(unittest.TestCase):
         self.assertTrue(all("no clear difference" in s["text"] for s in found["switches"]), found["switches"])
 
     def test_words(self):
-        self.assertEqual([learn._percent(r) for r in (0.8, 1.0, 1.5, 2.04)],
+        self.assertEqual([learn.percent(r) for r in (0.8, 1.0, 1.5, 2.04)],
                          ["20% fewer errors", "0% more errors", "50% more errors", "2.0 times the errors"])
         self.assertEqual([learn._listed(items) for items in (["a"], ["a", "b"], ["a", "b", "c"])],
                          ["a", "a and b", "a, b and c"])
@@ -251,17 +294,25 @@ class TestScores(unittest.TestCase):
 
 
 class TestGuard(unittest.TestCase):
-    def guard(self, x=8.0):
-        return careful.Guard(SPEEDS, x)
+    def guard(self, *speeds):
+        """One for a burn at this speed, or at more of them in turn, 1,000 sectors each."""
+        kbps = dict(SPEEDS)
+        return careful.Guard(SPEEDS, [(1000 * n, kbps[x], x) for n, x in enumerate(speeds or (8.0,))])
+
+    def say(self, guard, score, levels=()):
+        """What it says about a stretch. It then goes on as fast as it may."""
+        said = guard.judge(score, levels)
+        guard.x = guard.at(0)[0]
+        return said
 
     def test_it_slows_down_and_stays_there(self):
         guard = self.guard()
-        said = [guard.judge(score, levels) for score, levels in (
+        said = [self.say(guard, score, levels) for score, levels in (
             (10, [98]), (90, [98]), (20, [98]), (22, [98]), (25, [98, 98, 20]), (30, [98]), (200, [98]))]
         self.assertEqual(said, [None, "the error score reached 90, so it goes on at 6x", None, None,
                                 "the Mac could not keep up, so it goes on at 4x", None,
                                 "the error score reached 200, and 4x is as slow as it should go"])
-        self.assertEqual((guard.x, guard.kbps), (4.0, 5540))
+        self.assertEqual(guard.at(0), (4.0, 5540))
 
     def test_what_counts_as_trouble(self):
         for scores, levels, slower in (((71,), [98], True), ((69,), [98], False), ((14, 31), [98], True),
@@ -270,7 +321,7 @@ class TestGuard(unittest.TestCase):
                                        ((None,), [29], True), ((None,), [], False)):
             guard = self.guard()
             for score in scores:
-                guard.judge(score, levels)
+                self.say(guard, score, levels)
             with self.subTest(scores=scores, levels=levels):
                 self.assertEqual(guard.x < 8, slower)
 
@@ -282,8 +333,20 @@ class TestGuard(unittest.TestCase):
     def test_it_never_goes_faster_than_was_asked_for(self):
         guard = self.guard(4.0)
         for _ in range(5):
-            self.assertIsNone(guard.judge(1))
+            self.assertIsNone(self.say(guard, 1))
         self.assertEqual(guard.x, 4.0)
+
+    def test_with_a_recipe(self):
+        """Slowing down only puts a limit on the speed of the parts that come later."""
+        guard = self.guard(6.0, 8.0, 3.0)
+        self.assertEqual([guard.at(s)[0] for s in (0, 999, 1000, 1999, 2000, 9999)], [6, 6, 8, 8, 3, 3])
+        guard.x = 8.0
+        self.assertEqual(guard.judge(90), "the error score reached 90, so it goes on at no more than 6x")
+        self.assertEqual([guard.at(s) for s in (1500, 2000)], [(6.0, 8310), (3.0, 4155)])
+        guard.x = 6.0
+        self.assertIn("no more than 4x", guard.judge(90))
+        guard.x = 3.0
+        self.assertIn("3x is as slow as it should go", guard.judge(90))
 
     def test_where_it_stops(self):
         leg = careful.LEG
@@ -299,13 +362,31 @@ class Small(WithDisc):
     def setUp(self):
         super().setUp()
         for module, values in ((forge, {"SHORTEST": 512, "SAMPLE": 512, "CLEAR": 64, "IN_PLACE": 1024}),
-                               (careful, {"LEG": 256, "SAMPLE": 128, "CLEAR": 32})):
+                               (careful, {"LEG": 256, "SAMPLE": 128, "CLEAR": 32}),
+                               (burn, {"MB": 32, "SHORTEST": 128})):
             patcher = mock.patch.multiple(module, **values)
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def put_in(self, kind, **env):
-        super().put_in(kind, **{"FAKE_LASER": "speed", "PITTOOLS_RESULTS": self.folder, **env})
+        super().put_in(kind, **{"FAKE_LASER": "speed", "BURNISH_RESULTS": self.folder, **env})
+
+    def saved_page(self, test):
+        with open(next(p for p in reversed(self.paths(".html")) if f"-{test}-" in p), encoding="utf-8") as f:
+            return f.read()
+
+    def know(self, x, keys=()):
+        record = {**made_up([forge.Way(8.0, 11080), forge.Way(6.0, 8310), forge.Way(4.0, 5540),
+                             *([forge.Way(6.0, 8310, switches.named(keys))] if keys else [])],
+                            lambda way, at: -1.0 if way.switches else 0 if way.x == x else 0.8, noise=0.05),
+                  "test": "tune", "date": "2026-12-23T12:00:00", "drive": "ASUS SDRW-08D2S-U FAKE",
+                  "disc": {"type": "DVD+R", "profile": 0x1B, "manufacturer_code": "FAKEDISC-R01-001"}}
+        with open(os.path.join(self.folder, "burnish-tune-20261223-120000.json"), "w", encoding="utf-8") as f:
+            json.dump(record, f)
+
+    def how(self):
+        with open(self.disc + ".how", "rb") as f:
+            return set(f.read())
 
     def events(self, *args):
         code, out, _err = self.cli(*args, "--events")
@@ -368,7 +449,7 @@ class TestTestBurns(Small):
         self.assertEqual({w["name"] for w in record["learned"]["ways"]}, {"6x", "4x", "2x"})
 
     def test_a_drive_without_switches(self):
-        self.put_in("dvd+r", FAKE_MAKER="plextor")
+        self.put_in("dvd+r", FAKE_MAKER="benq")
         code, out, _err = self.tune("--try-switches")
         self.assertEqual(code, 0)
         self.assertIn("no burn switches, so only speeds are compared", out)
@@ -409,7 +490,7 @@ class TestTestBurns(Small):
                 self.assertIn(why, err)
                 self.assertFalse(os.path.exists(self.disc))
         self.assertIn("uses up a disc", self.cli("tune")[2])
-        self.put_in("dvd+r", PITTOOLS_RESULTS=self.image)       # which is not a folder
+        self.put_in("dvd+r", BURNISH_RESULTS=self.image)       # which is not a folder
         self.assertIn("could not be saved", self.tune()[2])
         self.assertFalse(os.path.exists(self.disc))
 
@@ -501,19 +582,6 @@ class TestTestBurns(Small):
 class TestBestSpeed(Small):
     SIZE = 1_000_000
 
-    def know(self, x, keys=()):
-        record = {"test": "tune", "date": "2026-12-23T12:00:00", "drive": "ASUS SDRW-08D2S-U FAKE",
-                  "disc": {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"},
-                  **made_up([forge.Way(8.0, 11080), forge.Way(6.0, 8310), forge.Way(4.0, 5540),
-                             *([forge.Way(6.0, 8310, switches.named(keys))] if keys else [])],
-                            lambda way, at: -1.0 if way.switches else 0 if way.x == x else 0.8, noise=0.05)}
-        with open(os.path.join(self.folder, "pittools-tune-20261223-120000.json"), "w", encoding="utf-8") as f:
-            json.dump(record, f)
-
-    def how(self):
-        with open(self.disc + ".how", "rb") as f:
-            return set(f.read())
-
     def test_the_best_known_speed(self):
         self.put_in("dvd+r")
         self.know(4.0)
@@ -538,7 +606,7 @@ class TestBestSpeed(Small):
 
     def test_damaged_results_are_passed_over(self):
         for n, text in enumerate(("", "[]", '{"test": "tune"}', '{"test": "tune", "stripes": [{"score": 1}]}')):
-            with open(os.path.join(self.folder, f"pittools-tune-20261223-12000{n}.json"), "w", encoding="utf-8") as f:
+            with open(os.path.join(self.folder, f"burnish-tune-20261223-12000{n}.json"), "w", encoding="utf-8") as f:
                 f.write(text)
         self.assertEqual(learn.all_tests(self.folder), {})
 
@@ -557,12 +625,280 @@ class TestBestSpeed(Small):
             self.assertEqual(switches.Switches(session).now, 0)
 
     def test_switches_that_are_not_there(self):
-        self.put_in("dvd+r", FAKE_MAKER="plextor")
+        self.put_in("dvd+r", FAKE_MAKER="benq")
         code, _out, err = self.burn("--switches", "a")
         self.assertEqual((code, err), (1, "error: this drive has no burn switches\n"))
         self.assertFalse(os.path.exists(self.disc))
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(None):
             self.burn("--switches", "z")
+
+
+class TestRecipes(Small):
+    SIZE = 12_000_000
+
+    def follow(self, steps):
+        """Have a test burn of this disc that came to this recipe: [(share of the disc, x)]."""
+        self.know(4.0)
+        patcher = mock.patch.object(learn, "_recipe", lambda *_args: {"parts": steps, "text": "The recipe."})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_recipe_is_followed(self):
+        """On a disc that can pause, and with parts that are worth it."""
+        self.put_in("dvd+r")
+        self.follow([[0.0, 6.0], [0.3, 4.0], [0.305, 6.0], [0.9, 2.0]])
+        code, out, err = self.burn("--speed", "best", "--compare", "--after", "none")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Identical", out)
+        with open(self.disc + ".how", "rb") as f:
+            how = f.read()
+        turn = 8192 * 3 // 10 // 32 * 32
+        self.assertIn("Burning 12 MB: 6x up to 5.0 MB, then 4x\n", out)
+        self.assertEqual([how[at // 16] for at in (0, turn - 16, turn, len(how) * 16 - 16)], [6, 6, 4, 4])
+        record = self.result("burn")
+        self.assertEqual(record["speed"]["parts"], [[0, 6.0], [turn, 4.0]])
+        self.assertRegex(record["speed"]["text"], r"^6x up to 5\.0 MB, then 4x asked for, measured ")
+        self.assertIn("6x up to 5.0 MB, then 4x", self.saved_page("burn"))
+
+    def test_a_test_burn_finds_one(self):
+        """This drive burns the inner half best at 6x, and the outer half at 4x."""
+        self.put_in("dvd+r", FAKE_LASER="turns", FAKE_BLOCKS=131072)
+        patcher = mock.patch.object(learn, "keeps_speed", return_value=True)        # without FAKE_PACE it does not
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        code, out, _err = self.tune("--speeds", "6,4")
+        self.assertEqual(code, 0)
+        learned = self.result("tune")["learned"]
+        self.assertEqual(learned["best"]["name"], "6x, then 4x")
+        self.assertAlmostEqual(learned["best"]["recipe"][1][0], 0.5, delta=0.1)
+        self.assertRegex(learned["recipe"], r"^6x up to 1[1-5]\d MB and 4x after that leaves \d+% fewer errors than 4x")
+        for text in (out, self.saved_page("tune")):
+            self.assertIn("Burns best at 6x, then 4x", text)
+            self.assertIn(learned["recipe"], text)
+        self.assertIn('<div class="recipe">', text)
+        known = next(e for e in self.events("info", "--shared")[1] if e["event"] == "info")["known"]
+        self.assertEqual((known["best"]["name"], known["from"]), ("6x, then 4x", "own"))
+
+    def test_a_recipe_by_hand(self):
+        self.put_in("dvd+rw")
+        self.assertEqual(self.burn("--speed", "4,2@100,6@300", "--after", "none")[0], 0)
+        self.assertEqual(self.result("burn")["speed"]["parts"], [[0, 4.0], [3040, 2.0]])      # no more than that fits
+        os.remove(self.disc)
+        self.put_in("dvd-r")
+        self.assertIn("can only have one speed", self.burn("--speed", "4,6@500", "--after", "none")[2])
+        with mock.patch.object(burn, "MB", 512):
+            self.assertEqual(mmc.size_text(burn.speed("8,6@2300")[1][0]), "2.30 GB")
+        for text in ("4,6@", "4@500", "4,6@500,8@400", "fast"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                burn.speed(text)
+
+    def test_with_checks_on_the_way(self):
+        """The checks slow it down to 4x before the recipe would do that."""
+        self.put_in("dvd+r")
+        self.follow([[0.0, 6.0], [0.4, 4.0], [0.55, 2.0]])
+        code, out, _err = self.burn("--speed", "best", "--careful", "--compare", "--after", "none")
+        self.assertEqual(code, 0)
+        self.assertIn("Identical", out)
+        record = self.result("burn")
+        self.assertIn("so it goes on at no more than 4x", record["careful"]["notes"][0])
+        speeds = [c["x"] for c in record["careful"]["checks"]]
+        self.assertEqual((speeds, {*speeds}), (sorted(speeds, reverse=True), {6.0, 4.0, 2.0}))
+
+
+class TestWarmth(Small):
+    SIZE = 1_000_000
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.multiple(warmth, SIZE=2048, SAMPLE=128, PLACES=8)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def warmth(self, *args):
+        return self.cli("warmth", "--yes", "--untested", "--erase", "--rest", "0.01", "--minutes", "0.01", *args)
+
+    def test_a_drive_that_burns_worse_when_it_is_cold(self):
+        for kind in ("dvd", "dvd+rw"):
+            self.put_in(kind, FAKE_LASER="cold")
+            with self.subTest(kind):
+                code, out, err = self.warmth()
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("Warming up helps. After 0.01 minutes of rest, this drive leaves ", out)
+                record = self.result("warmth")
+                self.assertEqual([b["after"] for b in record["burns"]], list(warmth.ORDER))
+                self.assertEqual([len(b["places"]) for b in record["burns"]], [8] * 6)
+                self.assertEqual(record["how"], "by following the groove of the blank disc" if kind == "dvd" else
+                                 "by reading a disc")
+                scores = record["learned"]["scores"]
+                self.assertGreater(scores["rest"], 1.4 * scores["work"])
+                self.assertAlmostEqual(scores["warm-up"] / scores["work"], 1, delta=0.05)
+        page = self.saved(".html")
+        for text in ("<h1>Warming up helps</h1>", "Right after other work", "Against a cold drive"):
+            self.assertIn(text, page)
+        path = self.paths(".json")[-1]
+        os.remove(path.replace(".json", ".html"))
+        self.assertEqual(self.cli("report", path)[0], 0)
+        self.assertEqual(self.saved(".html"), page)
+        self.assertIn("Warming up helps", self.cli("show", path)[1])
+        self.assertEqual([e["event"] for e in self.events("show", path)[1]].count("burned"), 6)
+        self.assertEqual(learn.warm_up("ASUS SDRW-08D2S-U FAKE")["minutes"], 0.01)
+        self.assertIsNone(learn.warm_up("ASUS SDRW-08D2S-U A812"))
+        # From then on, burning the best known way includes it, unless someone does not want that
+        for args, warmed in ((("--speed", "best"), True), (("--speed", "best", "--no-warm-up"), False), ((), False)):
+            self.assertEqual(self.burn("--erase", "--after", "none", *args)[0], 0)
+            with self.subTest(args):
+                self.assertEqual("warm_up" in self.result("burn"), warmed)
+
+    def test_a_drive_that_does_not_care(self):
+        self.put_in("dvd")
+        code, out, _err = self.warmth()
+        self.assertEqual(code, 0)
+        self.assertIn("Warming up makes no difference. This drive burns as well after 0.01 minutes of rest", out)
+        self.assertFalse(learn.warm_up("ASUS SDRW-08D2S-U FAKE")["helps"])
+
+    def test_what_the_burns_say(self):
+        """As they came out on a real drive: 567 when it was cold, and 319 to 384 after that."""
+        def said(**scores):
+            burns = [{"after": after.replace("_", "-"), "places": [{"score": score}]}
+                     for after, those in scores.items() for score in those]
+            return warmth.work_out(burns)["verdict"]["title"]
+        self.assertEqual(said(rest=(567, 540), work=(343, 330), warm_up=(350, 384)), "Warming up helps")
+        self.assertEqual(said(rest=(567, 540), work=(343, 330), warm_up=(560, 510)), "Warming up does not help")
+        self.assertEqual(said(rest=(350, 384), work=(343, 330), warm_up=(319, 360)), "Warming up makes no difference")
+        self.assertIsNone(warmth.work_out([{"after": "rest", "places": [{"score": 1}]}]))
+
+    def test_what_it_refuses(self):
+        for kind, why in (("dvd+r", "needs a DVD-RW or a DVD+RW"), ("cd", "needs a DVD-RW")):
+            self.put_in(kind)
+            self.assertIn(why, self.warmth()[2])
+        self.put_in("dvd", FAKE_BLOCKS=1024)
+        self.assertIn("not enough room", self.warmth()[2])
+        self.assertIn("burns the disc 6 times", self.cli("warmth")[2])
+        self.assertIn("at least 100 MB", self.warmth("--mb", "99")[2])
+        self.put_in("dvd", FAKE_BLOCKS=100 * 512 - 16)
+        self.assertIn("not enough room", self.warmth("--mb", "100")[2])
+
+    def warm(self, kind, *args, **env):
+        """Burn a disc after a very short warm-up. Returns how it warmed up."""
+        self.put_in(kind, **env)
+        code, out, err = self.burn("--warm-up-minutes", "0.005", "--after", "none", *args)
+        self.assertEqual((code, err), (0, ""))
+        return self.result("burn")["warm_up"]["how"], out
+
+    def test_every_way_to_warm_up(self):
+        for kind, maker, how in (("dvd+r", "", "by following the groove of the blank disc"),
+                                 ("dvd-r", "plextor", "by following the groove of the blank disc"),
+                                 ("dvd-r", "nec", "by simulating a burn"), ("cd", "nec", "by simulating a burn")):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.disc)
+            with self.subTest(kind=kind, maker=maker):
+                self.assertEqual(self.warm(kind, "--compare", FAKE_MAKER=maker)[0], how)
+                self.assertIn("the drive was warmed up first", self.result("burn")["settings"])
+        self.assertEqual(self.warm("dvd", "--erase")[0], "by reading a disc")       # with what was on it before
+
+    def test_with_another_disc(self):
+        """A drive that has nothing to do with a blank disc asks for another one, and then for this one."""
+        for kind, name, fault in (("dvd+r", "DVD+R", "plain"), ("dvd-r", "DVD-R", "earnest")):
+            with open(self.disc + ".2", "wb") as f:
+                f.write(bytes(2048 * 4096))
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.disc + ".3")
+            with self.subTest(kind):
+                how, out = self.warm(kind, FAKE_DRIVE=fault, FAKE_NEXT=1, FAKE_MAKER="nec")
+                self.assertEqual(how, "by reading a disc")
+                self.assertIn(f"no way to warm up with a blank {name} in it, so another one is needed", out)
+                self.assertIn("Put in any disc with something on it, to warm the drive up. It starts by itself.", out)
+                self.assertIn("Now put in the disc to burn. It starts by itself.", out)
+                self.assertEqual([os.path.exists(self.disc + end) for end in ("", ".2", ".3")], [False, True, True])
+
+    def test_it_is_not_in_vain(self):
+        """If the image does not fit, it says so before it warms up."""
+        self.put_in("dvd+r", FAKE_BLOCKS=256)
+        code, out, err = self.burn("--warm-up", "--after", "none")
+        self.assertEqual(code, 1)
+        self.assertIn("has room for", err)
+        self.assertNotIn("Warming", out)
+
+
+class TestStrategies(Small):
+    SIZE = 1_000_000
+
+    def setUp(self):
+        super().setUp()
+        self.own = os.path.join(self.folder, "own")
+        self.put_in("dvd+r", FAKE_MAKER="plextor", FAKE_OWN=self.own)
+
+    def ask(self, *args):
+        code, out, err = self.cli("strategies", *args)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_the_list(self):
+        listed = self.ask()
+        self.assertIn("   1  on   DVD+R  RITEK   R04   16x, used 1 time\n", listed)
+        self.assertIn("   2  on   DVD-R  TTG02         8x, used 2 times\n", listed)
+        told = json.loads(self.ask("--json"))
+        self.assertEqual((told["mode"], [s["code"] for s in told["strategies"]]), ("auto", ["RITEK   R04", "TTG02"]))
+        for maker, modes in (("plextor", ["off", "auto"]), ("plextor760", ["off", "auto", "forced", "on"])):
+            self.put_in("dvd+r", FAKE_MAKER=maker)
+            event = next(e for e in self.events("strategies")[1] if e["event"] == "strategies")
+            self.assertEqual((event["mode"], len(event["strategies"]), [name for name, _meaning in event["modes"]]),
+                             ("auto", 2, modes))
+
+    def test_changing_them(self):
+        self.assertIn("Mode: off. The drive only uses those in its firmware", self.ask("--mode", "off"))
+        self.assertIn("2  off", self.ask("--off", "2"))
+        self.assertIn("2  on", self.ask("--on", "2"))
+        self.assertNotIn("RITEK", self.ask("--delete", "1", "--yes"))
+        self.assertIn("It has made none", self.ask("--delete", "2", "--yes"))
+        self.assertIn("Mode: off", self.ask(), "the drive forgot it")
+        self.assertIn("only knows off and auto", self.cli("strategies", "--mode", "forced")[2])
+        self.assertIn("no strategy 7", self.cli("strategies", "--on", "7")[2])
+        self.assertIn("only makes strategies by itself", self.cli("strategies", "--create", "quick", "--yes")[2])
+        self.put_in("dvd+r", FAKE_MAKER="plextor760")
+        self.assertIn("Mode: forced. The drive makes a new one for every disc", self.ask("--mode", "forced"))
+
+    def test_making_one(self):
+        self.put_in("dvd+r", FAKE_MAKER="plextor760", FAKE_OWN=self.own)
+        for how in ("quick", "full"):
+            out = self.ask("--create", how, "--yes")
+            self.assertIn("Making a write strategy for DVD+R, FAKEDISC-R01-001", out)
+            self.assertIn("a new strategy for this kind of disc", out)
+        self.assertEqual(out.count("FAKEDISCR01"), 2)
+        with connect() as session:
+            disc = info.gather(session)["disc"]
+            found = strategies.for_disc(strategies.Strategies(session).list(), disc)
+            self.assertEqual([s["number"] for s in found], [3, 4])
+        self.assertFalse(os.path.exists(self.disc), "something was burned")
+        self.assertIn("Add --yes", self.cli("strategies", "--create", "quick")[2])
+        self.put_in("dvd", FAKE_MAKER="plextor760")
+        self.assertIn("with a DVD+R or a DVD-R", self.cli("strategies", "--create", "quick", "--yes")[2])
+        self.put_in("dvd+r", FAKE_MAKER="plextor760")
+        self.fill()
+        self.assertIn("with a blank disc", self.cli("strategies", "--create", "quick", "--yes")[2])
+
+    def test_other_drives_are_not_asked(self):
+        for maker in ("", "benq", "nec"):
+            self.put_in("dvd+r", FAKE_MAKER=maker)
+            with self.subTest(maker):
+                self.assertIn("only a Plextor", self.cli("strategies")[2])
+        for name, known in (("DVDR   PX-716A", True), ("DVDR   PX-760A", True), ("DVDR   PX-712A", False),
+                            ("DVDR   PX-891SA", False)):
+            self.assertEqual(strategies.may_have_them("PLEXTOR", name), known)
+
+    def test_burning_without_them(self):
+        """A test burn can find out that the drive does better with the strategies in its firmware."""
+        self.put_in("dvd+r", FAKE_MAKER="plextor", FAKE_OWN=self.own, FAKE_LASER="own", FAKE_BLOCKS=65536)
+        self.assertEqual(self.cli("tune", "--yes", "--untested", "--try-switches", "--speeds", "4")[0], 0)
+        self.assertEqual(self.result("tune")["learned"]["best"]["switches"], ["own-strategies-off"])
+        told = self.events("info", "--shared")[1][-1]["info"]["switches"]
+        self.assertEqual([(s["key"], s["on"]) for s in told], [("own-strategies-off", False)])
+        for file in (self.disc, self.disc + ".how"):
+            os.remove(file)
+        self.assertEqual(self.burn("--speed", "best", "--after", "none")[0], 0)
+        self.assertEqual({how & 64 for how in self.how()}, {64})
+        self.assertEqual(self.result("burn")["settings"], ["its own strategies off"])
+        self.assertIn("Mode: auto", self.ask(), "it was not put back")
 
 
 class TestCarefulBurns(Small):
@@ -587,10 +923,6 @@ class TestCarefulBurns(Small):
         page = self.saved_page("burn")
         self.assertIn("Checked on the way", page)
         self.assertIn("so it goes on at 4x", page)
-
-    def saved_page(self, test):
-        with open(next(p for p in reversed(self.paths(".html")) if f"-{test}-" in p), encoding="utf-8") as f:
-            return f.read()
 
     def test_every_maker_of_drives(self):
         """What some need to count errors has to be switched off again before more is written."""

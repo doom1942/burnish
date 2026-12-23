@@ -5,7 +5,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "PitTools",
+    name: "Burnish",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "PitTools")]
+    targets: [.executableTarget(name: "Burnish")]
 )

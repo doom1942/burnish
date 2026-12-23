@@ -1,4 +1,4 @@
-# Pit Tools tests: burning, erasing, blank discs, quick scans and the files on a disc.
+# Burnish tests: burning, erasing, blank discs, quick scans and the files on a disc.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -24,10 +24,10 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_pittools import DVD, SRC, Simulated, connect  # noqa: E402
+from test_burnish import DVD, SRC, Simulated, connect  # noqa: E402
 
-from pittools import blank, burn, drive, files, images, info, mmc, report, scan, writer  # noqa: E402
-from pittools.picture import COLUMNS, ScanPicture  # noqa: E402
+from burnish import blank, burn, drive, files, images, info, mmc, report, scan, writer  # noqa: E402
+from burnish.picture import COLUMNS, ScanPicture  # noqa: E402
 
 EVERY_KIND = ("cd", "cdrw", "dvd-r", "dvd-rdl", "dvd", "dvd+r", "dvd+rw")
 
@@ -224,7 +224,7 @@ class TestBurning(WithDisc):
         self.put_in("dvd", FAKE_PACE=4, FAKE_BLOCKS=16384)
         with open(self.image, "ab") as f:
             f.write(bytes(20_000_000))
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes", "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "burnish.py"), "burn", self.image, "--yes", "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":
@@ -289,9 +289,10 @@ class TestBurning(WithDisc):
                 self.assertEqual(code, 0)
                 self.assertIn("The simulation went well", out)
                 self.assertFalse(os.path.exists(self.disc))
-        self.put_in("dvd+r")
-        self.assertIn("no simulation mode", self.burn("--simulate")[2])
-        self.assertFalse(os.path.exists(self.disc))
+        for kind, fault in (("dvd+r", ""), ("dvd-r", "earnest"), ("cd", "earnest")):     # the last two would not say so
+            self.put_in(kind, FAKE_DRIVE=fault)
+            self.assertIn("no simulation mode", self.burn("--simulate")[2])
+            self.assertFalse(os.path.exists(self.disc))
         self.fill()
         before = self.on_disc()
         self.put_in("dvd")                          # and it erases nothing, whatever else was said
@@ -326,7 +327,7 @@ class TestBurning(WithDisc):
         self.assertEqual((burned["after"][0]["title"], burned["after"][0]["reason"]),
                          (scanned["grade"]["grade"], scanned["grade"]["reason"]))
         self.assertEqual((burned["speed"]["requested_x"], burned["speed"]["offered_x"]), (4.0, [6.0, 4.0, 2.0]))
-        page = next(p for p in self.paths(".html") if "burn" in p)
+        page = next(p for p in self.paths(".html") if "-burn-" in p)
         with open(page, encoding="utf-8") as f:
             self.assertIn(burned["after"][0]["html"], f.read())
 
@@ -444,7 +445,7 @@ class TestBurning(WithDisc):
         self.put_in("dvd", FAKE_PACE=4, FAKE_BLOCKS=65536)
         with open(self.image, "ab") as f:
             f.write(bytes(60_000_000))
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes", "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "burnish.py"), "burn", self.image, "--yes", "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":
@@ -494,7 +495,7 @@ class TestErasing(WithDisc):
     def test_an_erase_goes_on_without_the_program(self):
         self.fill()
         self.put_in("dvd", FAKE_PACE=20)            # so that it takes half a minute
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "erase", "--type", "full", "--yes",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "burnish.py"), "erase", "--type", "full", "--yes",
                               "--events"], stdout=subprocess.PIPE, text=True)
         shares = []
         for line in p.stdout:
@@ -592,7 +593,7 @@ class TestRealCdrecord(WithDisc):
                 os.remove(self.disc)
             self.put_in(kind, RSH=os.path.join(HERE, "rscsi.py"))
             with self.subTest(kind):
-                burned = subprocess.run([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes",
+                burned = subprocess.run([sys.executable, os.path.join(SRC, "burnish.py"), "burn", self.image, "--yes",
                                          "--with", "cdrecord", "--speed", "4", "--cdrecord-dev", "REMOTE:here:0,0,0"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                         timeout=120, check=False)
