@@ -145,6 +145,7 @@ struct Results {
             start = event
             record = event.record
             insert = nil
+            share = 0
         case "insert":
             insert = event.message.string
         case "stage":

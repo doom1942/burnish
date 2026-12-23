@@ -493,6 +493,8 @@ class TestTestBurns(Small):
         self.assertEqual(self.cli("report", path)[0], 0)
         self.assertEqual(self.saved(".html"), page)
         self.assertIn("Burns best at 4x", self.cli("show", path)[1])
+        shown = self.events("show", path)[1]
+        self.assertEqual(sorted(shown[0]["plan"]), start["plan"])
 
 
 class TestBestSpeed(Small):

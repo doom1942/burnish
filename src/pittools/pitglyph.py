@@ -663,7 +663,8 @@ def cmd_show(args, out):
         out.event("start", record=record, columns=COLUMNS)
         out.event("progress", share=1, **BlankPicture(end).add(data))
     elif test == "tune":
-        out.event("start", record=record, columns=COLUMNS)
+        out.event("start", record=record, columns=COLUMNS,
+                  plan=forge.layout(((s["start"], s["sectors"], s["way"]) for s in record["stripes"]), end))
         out.hint(f"{record['date']}  {record['drive']}\n{record['verdict']['title']}. {record['verdict']['reason']}")
     else:
         steps, seeks = data

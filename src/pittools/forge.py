@@ -111,6 +111,12 @@ def plan(room, ways, whole=True):
     return [Stripe(i * apart, apart if whole else min(apart, IN_PLACE), way) for i, way in enumerate(order)]
 
 
+def layout(stripes, end):
+    """Stripes for a picture of the disc: (first sector, sectors, way) as [from, to, way], where
+    0 is the start of the disc and 1 the end."""
+    return [[round(start / end, 4), round((start + sectors) / end, 4), way] for start, sectors, way in stripes]
+
+
 def seconds_to_burn(stripes):
     """Roughly how long each of them takes. A fast speed is only reached further out, and the
     drive needs a moment around each stripe, more for a switch, and most to set its laser."""

@@ -75,8 +75,7 @@ def _tune(args, out, drive, session, disc, bits):
     except OSError as e:
         raise DriveError(f"the result could not be saved: {e.strerror}, {e.filename}") from e
     out.event("start", record=record, columns=COLUMNS,
-              plan=[[round(s.offset / test.end, 4), round((s.offset + s.sectors) / test.end, 4), ways.index(s.way)]
-                    for s in test.plan])
+              plan=forge.layout(((s.offset, s.sectors, ways.index(s.way)) for s in test.plan), test.end))
 
     def begin(stripe, n):
         out.event("stripe", n=n, count=len(test.plan), way=ways.index(stripe.way))
