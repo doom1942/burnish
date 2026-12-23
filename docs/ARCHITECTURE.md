@@ -371,8 +371,9 @@ The form gives the issue the label "shared result", and that starts the workflow
    `shared.combine()`, which uses the same sums as for your own results,
 5. answers and closes the issue.
 
-What it does not let in gets the label "needs a look". An issue with the label "withdrawn" is
-taken out. The branch has nothing else in it, and nothing in it is ever run.
+What it does not let in gets the label "needs a look". To let it try again, take that label off
+and start the workflow by hand. An issue with the label "withdrawn" is taken out. The branch has
+nothing else in it, and nothing in it is ever run.
 
 `burnish.json` has `format`, `results`, `updated` and three lists:
 

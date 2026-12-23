@@ -104,7 +104,10 @@ def contents(path):
     data = {"burnish": VERSION, "test": record["test"], "date": record["date"][:10], "drive": record["drive"]}
     if disc.get("type"):
         data.update(disc=mmc.short_name(disc["type"]), code=disc.get("manufacturer_code"))
-    data.update(pick(record, os.path.dirname(path)) if record["test"] == "burn" else pick(record))
+    try:
+        data.update(pick(record, os.path.dirname(path)) if record["test"] == "burn" else pick(record))
+    except (LookupError, TypeError) as e:
+        raise DriveError("this result comes from an older version, and something is missing in it") from e
     problem = problem_with(data)
     if problem:
         raise DriveError(f"this result cannot be shared: {problem}")
@@ -369,6 +372,7 @@ def update(only_if_old=False):
 
 
 def _others(drive_name, disc):
+    """What others have found, if this drive can do it."""
     code = (disc or {}).get("manufacturer_code")
     kind = mmc.short_name(disc["type"]) if code else None
     for found in (load() or {}).get("kinds", ()) if code else ():
@@ -377,7 +381,9 @@ def _others(drive_name, disc):
                 best = found["best"]
                 offered = {x for x, _kbps in writer.offered_speeds(disc)}
                 switches.named(best["switches"])
-                if {best["x"], *(x for _share, x in best.get("recipe", ()))} <= offered:
+                starts = [float(share) for share, _x in best.get("recipe", ())]
+                in_order = starts == sorted(set(starts)) and (not starts or (starts[0] == 0 and starts[-1] < 1))
+                if in_order and {best["x"], *(x for _share, x in best.get("recipe", ()))} <= offered:
                     return {**found, "from": "others"}
     return None
 

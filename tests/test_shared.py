@@ -253,6 +253,19 @@ class TestTheWorkflow(WithDisc):
         with mock.patch.object(shared, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
             self.assertIsNone(shared.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
 
+    def test_only_what_the_drive_can_do(self):
+        """Whatever the database says, a burn only gets speeds that the drive offers, in a sensible order."""
+        disc = {"type": "DVD+R", "manufacturer_code": CODE}
+        recipes = (([[0.0, 8.0], [0.4797, 6.0]], True), ([[0.0, 16.0], [0.5, 6.0]], False), ([["a", 8.0]], False),
+                   ([[0.1, 8.0], [0.5, 6.0]], False), ([[0.0, 8.0], [0.5, 6.0], [0.4, 8.0]], False),
+                   ([[0.0, 8.0], [1.2, 6.0]], False))
+        for best, good in (({}, True), ({"x": 16.0}, False), ({"switches": ["everything"]}, False),
+                           *(({"recipe": recipe}, good) for recipe, good in recipes)):
+            kind = {"drive": DRIVE, **DISC, "best": {"x": 6.0, "switches": [], **best}}
+            with self.subTest(best), mock.patch.object(shared, "load", return_value={"kinds": [kind]}), \
+                    mock.patch.object(shared.writer, "offered_speeds", return_value=[(8.0, 11080), (6.0, 8310)]):
+                self.assertEqual(bool(shared.best_known(DRIVE, disc)), good)
+
     def test_a_download_that_goes_wrong(self):
         mine, bad = os.path.join(self.folder, "mine"), Path(self.folder, "bad.json")
         for text in ("", "<html>", '{"format": 99}', '{"format": 1}'):
@@ -337,6 +350,10 @@ class TestSharing(WithDisc):
         self.use()
         self.saving("surface")
         self.assertIn("only test burns, warm-up tests, burns", self.cli("share", self.paths(".json")[-1])[2])
+        old = os.path.join(self.folder, "pitglyph-check-20261201-120000.json")
+        with open(old, "w", encoding="utf-8") as f:
+            json.dump({"format": 2, "test": "check", "date": "2026-12-01T12:00:00", "drive": DRIVE, "disc": None}, f)
+        self.assertIn("comes from an older version", self.cli("share", old)[2])
 
     def test_a_result_that_is_too_long(self):
         path = os.path.join(self.folder, "burnish-tune-20261222-131549.json")
