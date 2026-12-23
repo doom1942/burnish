@@ -330,6 +330,36 @@ class TestBurning(WithDisc):
         with open(page, encoding="utf-8") as f:
             self.assertIn(burned["after"][0]["html"], f.read())
 
+    def test_results_of_older_versions(self):
+        """Version 0.7.0 kept one test after a burn, and the surface test compared with an image."""
+        self.burn("--after", "full")
+        path = next(p for p in self.paths(".json") if "-burn-" in p)
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        record["after"] = {"test": "quality", "json": "q.json", "html": "q.html", "summary": "Good. It is so. Really."}
+        del record["settings"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        self.assertEqual(self.cli("report", path)[0], 0)
+        with open(path.replace(".json", ".html"), encoding="utf-8") as f:
+            self.assertIn("<b>Good.</b> It is so. Really. <a", f.read())
+        done = json.loads(self.cli("show", path, "--events")[1].splitlines()[-1])
+        self.assertEqual([(a["title"], a["reason"]) for a in done["record"]["after"]], [("Good", "It is so. Really.")])
+
+        self.saving("surface")
+        path = next(p for p in self.paths(".json") if "-surface-" in p)
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        record.update(image="old.iso", image_check="the disc matches the image")
+        del record["transfer"]["different_sectors"], record["transfer"]["regions"]["different"]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        self.assertEqual(self.cli("report", path)[0], 0)
+        with open(path.replace(".json", ".html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("the disc matches the image", page)
+        self.assertIn("old.iso", page)
+
     def test_a_drive_without_error_counts_compares_instead(self):
         self.put_in("dvd", FAKE_DRIVE="plain")
         code, out, _err = self.burn()
