@@ -221,7 +221,7 @@ struct TestBurnView: View {
                         name(way.name.string ?? "", ways)
                         Text(whole(way.score))
                         Text(whole(way.pi_errors.average))
-                        Text(way.pi_failures.average.double?.short ?? "")
+                        Text(way.pi_failures.average.double.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "")
                         Text(whole(way.minutes))
                     }
                 }
