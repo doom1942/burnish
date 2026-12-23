@@ -421,6 +421,18 @@ class TestBurningFiles(WithDisc):
                 self.assertEqual(self.result("burn")["image"]["name"], "Trip")
             os.remove(self.disc)
 
+    def test_more_files_than_fit_in_a_command(self):
+        """The Mac allows about 1 MB of arguments."""
+        paths = [write(os.path.join(self.folder, "many", f"photo {i}.jpg"), b"%d" % i) for i in range(5000)]
+        listed = write(os.path.join(self.folder, "list"), "\0".join(paths).encode() + b"\0")
+        self.put_in("dvd", FAKE_BLOCKS=16384)
+        self.assertEqual(self.saving("burn", "disk5", "--paths-from", listed, "--yes", "--after", "none", "--compare",
+                                     "--name", "Photos")[0], 0)
+        tree = files.read_tree(Held(self.on_disc()), len(self.on_disc()) // SECTOR)
+        self.assertEqual((len(tree.files), tree.label), (5000, "Photos"))
+        self.assertIn("could not be opened", self.cli("image", "--paths-from", "/nowhere")[2])
+        self.assertIn("say what to burn", self.cli("image")[2])
+
     def test_a_drive_can_be_named_first(self):
         other = write(os.path.join(self.folder, "other.txt"), b"other")
         self.assertEqual(self.saving("burn", "disk5", self.image, other, "--yes", "--after", "none")[0], 0)

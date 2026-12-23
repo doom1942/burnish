@@ -32,11 +32,15 @@ class HasContent(DriveError):
     """There is something on the disc, and nobody has said that it can go."""
 
 
-def ready(disc, sectors, may_erase):
+def ready(disc, sectors, may_erase, simulate=False):
     """Check that this many sectors can go on this disc. Returns writer.target()."""
     target, name = writer.target(disc), mmc.short_name(disc["type"])
     if target["problem"]:
         raise DriveError(target["problem"])
+    if simulate and not target["simulates"]:
+        raise DriveError(f"a {name} has no simulation mode, so it would really be written")
+    if simulate and target["replaces"]:
+        raise DriveError(f"a simulation needs a blank disc, and this {name} has something on it. Erase it first")
     if target["replaces"] and not may_erase:
         raise HasContent(f"this {name} already has something on it")
     if target["room"] and sectors > target["room"]:

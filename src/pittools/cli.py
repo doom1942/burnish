@@ -103,13 +103,18 @@ def build_parser():
         c.add_argument("--unmount", action="store_true", help="unmount the disc first if it is mounted")
         return c
 
+    def paths_from(c):
+        c.add_argument("--paths-from", metavar="FILE", help="a file with more paths, each ending in a zero byte")
+
     c = command("image", pitburn.cmd_image, "what is in a disc image, or on a disc made of these files", device=False)
-    c.add_argument("paths", nargs="+", metavar="PATH", help="an image, or files and folders")
+    c.add_argument("paths", nargs="*", metavar="PATH", help="an image, or files and folders")
+    paths_from(c)
     c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
     c.add_argument("--name", help="what to call the disc")
     c = on_files("burn", pitburn.cmd_burn, "burn an image, or files and folders, then test the disc", saves=True)
-    c.add_argument("what", nargs="+", metavar="PATH",
+    c.add_argument("what", nargs="*", metavar="PATH",
                    help="a drive if there are more than one (disk5), then an image, or files and folders")
+    paths_from(c)
     c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
     c.add_argument("--name", help="what to call a disc made of files")
     c.add_argument("--speed", type=float, default=0, help="burn speed in x (default: the fastest for this disc)")
@@ -131,7 +136,8 @@ def build_parser():
     c.add_argument("--cdrecord-dev", help="cdrecord's own name for the drive")
     c.add_argument("--yes", action="store_true", help="required: this writes to the disc")
     c = command("build", pitburn.cmd_build, "make a disc image out of files and folders", device=False)
-    c.add_argument("paths", nargs="+", metavar="PATH", help="files and folders")
+    c.add_argument("paths", nargs="*", metavar="PATH", help="files and folders")
+    paths_from(c)
     c.add_argument("--out", "-o", required=True, metavar="IMAGE", help="where to write the image, such as disc.iso")
     c.add_argument("--name", help="what to call the disc")
     c.add_argument("--force", action="store_true", help="replace an image that is there already")

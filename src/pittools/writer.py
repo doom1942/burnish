@@ -20,7 +20,7 @@ import statistics
 import time
 from typing import NamedTuple, Optional
 
-from . import mmc
+from . import booktype, mmc
 from .drive import INTERRUPTED, DriveError
 
 CD_R, CD_RW, DVD_R, DVD_RW_FORMATTED, DVD_RW, DVD_R_DL = 0x09, 0x0A, 0x11, 0x13, 0x14, 0x15
@@ -60,7 +60,9 @@ def target(disc):
     blank = status == "blank"
     result = {"room": disc.get("room"), "speeds_x": [x for x, _kbps in offered_speeds(disc)],
               "erasable": profile in ERASABLE, "erases_first": profile in ERASABLE and not blank,
-              "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None}
+              "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None,
+              "simulates": profile in IN_ONE_GO | ERASABLE, "two_layers": profile in (DVD_PLUS_R_DL, DVD_R_DL),
+              "sets_book_type": booktype.can_be_set(profile)}
     if disc["kind"] == "bd" and profile != 0x40:
         result["problem"] = "Pit Tools cannot burn Blu-ray discs yet"
     elif profile not in BURNABLE:

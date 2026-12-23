@@ -9,7 +9,7 @@ import os
 import re
 import time
 
-from . import bench, booktype, build, burn, images, info, mmc, report, writer
+from . import bench, booktype, burn, images, info, mmc, report, writer
 from .drive import DriveError, bsd_name, pick_drive
 from .output import disc_line, duration, finish, gb, minutes, new_record, readable_disc, take
 from .picture import COLUMNS, BurnPicture
@@ -18,11 +18,30 @@ from .pitglyph import Bench, open_bench, read_through, run_quality
 STEP = 512                  # sectors that go into an image at a time (1 MiB)
 
 
+def _more_paths(args):
+    """Paths from a file, for when there are too many for a command. As from find -print0."""
+    if not args.paths_from:
+        return []
+    try:
+        with open(args.paths_from, encoding="utf-8", errors="surrogateescape") as f:
+            return [path for path in f.read().split("\0") if path]
+    except OSError as e:
+        raise DriveError(f"{args.paths_from} could not be opened: {e.strerror}") from e
+
+
+def _what(args, paths):
+    """What is going to be burned: an image, or a disc made of files."""
+    paths = paths + _more_paths(args)
+    if not paths:
+        raise DriveError("say what to burn: an image, or files and folders")
+    return images.opened(paths, args.files, args.name)
+
+
 def _drive_and_paths(args):
     """Tell the drive from the files. Naming the drive is optional, and it comes first."""
     given = args.what
-    if len(given) > 1 and (given[0] == "auto" or bsd_name(given[0])
-                           or re.fullmatch(r"id:[0-9a-fA-F]+|IO\w+Services/\d+", given[0])):
+    if (len(given) > 1 or getattr(args, "paths_from", None)) and given and (
+            given[0] == "auto" or bsd_name(given[0]) or re.fullmatch(r"id:[0-9a-fA-F]+|IO\w+Services/\d+", given[0])):
         args.device = given[0]
         return given[1:]
     args.device = None
@@ -53,7 +72,7 @@ def _disc_to_write(session):
 
 def cmd_image(args, out):
     """What a burn of this would put on a disc."""
-    with contextlib.closing(images.opened(args.paths, args.files, args.name)) as what:
+    with contextlib.closing(_what(args, args.paths)) as what:
         about = what.about
     out.event("image", image=about)
     if not args.events:
@@ -68,7 +87,8 @@ def cmd_image(args, out):
 
 def cmd_build(args, out):
     """Make a disc image out of files and folders, without burning it."""
-    with contextlib.closing(build.Plan(args.paths, args.name)) as plan, \
+    args.files = True
+    with contextlib.closing(_what(args, args.paths)) as plan, \
             contextlib.closing(images.NewImage(args.out, args.force)) as image:
         image.need(plan.sectors)
         if plan.about["note"]:
@@ -183,7 +203,7 @@ def cmd_eject(args, out):
 def cmd_burn(args, out):
     _confirm(args, "writes to the disc")
     paths = _drive_and_paths(args)
-    with contextlib.closing(images.opened(paths, args.files, args.name)) as what:
+    with contextlib.closing(_what(args, paths)) as what:
         if what.about["note"]:
             out.say(what.about["note"])
         if args.tool:
@@ -252,7 +272,7 @@ def _burn(args, out, drive, session, what, copy):
     disc, about = _disc_to_write(session), what.about
     sectors = writer.sectors_for(what.sectors * mmc.SECTOR, disc["kind"])
     try:
-        target = burn.ready(disc, sectors, args.erase and copy == 1)
+        target = burn.ready(disc, sectors, args.erase and copy == 1, args.simulate)
     except burn.HasContent as e:
         advice = "Start again to erase it first" if args.events else "Add --erase to replace that"
         raise DriveError(f"{e}, so nothing was burned. {advice}") from e

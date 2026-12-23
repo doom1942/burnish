@@ -292,6 +292,11 @@ class TestBurning(WithDisc):
         self.put_in("dvd+r")
         self.assertIn("no simulation mode", self.burn("--simulate")[2])
         self.assertFalse(os.path.exists(self.disc))
+        self.fill()
+        before = self.on_disc()
+        self.put_in("dvd")                          # and it erases nothing, whatever else was said
+        self.assertIn("a simulation needs a blank disc", self.burn("--simulate", "--erase")[2])
+        self.assertEqual(self.on_disc(), before)
 
     def test_a_burn_that_breaks_off(self):
         with open(self.image, "ab") as f:
