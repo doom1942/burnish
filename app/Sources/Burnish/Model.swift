@@ -367,6 +367,7 @@ final class AppModel: ObservableObject {
         watcher = DiscWatcher { [weak self] in
             if self?.running == nil { self?.plan.forgetDisc() }      // it may be another one of the same kind
             self?.refreshSoon()
+            self?.keepDatabaseUpToDate()
         }
     }
 

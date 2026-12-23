@@ -94,7 +94,9 @@ count towards the grade.
 
 - **Write speed** is measured from when the drive starts to write. Before that it works
   out how to set its laser, which is **getting the laser ready**. Most drives pause a few
-  times on the way to do that again, so dips are normal.
+  times on the way to do that again, so dips are normal. If the burn followed
+  [a recipe](tuning.md#recipes), **asked for** is what that wanted at each place. A drive can
+  only go as fast as it can turn the disc, so it is slower than that near the middle.
 - **Drive buffer** is how much data was waiting in the drive. If it keeps running empty,
   your computer or the disk with the image is too slow. The drive then stops and goes on
   where it left off, so the disc is still fine.
@@ -113,6 +115,20 @@ compared by one number. 0 is perfect. 100 is about as much as a player should ha
 with: PI errors at their limit of 280 on average, or one PI failure in every block. It is
 Burnish's own, and it goes by averages, so it says nothing about a scratch.
 [Tuning](tuning.md#what-the-result-says) explains the rest.
+
+## Warm-up test
+
+There is a line for each of the six burns, all in the same place on the same disc. Orange ones
+came after a rest, green ones right after other work, and purple ones after a rest and a
+warm-up.
+
+- **Warming up helps**: a cold drive leaves more errors, and a warm-up cures that.
+- **Warming up does not help**: a cold drive leaves more errors, also after a warm-up. Burn
+  something that does not matter first.
+- **Warming up makes no difference**: this drive burns as well when it is cold.
+
+Two burns of the same kind are never quite the same. A difference only counts if there is less
+than a 5% chance that it is a coincidence.
 
 ## Drive check
 

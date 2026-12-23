@@ -9,8 +9,10 @@ body:
         Thank you. Burnish has filled this in, so you only have to submit it. A program then checks it, adds it to
         the [database](https://github.com/doom1942/pitglyph/tree/database) and closes this issue.
 
-        Like every issue here, this can be seen by everyone, with your GitHub name on it.
-        To get here, press **Share** next to a result in Burnish.
+        Like every issue here, this can be seen by everyone, with your GitHub name on it. What you share is under
+        the same licence as Burnish. [More about it](https://github.com/doom1942/pitglyph/blob/main/docs/database.md)
+
+        If this form is empty, press **Share** on a result in Burnish instead.
   - type: textarea
     id: result
     attributes:

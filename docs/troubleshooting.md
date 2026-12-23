@@ -32,8 +32,8 @@ do not need them. [Drives](drives.md) explains which ones do.
 
 Some drives hang when they are asked for error counts and do not know the command.
 Unplug the drive and plug it in again. Please
-[report the drive](https://github.com/doom1942/pitglyph/issues/new?template=drive.yml),
-so that others know.
+[say so](https://github.com/doom1942/pitglyph/issues/new?template=bug.yml), so that Burnish
+can leave that drive alone.
 
 ## A burn went wrong
 
@@ -75,6 +75,18 @@ old app in the Trash.
 - Burnish was started from Desktop, Documents or Downloads. macOS restricts drive
   access for programs in those folders. Move the app to Applications, or the source
   to another folder.
+
+## Burn uses a speed that I did not choose
+
+It chooses the best one that is known for this kind of disc in your drive, from your own test
+burns or from those that [others have shared](database.md). It says which, below the speed. Any
+other speed that you choose stays. If the shared one seems wrong, make a
+[test burn](tuning.md#test-burns). Yours always comes first.
+
+## "The database could not be fetched"
+
+Burnish could not reach GitHub. It goes on with the copy that it has, and tries again later.
+Everything else works without it.
 
 ## Results differ from another program or drive
 

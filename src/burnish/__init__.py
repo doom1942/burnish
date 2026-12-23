@@ -3,4 +3,4 @@
 # SPDX-License-Identifier: Apache-2.0
 """Burnish: burning discs, and testing discs and drives, on a Mac."""
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"

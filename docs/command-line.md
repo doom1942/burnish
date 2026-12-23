@@ -38,11 +38,13 @@ burnish writetest                                 # simulated writes, on a blank
 ```
 
 [Burning](burning.md) says which images it takes, and what each setting is for. `burn` goes at
-full speed unless told otherwise, also if a test burn has found a better one.
+full speed unless told otherwise, also if a test burn has found a better one. `--speed best`
+goes by that.
 
 | Option of `burn` | What it does |
 |---|---|
-| `--speed` | The fastest it may go, in x, or `best` for what test burns found |
+| `--speed` | The fastest it may go, in x, or `best` for what your own test burns found, or else those of others. `8,6@2300` is [a recipe](tuning.md#recipes): 8x, and 6x from 2,300 MB on |
+| `--warm-up` | [Warms the drive up](tuning.md#warming-up) for 10 minutes first. `--warm-up-minutes` is for another time. With `--speed best`, it does so by itself if a test has shown that it helps, unless there is `--no-warm-up` |
 | `--careful` | Counts errors every 400 MB, and goes on slower if there are too many. For DVD+R and DVD+RW |
 | `--erase` | Erases a CD-RW or DVD-RW first, or writes over a DVD+RW. Without it, a disc with something on it is left alone |
 | `--compare` | Then compares every byte of the disc with what was burned |
@@ -54,7 +56,7 @@ full speed unless told otherwise, also if a test burn has found a better one.
 | `--paths-from` | A file with more paths, each ending in a zero byte, as `find -print0` gives |
 | `--simulate` | Goes through all of it with the laser on low. For blank CD-R, CD-RW, DVD-R and DVD-RW discs |
 | `--book-type` | `rom` has a DVD+R call itself a DVD-ROM, `own` what it really is |
-| `--switches` | [Switches of the drive](tuning.md#the-drives-own-switches) to have on for this burn: `a`, `b`, `c` or `smartburn-off`, with commas in between |
+| `--switches` | [Switches of the drive](tuning.md#the-drives-own-switches) to have on for this burn: `a`, `b`, `c`, `smartburn-off` or `own-strategies-off`, with commas in between |
 | `--no-calibrate` | Does not have the drive set its laser first |
 | `--no-underrun-protection` | Spoils the disc if the data does not come in time, and does not pause |
 | `--layer-break` | How many sectors go on the first layer of a DVD+R DL |
@@ -73,24 +75,53 @@ speed is, burn a disc and scan it.
 
 ## Test burns
 
-[Tuning](tuning.md) says what they are for. `tune` uses up the disc, so it needs `--yes`.
+[Tuning](tuning.md) says what they are for. `tune` uses up the disc and `warmth` burns it six
+times, so both need `--yes`.
 
 ```sh
 burnish tune --yes                                # the four fastest speeds
 burnish tune --speeds 8,6,4 --try-switches --yes  # these, and each burn switch of the drive
 burnish tune --erase --yes                        # replace what is on a rewritable disc
+burnish warmth --erase --yes                      # does it burn better once it is warm? About 3 hours
 burnish learned                                   # what is known so far
 burnish burn disc.iso --speed best --careful --yes
 ```
 
 The results are saved with those of the app, in `~/Library/Application Support/Burnish/Results`,
-because that is where `burn` looks. `--out-dir` or `BURNISH_RESULTS` changes that. `tune`
-first wants to find a scan of a DVD in the same drive there, which shows that the drive counts
-errors. `--untested` does without.
+because that is where `burn` looks. `--out-dir` or `BURNISH_RESULTS` changes that. Both
+first want to find a scan of a DVD in the same drive there, which shows that the drive counts
+errors. `--untested` does without. `warmth` has `--rest` and `--minutes` for other times, and
+`--mb` for the size of each burn.
+
+## The shared database
+
+[What it is](database.md).
+
+```sh
+burnish share result.json                         # a link that shares a saved result
+burnish database --update                         # fetch the latest, and show it
+burnish database OPTODISC                         # only what has this in it
+```
+
+`share` sends nothing. It prints what would be shared, and a link to a form with that in it.
+`database` only goes online with `--update`, or with `--update-if-old`, which looks at most once
+a day. `burn` and `info` go by the copy on your Mac.
+
+## Write strategies of a Plextor
+
+For a PX-716, PX-755 or PX-760. [What they are](tuning.md#write-strategies-of-a-plextor).
+
+```sh
+burnish strategies                                # the list, and how the drive uses them
+burnish strategies --mode auto                    # or off, on, forced
+burnish strategies --off 3                        # do not use number 3
+burnish strategies --delete 3 --yes
+burnish strategies --create quick --yes           # not on a PX-716
+```
 
 ## Tests
 
-None of these change the disc.
+These only read, so they do not change the disc.
 
 | Command | What it does |
 |---|---|
@@ -137,7 +168,7 @@ burnish report scan.json                   # draw the web page again
 
 - `--events` prints one JSON object per line while a test runs. See
   [How it works](ARCHITECTURE.md#events).
-- `list`, `info`, `burst` and `spin` take `--json`.
+- `list`, `info`, `burst`, `spin`, `learned`, `database` and `strategies` take `--json`.
 - The exit code is 0 if all went well, 1 for an error, 2 if the drive cannot do the
   test, the disc has unreadable areas or is not the same, or a burn broke off, and 130 if it
   was stopped before anything was read.

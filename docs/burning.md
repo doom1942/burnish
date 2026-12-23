@@ -27,7 +27,8 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 1. **Good blanks matter most.** Disc info shows who really made a disc, which can be another
    company than the one on the box.
 2. **Find out the best speed.** The slowest one is often not it. A [test burn](tuning.md#test-burns)
-   compares them all on one disc, and Burn uses what it finds.
+   compares them all on one disc, and Burn uses what it finds. Until then, it goes by what
+   [others have found](database.md) with the same drive and the same kind of disc.
 3. **Look at the scan.** Burnish does a quick one after each burn unless you turn it off.
    Two to four scans fit on one graph in Results.
 4. **Compare every byte.** This is on unless you turn it off. It takes about as long as
@@ -37,8 +38,9 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 
 | Setting | |
 |---|---|
-| Speed | The fastest it may go. Burnish offers what the drive says it can do with this disc, and what a [test burn](tuning.md) found best |
+| Speed | The fastest it may go. Burnish offers what the drive says it can do with this disc, and what [test burns](tuning.md) found best. On a DVD+R or DVD+RW, you can also write [a recipe](tuning.md#recipes) with a speed for each part |
 | Copies | One disc after the other. The drive opens after each, and the next one starts by itself once a blank disc is in. A disc with something on it is never touched |
+| Warm the drive up first | Keeps the drive busy for ten minutes before it burns, without writing anything. [Some drives burn better that way](tuning.md#warming-up) |
 | Check itself on the way | Counts errors every 400 MB, and goes on slower if there are too many. For DVD+R and DVD+RW. [More about it](tuning.md#burns-that-check-themselves) |
 | Afterwards | Counts the errors on the new disc. A quick scan looks at 360 places, a full one at everything. A drive that cannot count errors compares instead |
 | Compare every byte | Reads the disc and compares it with what was burned |

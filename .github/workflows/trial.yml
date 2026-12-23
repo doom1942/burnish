@@ -24,8 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - run: make && make build/macscsi-fake
-      - run: (make app 2>&1 | tail -200) || true
-      - run: MACSCSI_FAKE=$PWD/build/macscsi-fake python3 -m unittest tests/test_forge.py 2>&1 | tail -60 || true
+      - run: set -o pipefail; make app 2>&1 | tail -200
       - name: Pictures for the documents
         run: |
           python3 .github/trial-demo.py build/given

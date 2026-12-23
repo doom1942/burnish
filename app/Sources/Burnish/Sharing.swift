@@ -8,11 +8,11 @@ import SwiftUI
 extension JSON {
     /// Whether this saved result says something to others. The tool has the last word on it.
     var isWorthSharing: Bool {
-        switch test.string {
+        switch self.test.string {
         case "tune", "warmth", "check": return true
         case "burn":
-            return disc.kind.string == "dvd" && !simulated.bool && !stopped.exists
-                && after.array.contains { $0.test.string == "quality" && $0.json.exists }
+            return self.disc.kind.string == "dvd" && !self.simulated.bool && !self.stopped.exists
+                && self.after.array.contains { $0.test.string == "quality" && $0.json.exists }
         default: return false
         }
     }
@@ -77,6 +77,12 @@ extension AppModel {
                 }
             }
         }, onEnd: { [weak self] in self?.isFetching = false })
+    }
+
+    /// Fetches it again if the copy is from another day, and if that is wanted.
+    func keepDatabaseUpToDate() {
+        guard keepsUpToDate, databaseDate.map({ Date().timeIntervalSince($0) > 72_000 }) ?? true else { return }
+        reloadDatabase(.ifOld)
     }
 
     /// There may now be a best speed for the disc in the drive. A speed that someone has chosen stays.
