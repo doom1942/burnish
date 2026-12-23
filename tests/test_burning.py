@@ -789,29 +789,29 @@ class TestFiles(WithDisc):
                 self.assertEqual({k: v for k, v in found.items() if v != inside.get(k)}, {})
                 self.assertEqual(set(found), set(inside))
 
-    def test_a_name_that_is_filled_up_with_zeros(self):
-        """As hdiutil does. The standard wants spaces."""
-        image, _inside = self.make(False)
-        with open(image, "r+b") as f:
-            f.seek(16 * 2048 + 40)
-            f.write(b"HOLIDAY".ljust(32, b"\0"))
-            self.assertEqual(files.read_tree(files.ImageReader(f), os.path.getsize(image) // 2048).label, "HOLIDAY")
-
-    def test_a_disc_made_by_a_mac(self):
-        """UDF 2.50 keeps its directories in a partition of their own. Made with newfs_udf on macOS 15."""
-        with gzip.open(os.path.join(HERE, "discs", "udf-2.50.img.gz")) as f:
-            data = f.read()
-        reader = files.ImageReader(io.BytesIO(data))
-        tree = files.read_tree(reader, len(data) // 2048)
-        self.assertEqual((tree.system, tree.label, tree.complete), ("UDF", "SMALL", True))
-        found = {unicodedata.normalize("NFC", f.path): f for f in tree.files if not f.path.startswith(".")}
-        self.assertEqual(set(found), {"a folder/another/Größe.txt", "numbers.dat"})
-        numbers = found["numbers.dat"]
-        self.assertEqual(b"".join(reader.read(*e) for e in numbers.extents)[:numbers.size],
-                         "".join(f"{i:07}\n" for i in range(2000)).encode())
-        [(sector, count)] = found["a folder/another/Größe.txt"].extents     # too small to get a sector of its own
-        self.assertEqual(count, 1)
-        self.assertIn(b"first\n", reader.read(sector, 1))
+    def test_discs_made_by_a_mac(self):
+        """With newfs_udf and with hdiutil makehybrid -iso -joliet, both on macOS 15."""
+        numbers = "".join(f"{i:07}\n" for i in range(2000)).encode()
+        for name, system, label, inside in (
+                # UDF 2.50 keeps its directories in a partition of their own
+                ("udf-2.50.img.gz", "UDF", "SMALL", {"a folder/another/Größe.txt": b"first\n", "numbers.dat": numbers}),
+                # Rock Ridge is there, but without the names. The label ends in zeros instead of spaces
+                ("joliet-mac.iso.gz", "ISO 9660", "TRIP", {
+                    "empty": b"", "notes.txt": b"a note\n", "holiday photos/beach at noon.txt": numbers,
+                    "holiday photos/day two/Größe.txt": b"first\n"})):
+            with self.subTest(name), gzip.open(os.path.join(HERE, "discs", name)) as f:
+                data = f.read()
+                reader = files.ImageReader(io.BytesIO(data))
+                tree = files.read_tree(reader, len(data) // 2048)
+                self.assertEqual((tree.system, tree.label, tree.complete), (system, label, True))
+                found = {unicodedata.normalize("NFC", t.path): t for t in tree.files if not t.path.startswith(".")}
+                self.assertEqual(set(found), set(inside))
+                for path, content in inside.items():
+                    held = b"".join(reader.read(*e) for e in found[path].extents)
+                    if system == "UDF" and len(content) < 100:      # it shares its sector with what describes it
+                        self.assertIn(content, held)
+                    else:
+                        self.assertEqual(held[:found[path].size], content)
 
     def test_bad_spots_get_the_names_of_files(self):
         image, _inside = self.make(True)

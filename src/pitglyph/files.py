@@ -157,18 +157,21 @@ class _Iso(_System):
         extra = first[34:first[0]]
         if extra[:2] == b"SP" and extra[4:6] == b"\xbe\xef":
             self.rock_ridge, self.skip = True, extra[6]
-        elif joliet:
+        if joliet and not (self.rock_ridge and self._has_long_names(root)):
             self.joliet, root = True, self._place(joliet[156:190])
             self.label = joliet[40:72].decode("utf-16-be", "replace").strip("\0 ") or self.label
         return root
+
+    def _has_long_names(self, directory):
+        """Macs write Rock Ridge without the names, so those are only in Joliet."""
+        return any(kind == b"NM" for record in self._records(directory) for kind, _body in self._extras(record))
 
     @staticmethod
     def _place(record):
         return struct.unpack("<I", record[2:6])[0] + record[1], struct.unpack("<I", record[10:14])[0]
 
-    def entries(self, directory):
-        data = self.cache.read(*directory)
-        at, unfinished = 0, None
+    def _records(self, directory):
+        data, at = self.cache.read(*directory), 0
         while at < len(data):
             size = data[at]
             if not size:                            # the rest of this sector is empty
@@ -176,8 +179,12 @@ class _Iso(_System):
                 continue
             record = data[at:at + size]
             at += size
-            if len(record) < 34 or record[33:33 + record[32]] in (b"\0", b"\1"):        # itself, or its parent
-                continue
+            if len(record) >= 34 and record[33:33 + record[32]] not in (b"\0", b"\1"):      # itself, and its parent
+                yield record
+
+    def entries(self, directory):
+        unfinished = None
+        for record in self._records(directory):
             flags = record[25]
             name, moved = self._name(record)
             place, length = self._place(record)
@@ -202,14 +209,13 @@ class _Iso(_System):
     def _name(self, record):
         """The best name there is, and where a relocated directory went. The name is None
         for what is only there for the sake of the format."""
-        length = record[32]
-        raw = record[33:33 + length]
+        raw = record[33:33 + record[32]]
         if self.joliet:
             return raw.decode("utf-16-be", "replace").split(";")[0].replace("/", ":"), None
         name = raw.decode("ascii", "replace").split(";")[0].rstrip(".")
         moved, better = None, b""
         if self.rock_ridge:
-            for kind, body in self._fields(record[33 + length + (1 - length % 2) + self.skip:]):
+            for kind, body in self._extras(record):
                 if kind == b"NM" and not body[0] & 0x06:
                     better += body[1:]
                 elif kind == b"CL":
@@ -218,8 +224,10 @@ class _Iso(_System):
                     return None, None
         return (better.decode("utf-8", "replace") if better else name).replace("/", ":"), moved
 
-    def _fields(self, area):
-        for _ in range(16):                         # an area can go on elsewhere
+    def _extras(self, record):
+        """The fields of Rock Ridge for a file or directory, as (kind, contents)."""
+        area = record[33 + record[32] + (1 - record[32] % 2) + self.skip:]
+        for _ in range(16):                         # they can go on elsewhere
             follows = None
             while len(area) >= 4 and 4 <= area[2] <= len(area):
                 kind, body = area[:2], area[4:area[2]]
