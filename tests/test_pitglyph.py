@@ -884,10 +884,32 @@ class TestTimed(Simulated):
         self.assertIn("random seek", out)
 
     def test_cache_size(self):
-        self.use(FAKE_PACE=1)       # real time, so that a busy computer does not blur the difference
+        class Drive:
+            """Has a cache, and a clock of its own, so a busy computer makes no difference."""
+            now = start = end = 0
+
+            def __init__(self, cache):
+                self.cache = cache      # sectors
+
+            def read(self, lba, count):
+                for at in range(lba, lba + count, 32):
+                    cached = self.start <= at and at + 32 <= self.end
+                    if not cached:
+                        if at != self.end:
+                            self.start = at
+                        self.end = at + 32
+                        self.start = max(self.start, self.end - self.cache)
+                    self.now += 0.002 if cached else 0.014
+        for kb in (64, 1024, 2048):
+            pretend = Drive(kb // 2)
+            with self.subTest(kb), mock.patch.object(bench.time, "monotonic", lambda pretend=pretend: pretend.now):
+                self.assertEqual(bench.burst_test(pretend, 300000)["cache_repeats_kb"], kb)
+
+    def test_burst(self):
         result = json.loads(self.cli("burst", "--json", "--count", "50")[1])
-        self.assertEqual(result["cache_repeats_kb"], 1024, result)
-        self.use(FAKE_BLOCKS=8000)
+        self.assertEqual([s["kb"] for s in result["sizes"]], [64, 128, 256, 512, 1024, 2048, 4096])
+        self.assertGreater(result["burst_mb_s"], 0)
+        self.use(FAKE_BLOCKS=8000)      # too small to look for the size of the cache
         self.assertIn("MB/s from the drive's cache\n", self.cli("burst")[1])
 
     def test_seek_strokes_cover_their_distance(self):
