@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
-<h1 align="center">Pit Tools</h1>
+<h1 align="center">Burnish</h1>
 <p align="center">Burn discs on a Mac, and see how well they were burned.</p>
 <p align="center">
 <a href="https://github.com/doom1942/pitglyph/releases/latest"><img src="https://img.shields.io/github/v/release/doom1942/pitglyph?label=release" alt="Latest release"></a>
@@ -17,17 +17,17 @@ macOS. It has three parts:
 - **PitForge** finds out how your drive burns a kind of disc best, and PitBurn then does it
   that way.
 
-Burn a disc, and Pit Tools goes on to compare every byte and to count the errors by itself.
+Burn a disc, and Burnish goes on to compare every byte and to count the errors by itself.
 
 ![The Disc quality screen: graphs of PI errors, PI failures and read speed, a map of the disc, and a grade](docs/images/disc-quality.png)
 
 ## Download
 
-**[Download Pit Tools](https://github.com/doom1942/pitglyph/releases/latest/download/PitTools.dmg)**
+**[Download Burnish](https://github.com/doom1942/pitglyph/releases/latest/download/Burnish.dmg)**
 for macOS 13 or later, on Intel and Apple Silicon.
 
-Open it and drag Pit Tools into Applications. The first time you open the app, macOS
-says that Apple could not verify it, because Pit Tools is not signed with a paid Apple
+Open it and drag Burnish into Applications. The first time you open the app, macOS
+says that Apple could not verify it, because Burnish is not signed with a paid Apple
 certificate. To allow it:
 
 1. Click **Done**, not Move to Trash.
@@ -39,11 +39,11 @@ You only do this once.
 You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.
 
-> **Pit Tools is new.** It is tested on a simulated drive, and one real one is known to work
+> **Burnish is new.** It is tested on a simulated drive, and one real one is known to work
 > for error counts, an ASUS SDRW-08D2S-U. The commands that PitBurn sends have burned a
 > DVD-RW and a DVD+R on that drive, but they were sent by another program. Nobody has
 > reported a disc burned with the app itself yet, so **try a rewritable disc first**. The
-> tests only read, so they cannot harm a disc. If you try Pit Tools, please run **Drive
+> tests only read, so they cannot harm a disc. If you try Burnish, please run **Drive
 > check** and say how it went with **Help > Report This Drive**.
 
 ## What it does
@@ -114,6 +114,6 @@ that should stay private.
 [Apache-2.0](LICENSE). The download also contains Python, under
 [its own licences](THIRD_PARTY_NOTICES.md).
 
-Pit Tools was called PitGlyph until version 0.8.0. It is an independent project, and is not
-affiliated with ImgBurn, Nero AG or Lite-On. DiscSpeed and KProbe are trademarks of their
-owners.
+Burnish was called PitGlyph until version 0.8.0, and then Pit Tools until 0.10.0. It is an
+independent project, and is not affiliated with ImgBurn, Nero AG or Lite-On. DiscSpeed and
+KProbe are trademarks of their owners.

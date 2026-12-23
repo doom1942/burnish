@@ -1,18 +1,18 @@
 # The command line
 
-The app contains the `pittools` command. To use it from anywhere:
+The app contains the `burnish` command. To use it from anywhere:
 
 ```sh
-sudo ln -s "/Applications/Pit Tools.app/Contents/Resources/bin/pittools" /usr/local/bin/pittools
+sudo ln -s "/Applications/Burnish.app/Contents/Resources/bin/burnish" /usr/local/bin/burnish
 ```
 
 From a copy of the source, run `make` once, then use
-`python3 src/pittools.py` in place of `pittools`.
+`python3 src/burnish.py` in place of `burnish`.
 
 ## Which drive
 
 If one drive is connected you never have to name it. With more, add the name of the
-disc, such as `disk5`. `pittools list` shows them. Pit Tools refuses to guess.
+disc, such as `disk5`. `burnish list` shows them. Burnish refuses to guess.
 
 macOS holds on to a disc while it is mounted. `--unmount` takes it away first. The
 disc stays in the drive, and macOS usually mounts it again afterwards.
@@ -22,19 +22,19 @@ disc stays in the drive, and macOS usually mounts it again afterwards.
 `burn` and `erase` change the disc, so they need `--yes`.
 
 ```sh
-pittools burn disc.iso --yes                       # as fast as the disc allows, then a quick scan
-pittools burn "My holiday" --yes                   # a folder. Several files and folders work too
-pittools burn disc.iso --speed 4 --compare --after full --yes
-pittools burn disc.iso --erase --yes               # replace what is on a rewritable disc
-pittools burn disc.iso --copies 3 --compare --yes
-pittools erase --yes                               # a CD-RW or DVD-RW, in about a minute
-pittools erase --type full --yes                   # all of it, which takes as long as filling it
-pittools copy disc.iso --unmount                   # a disc to an image
-pittools verify disc.iso --unmount                 # is this image what is on the disc?
-pittools build "My holiday" -o holiday.iso         # an image of files and folders
-pittools image disc.iso                            # what is in an image, and whether it can be burned
-pittools eject --unmount
-pittools writetest                                 # simulated writes, on a blank disc
+burnish burn disc.iso --yes                       # as fast as the disc allows, then a quick scan
+burnish burn "My holiday" --yes                   # a folder. Several files and folders work too
+burnish burn disc.iso --speed 4 --compare --after full --yes
+burnish burn disc.iso --erase --yes               # replace what is on a rewritable disc
+burnish burn disc.iso --copies 3 --compare --yes
+burnish erase --yes                               # a CD-RW or DVD-RW, in about a minute
+burnish erase --type full --yes                   # all of it, which takes as long as filling it
+burnish copy disc.iso --unmount                   # a disc to an image
+burnish verify disc.iso --unmount                 # is this image what is on the disc?
+burnish build "My holiday" -o holiday.iso         # an image of files and folders
+burnish image disc.iso                            # what is in an image, and whether it can be burned
+burnish eject --unmount
+burnish writetest                                 # simulated writes, on a blank disc
 ```
 
 [Burning](burning.md) says which images it takes, and what each setting is for. `burn` goes at
@@ -58,9 +58,9 @@ full speed unless told otherwise, also if a test burn has found a better one.
 | `--no-calibrate` | Does not have the drive set its laser first |
 | `--no-underrun-protection` | Spoils the disc if the data does not come in time, and does not pause |
 | `--layer-break` | How many sectors go on the first layer of a DVD+R DL |
-| `--with cdrecord` | Has `cdrecord` burn it, or `growisofs`. They know Blu-ray discs too, which Pit Tools does not |
+| `--with cdrecord` | Has `cdrecord` burn it, or `growisofs`. They know Blu-ray discs too, which Burnish does not |
 
-A disc that can only be written once has to be blank. Pit Tools always finishes a disc, so
+A disc that can only be written once has to be blank. Burnish always finishes a disc, so
 nothing can be added to it later. Nothing stops a drive that is erasing. After Ctrl-C it
 goes on by itself.
 
@@ -76,15 +76,15 @@ speed is, burn a disc and scan it.
 [Tuning](tuning.md) says what they are for. `tune` uses up the disc, so it needs `--yes`.
 
 ```sh
-pittools tune --yes                                # the four fastest speeds
-pittools tune --speeds 8,6,4 --try-switches --yes  # these, and each burn switch of the drive
-pittools tune --erase --yes                        # replace what is on a rewritable disc
-pittools learned                                   # what is known so far
-pittools burn disc.iso --speed best --careful --yes
+burnish tune --yes                                # the four fastest speeds
+burnish tune --speeds 8,6,4 --try-switches --yes  # these, and each burn switch of the drive
+burnish tune --erase --yes                        # replace what is on a rewritable disc
+burnish learned                                   # what is known so far
+burnish burn disc.iso --speed best --careful --yes
 ```
 
-The results are saved with those of the app, in `~/Library/Application Support/Pit Tools/Results`,
-because that is where `burn` looks. `--out-dir` or `PITTOOLS_RESULTS` changes that. `tune`
+The results are saved with those of the app, in `~/Library/Application Support/Burnish/Results`,
+because that is where `burn` looks. `--out-dir` or `BURNISH_RESULTS` changes that. `tune`
 first wants to find a scan of a DVD in the same drive there, which shows that the drive counts
 errors. `--untested` does without.
 
@@ -103,12 +103,12 @@ None of these change the disc.
 | `surface` | Slow and unreadable areas |
 
 ```sh
-pittools info --unmount
-pittools check --unmount
-pittools quality --unmount
-pittools quality --unmount --quick                # 360 places, in a few minutes
-pittools quality --unmount --speed 8 --mb 500     # at 8x, the first 500 MB only
-pittools quality --unmount --probe-only           # can this drive do it at all?
+burnish info --unmount
+burnish check --unmount
+burnish quality --unmount
+burnish quality --unmount --quick                # 360 places, in a few minutes
+burnish quality --unmount --speed 8 --mb 500     # at 8x, the first 500 MB only
+burnish quality --unmount --probe-only           # can this drive do it at all?
 ```
 
 Each test saves a web page with graphs, the readings as CSV, and a summary as JSON.
@@ -116,7 +116,7 @@ Each test saves a web page with graphs, the readings as CSV, and a summary as JS
 
 If `quality`, `surface`, `copy` or `verify` finds bad spots, it lists the files that are on them.
 
-`pittools <command> --help` lists every option.
+`burnish <command> --help` lists every option.
 
 The JSON file from `check` also holds each command and what the drive answered, which is
 what a developer needs to find out why something fails. The drive's serial number and the
@@ -128,9 +128,9 @@ program uses and nobody has confirmed. If the drive hangs, unplug it and plug it
 ## Saved results
 
 ```sh
-pittools compare first.json second.json     # up to four scans on one graph
-pittools show scan.json                     # a summary
-pittools report scan.json                   # draw the web page again
+burnish compare first.json second.json     # up to four scans on one graph
+burnish show scan.json                     # a summary
+burnish report scan.json                   # draw the web page again
 ```
 
 ## For scripts
@@ -150,4 +150,4 @@ macscsi --device disk5 --cdb 000000000000 --dir none     # TEST UNIT READY
 macscsi --device disk5 --cdb 120000002400 --alloc 36     # INQUIRY
 ```
 
-It is in `Pit Tools.app/Contents/MacOS`, or in `build` after running `make`.
+It is in `Burnish.app/Contents/MacOS`, or in `build` after running `make`.

@@ -1,13 +1,13 @@
 # Tuning
 
 How good a burned disc is depends on the drive, the disc and the speed together. PitForge
-is the part of Pit Tools that finds out what is best with yours. It works from outside the
+is the part of Burnish that finds out what is best with yours. It works from outside the
 drive, with what every program may ask of it. It does not touch the drive's firmware.
 
 ## Test burns
 
 A test burn fills one disc with stripes. Each is burned at another speed, in turns, from the
-middle to the edge. Then the drive counts the errors in every stripe, and Pit Tools says
+middle to the edge. Then the drive counts the errors in every stripe, and Burnish says
 which speed suits this kind of disc.
 
 1. Put in a disc of the kind that you want to know about, one that you can spare.
@@ -24,7 +24,7 @@ which speed suits this kind of disc.
 | CD, Blu-ray | Not yet |
 
 Your drive has to report error counts, and [not all do](drives.md). To be sure of that
-before a disc is used up, Pit Tools wants to have scanned a DVD in the same drive first.
+before a disc is used up, Burnish wants to have scanned a DVD in the same drive first.
 
 ### What the result says
 
@@ -38,7 +38,7 @@ for each speed and a dot for each stripe.
 - **Even then there are more errors than a player should have to cope with**: this drive and
   these discs do not go well together. Another brand will do more for you than any setting.
 
-What is known belongs to one kind of disc in one drive with one firmware. Pit Tools tells
+What is known belongs to one kind of disc in one drive with one firmware. Burnish tells
 kinds of disc apart by the code of their maker, which Disc info shows too. It comes from the
 saved test burns. Move one to the Trash in Results, and it is forgotten.
 
@@ -61,7 +61,7 @@ because the drive can go on exactly where it paused. Every other disc is burned 
 
 ## The drive's own switches
 
-Some drives have settings for burning that their maker does not document. Pit Tools finds
+Some drives have settings for burning that their maker does not document. Burnish finds
 them by asking the drive, and shows them under **Advanced** in Burn if there are any. It puts
 them back after the burn, and they are gone in any case when the drive loses power.
 

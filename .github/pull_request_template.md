@@ -1,6 +1,6 @@
 ## What this changes
 
-<!-- What is different for someone using Pit Tools, and why. -->
+<!-- What is different for someone using Burnish, and why. -->
 
 ## How it was tested
 

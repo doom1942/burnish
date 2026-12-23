@@ -50,7 +50,11 @@
  * that is in a file with .2 at the end of its name, and then .3 and so on.
  * FAKE_LASER makes the errors on a burned disc depend on how it was burned: at 6x they climb
  * towards the edge, at 2x there are more everywhere, and 4x is best. Set to a, burn switch A
- * also halves them. What was burned how is kept in a file ending in .how.
+ * also halves them. Set to turns, 6x is much better than 4x up to halfway and worse after that.
+ * Set to cold, there are more if the disc stood still for a while before the burn, and the drive
+ * has not done anything since. Set to own, there are fewer if a Plextor uses its own strategies.
+ * What was burned how is kept in a file ending in .how.
+ * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
@@ -191,7 +195,11 @@ static uint32_t stride(void) {
     const char *s = getenv("FAKE_STRIDE");
     return s ? (uint32_t)strtoul(s, NULL, 10) : step();
 }
-/* How one block was burned: its speed in x, and 16 if switch A was on. */
+/* A drive is cold once its disc has stood still for a moment, until it does some work. */
+static double still_since;
+static int cold;
+/* How one block was burned: its speed in x, 16 if switch A was on, 32 if the drive was cold, and 64
+ * if a Plextor only used the strategies in its firmware. */
 static const char *how_file(void) {
     static char path[1024];
     snprintf(path, sizeof path, "%s.how", disc_file());
@@ -204,9 +212,11 @@ static int laser_errors(uint32_t at, uint32_t noise, uint32_t *first, uint32_t *
     if (f) fclose(f);
     if (how == EOF || !how) return 0;
     double across = (double)at / disc_room(), errors = 9 + 6 * across;
-    if ((how & 15) == 6) errors *= 0.9 + 3 * across * across;
+    if ((how & 15) == 6) errors *= strcmp(laser, "turns") ? 0.9 + 3 * across * across : across < 0.5 ? 0.4 : 1.8;
     if ((how & 15) == 2) errors *= 1.8;
     if (how & 16 && !strcmp(laser, "a")) errors *= 0.5;
+    if (how & 32 && !strcmp(laser, "cold")) errors *= 1.7;
+    if (how & 64 && !strcmp(laser, "own")) errors *= 0.5;
     *first = (uint32_t)(errors * (0.7 + 0.6 * (noise & 63) / 63) + 0.5);
     *second = errors / 60 * 256 > (noise * 37 & 255);
     return 1;
@@ -296,11 +306,13 @@ static const char *open_mark(void) {
 }
 static int unfinished(void) { return disc_file() && !access(open_mark(), F_OK); }
 static void begin_disc(void) { FILE *f = fopen(open_mark(), "wb"); if (f) fclose(f); }
-static void finish_disc(void) { unlink(open_mark()); memset(&burn, 0, sizeof burn); }
+static void finish_disc(void) { unlink(open_mark()); memset(&burn, 0, sizeof burn); cold = 0; }
+static int own_mode(void);
 static void note_how(int64_t lba, uint32_t count) {
     FILE *f = getenv("FAKE_LASER") ? fopen(how_file(), access(how_file(), F_OK) ? "wb" : "r+b") : NULL;
     if (f && !fseek(f, (long)(lba / 16), SEEK_SET))
-        for (uint32_t i = 0; i < count; i += 16) fputc((int)(write_kbps / 1385) | (drive_switches & 2 ? 16 : 0), f);
+        for (uint32_t i = 0; i < count; i += 16)
+            fputc((int)(write_kbps / 1385) | (drive_switches & 2 ? 16 : 0) | (cold ? 32 : 0) | (own_mode() ? 0 : 64), f);
     if (f) fclose(f);
 }
 
@@ -398,6 +410,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (lba == 0) take_time(20);                      /* it works out how to set the laser */
         take_time(count * 2.048 / (write_kbps * (0.6 + 0.4 * lba / disc_room())));
         burn.next = lba + count;
+        if (pretend) cold = 0;
         if (pretend || lba < 0) return 0;                 /* before the start is the gap */
         note_how(lba, count);
         if (access(path, F_OK)) begin_disc();
@@ -444,6 +457,7 @@ static int focus_command(const uint8_t *c, const uint8_t *d, size_t cap, uint8_t
     }
     if (lite_on && running && c[0] == 0xDF && c[1] == 0x08 && c[2] == 0x02) {
         focus_at(position, r, r + 1); *len = 256;
+        cold = 0;
         return 0;
     }
     if (lite_on && running && c[0] == 0xDF && c[1] == 0x02 && c[2] == 0x09) {      /* where it is by now */
@@ -467,6 +481,7 @@ static int focus_command(const uint8_t *c, const uint8_t *d, size_t cap, uint8_t
         return check_condition(sense, 2, 4, 8);                                     /* it is still at it */
     if (made_by("plextor") && c[0] == 0xF5 && c[3] == 0x0C && c[9] == 0xCE && running) {
         polls++;
+        cold = 0;
         take_time(apart * 2.048 / 11080);
         for (int i = 0; i < polls && i < 99 && (uint32_t)i * apart < to; i++)
             focus_at((uint32_t)i * apart, r + 8 + 2 * i, r + 9 + 2 * i);
@@ -484,6 +499,56 @@ static int focus_command(const uint8_t *c, const uint8_t *d, size_t cap, uint8_t
         return 0;
     }
     return NOT_MINE;
+}
+
+/* ---- strategies that a Plextor makes itself ----------------------------- */
+
+static struct { int mode, count; uint8_t entry[31][32]; } own = { -1, 0, { { 0 } } };
+static void own_add(uint8_t type, const char *code, uint8_t x) {
+    uint8_t *e = own.entry[own.count++];
+    memset(e, 0, 32);
+    e[0] = (uint8_t)own.count; e[1] = type; e[15] = 1; e[17] = (uint8_t)own.count; e[18] = x;
+    memcpy(e + 2, code, strlen(code) < 12 ? strlen(code) : 12);
+}
+static int own_mode(void) {
+    const char *path = getenv("FAKE_OWN");
+    FILE *f = own.mode < 0 && path ? fopen(path, "rb") : NULL;
+    if (!made_by("plextor")) return 1;
+    if (f && fread(&own, sizeof own, 1, f) != 1) own.mode = -1;
+    if (f) fclose(f);
+    if (own.mode < 0) {
+        own.mode = 1;
+        own_add(0xA1, "RITEK   R04", 16); own_add(0x25, "TTG02", 8);
+    }
+    return own.mode;
+}
+/* This is a PX-716, so it only knows the modes off and auto. */
+static int own_command(const uint8_t *c, const uint8_t *d, size_t cap, uint8_t *r, size_t *len, size_t *asked,
+                       uint8_t sense[18]) {
+    if (!made_by("plextor") || (c[0] != 0xE4 && c[0] != 0xE5)) return NOT_MINE;
+    own_mode();
+    *asked = (size_t)(c[9] << 8 | c[10]);
+    if (c[0] == 0xE4 && !c[1]) {
+        if (c[2] & 0x10 && (c[2] & 15) < 2) own.mode = c[2] & 15;
+        r[2] = (uint8_t)own.mode; *len = 8;
+    } else if (c[0] == 0xE4 && c[1] == 2 && !c[2]) {
+        *len = 8 + 32 * (size_t)own.count;
+        put16(r, (uint32_t)*len - 2); r[6] = (uint8_t)own.count; r[7] = 32;
+        memcpy(r + 8, own.entry, 32 * (size_t)own.count);
+    } else if (c[0] == 0xE4 && c[1] == 4 && c[2] & 1) {
+        if (!fault("blank") || (profile() != 0x1B && profile() != 0x11)) return check_condition(sense, 5, 0x30, 0);
+        own_add(profile() == 0x1B ? 0xA1 : 0x25, profile() == 0x1B ? "FAKEDISCR01" : "FAKEDISC0001", 8);
+        keep_busy(1, c[2] & 4 ? 600 : 90);
+    } else if (c[0] == 0xE5 && c[1] == 2 && cap == 10 && d[1] == 8 && d[2] == 2 && d[6] == 1 && d[7] == 2) {
+        int at = 0;
+        while (at < own.count && own.entry[at][0] != d[8]) at++;
+        if (at == own.count) return check_condition(sense, 5, 0x26, 0);
+        if (d[9] == 0xFF) memmove(own.entry[at], own.entry[at + 1], 32 * (size_t)(--own.count - at));
+        else own.entry[at][15] = d[9];
+    } else return check_condition(sense, 5, 0x24, 0);
+    FILE *f = getenv("FAKE_OWN") ? fopen(getenv("FAKE_OWN"), "wb") : NULL;
+    if (f) { fwrite(&own, sizeof own, 1, f); fclose(f); }
+    return 0;
 }
 
 /* ---- what a DVD+R calls itself ----------------------------------------- */
@@ -531,13 +596,18 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     }
     int done = writer_command(c, d, cap, r, &len, &asked, sense);
     if (done == NOT_MINE) done = book_command(c, d, cap, r, &len, &asked);
+    if (done == NOT_MINE) done = own_command(c, d, cap, r, &len, &asked, sense);
     if (done == NOT_MINE && fault("blank")) done = focus_command(c, d, cap, r, &len, &asked, sense);
     if (done > 0) return done;
     if (!done) goto reply;
 
     switch (c[0]) {
     case 0x00: return 0;                                  /* TEST UNIT READY */
-    case 0x1B: take_time(c[4] & 1 ? 2.8 : 1.1); return 0; /* START STOP UNIT */
+    case 0x1B:                                            /* START STOP UNIT */
+        if (c[4] & 1) cold |= still_since > 0 && now() - still_since > 0.2;
+        still_since = c[4] & 1 ? 0 : now();
+        take_time(c[4] & 1 ? 2.8 : 1.1);
+        return 0;
     case 0xBB: speed_kbps = c[2] << 8 | c[3]; return 0;   /* SET CD SPEED */
     case 0xB6:                                            /* SET STREAMING */
         if (cap >= 28) speed_kbps = get32(d + 12);
@@ -606,6 +676,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         }
         if (fault("flips") && lba <= disc_blocks() / 2 && lba + count > disc_blocks() / 2 && cap >= count * size)
             d[(disc_blocks() / 2 - lba) * size + 100] ^= 1;
+        cold = 0;
         if (testing && start_of_count < 0) start_of_count = (int)lba;
         take_time(count * 2.048 / (cached ? 30000 : read_kbps(lba)));
         *n = count * size < cap ? count * size : cap;

@@ -1,5 +1,5 @@
 name: Idea
-description: Something Pit Tools should do, or do better
+description: Something Burnish should do, or do better
 labels: [enhancement]
 body:
   - type: textarea
@@ -12,4 +12,4 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could Pit Tools help?
+      label: How could Burnish help?

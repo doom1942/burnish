@@ -1,0 +1,25 @@
+name: Share a result
+description: For the database that everyone's Burnish uses. The app fills this in for you
+title: "Shared: "
+labels: [shared result]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Burnish has filled this in, so you only have to submit it. A program then checks it, adds it to
+        the [database](https://github.com/doom1942/pitglyph/tree/database) and closes this issue.
+
+        Like every issue here, this can be seen by everyone, with your GitHub name on it.
+        To get here, press **Share** next to a result in Burnish.
+  - type: textarea
+    id: result
+    attributes:
+      label: Result
+  - type: textarea
+    id: data
+    attributes:
+      label: Data
+      description: The same for a program to read. Please leave it as it is.
+      render: json
+    validations:
+      required: true

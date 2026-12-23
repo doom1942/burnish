@@ -1,0 +1,573 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""PitBurn: the commands that burn, erase and copy discs, and compare them with an image."""
+
+import argparse
+import contextlib
+import os
+import re
+import time
+
+from . import bench, booktype, burn, careful, images, info, mmc, report, shared, switches, warmth, writer
+from .drive import DriveError, bsd_name, pick_drive
+from .output import disc_line, duration, finish, gb, minutes, new_record, readable_disc, sentence, take
+from .picture import COLUMNS, BurnPicture
+from .pitglyph import Bench, open_bench, read_through, run_quality
+
+STEP = 512                  # sectors that go into an image at a time (1 MiB)
+
+
+def _more_paths(args):
+    """Paths from a file, for when there are too many for a command. As from find -print0."""
+    if not args.paths_from:
+        return []
+    try:
+        with open(args.paths_from, encoding="utf-8", errors="surrogateescape") as f:
+            return [path for path in f.read().split("\0") if path]
+    except OSError as e:
+        raise DriveError(f"{args.paths_from} could not be opened: {e.strerror}") from e
+
+
+def _what(args, paths):
+    """What is going to be burned: an image, or a disc made of files."""
+    paths = paths + _more_paths(args)
+    if not paths:
+        raise DriveError("say what to burn: an image, or files and folders")
+    return images.opened(paths, args.files, args.name)
+
+
+def _drive_and_paths(args):
+    """Tell the drive from the files. Naming the drive is optional, and it comes first."""
+    given = args.what
+    if (len(given) > 1 or getattr(args, "paths_from", None)) and given and (
+            given[0] == "auto" or bsd_name(given[0]) or re.fullmatch(r"id:[0-9a-fA-F]+|IO\w+Services/\d+", given[0])):
+        args.device = given[0]
+        return given[1:]
+    args.device = None
+    return given
+
+
+def _one_path(args):
+    paths = _drive_and_paths(args)
+    if len(paths) != 1:
+        raise DriveError(f"give one image, not {len(paths)}")
+    return paths[0]
+
+
+def confirm(args, what):
+    if not args.yes:
+        raise DriveError(f"this {what}. Add --yes if that is what you want")
+
+
+def disc_to_write(session):
+    details = info.gather(session)
+    if not details["disc"]:
+        raise DriveError(details["state"])
+    return details["disc"]
+
+
+# --------------------------------------------------------------------------
+# images
+
+def cmd_image(args, out):
+    """What a burn of this would put on a disc."""
+    with contextlib.closing(_what(args, args.paths)) as what:
+        about = what.about
+    out.event("image", image=about)
+    if not args.events:
+        out.hint(f"{about['name']}: {gb(about['sectors'])}"
+                 + (f", {about['label']}" if about["label"] not in ("", about["name"]) else "")
+                 + (f", {about['count']:,} files in {about['system']}" if about["system"] else "")
+                 + (", DVD-Video" if about["video"] else ""))
+        if about["note"]:
+            out.hint(about["note"])
+    return 0
+
+
+def cmd_build(args, out):
+    """Make a disc image out of files and folders, without burning it."""
+    args.files = True
+    with contextlib.closing(_what(args, args.paths)) as plan, \
+            contextlib.closing(images.NewImage(args.out, args.force)) as image:
+        image.need(plan.sectors)
+        if plan.about["note"]:
+            out.say(plan.about["note"])
+        out.say(f"Making an image of {gb(plan.sectors)}")
+        out.event("start", record={"test": "build", "image": plan.about}, columns=COLUMNS)
+        for sector in range(0, plan.sectors, STEP):
+            count = min(STEP, plan.sectors - sector)
+            try:
+                image.write(plan.source(sector, count))
+            except OSError as e:
+                raise DriveError(f"the image could not be made: {e.strerror}") from e
+            out.progress((sector + count) / plan.sectors, gb(sector + count), sector=sector + count)
+        out.saving = True
+        out.end_progress()
+        made = image.finish()
+        _say_changed(out, plan)
+    out.event("built", image=made, path=image.path)
+    out.hint(f"Image: {image.path}\nSHA-256: {made['sha256']}")
+    return 0
+
+
+def _say_changed(out, plan):
+    changed = getattr(plan, "changed", ())
+    if changed:
+        out.say(f"{len(changed):,} of the files got shorter in the meantime, so the end of them is empty.")
+
+
+def cmd_copy(args, out):
+    """Copy a disc to an image."""
+    path = _one_path(args)
+    drive, session = take(args, out)
+    with session, burn.awake():
+        out.event("opening", drive=drive.name)
+        disc = readable_disc(info.gather(session))
+        problem = bench.copy_problem(session, disc)
+        if problem:
+            raise DriveError(problem)
+        with contextlib.closing(images.NewImage(path, args.force)) as image:
+            b = Bench(drive, disc, bench.ScsiReader(session, only_data=True), session, 0)
+            b.end = bench.end_of_data(b.reader, disc)
+            image.need(b.end)
+            return read_through(args, out, b, "copy", image=image)
+
+
+def cmd_verify(args, out):
+    """Compare a disc with an image."""
+    with contextlib.closing(images.Image(_one_path(args))) as what, open_bench(args, out) as b:
+        b.end = min(b.end, what.sectors)
+        return read_through(args, out, b, "verify", what=what)
+
+
+# --------------------------------------------------------------------------
+# erasing and ejecting
+
+def erase(out, session, whole):
+    """Erase the disc, and make sure that it worked. Returns its details afterwards."""
+    out.event("stage", stage="erase")
+    began, usual = time.monotonic(), 0 if whole else 45         # seconds
+
+    def show(share):
+        passed = time.monotonic() - began
+        guess = share if share else min(0.95, passed / usual) if usual else None
+        if guess is not None:
+            out.progress(guess, "erasing")
+    try:
+        writer.erase(session, whole, out.say, show)
+    except KeyboardInterrupt:
+        out.say("The drive goes on erasing by itself. Leave the disc in until it is done.")
+        raise
+    out.end_progress()
+    disc = disc_to_write(session)
+    if disc.get("disc_status") != "blank":
+        raise DriveError(f"the drive finished erasing, but says the disc is {disc.get('disc_status')}."
+                         + ("" if whole else " Try a full erase"))
+    return disc
+
+
+def cmd_erase(args, out):
+    confirm(args, "destroys everything on the disc")
+    drive, session = take(args, out)
+    with session, burn.awake():
+        out.event("opening", drive=drive.name)
+        disc = disc_to_write(session)
+        out.say(f"Drive: {drive.name}\nDisc:  {disc['type']}, {disc.get('disc_status', 'state unknown')}")
+        if not writer.target(disc)["erasable"]:
+            advice = ("It is rewritten in place, so it does not need erasing."
+                      if disc["profile"] in mmc.REWRITABLE else "It can only be written once.")
+            raise DriveError(f"a {mmc.short_name(disc['type'])} cannot be erased. {advice}")
+        if disc.get("last_session") == "reserved/damaged":
+            out.say("The last session is reserved or damaged. A full erase usually recovers it, a quick one may not.")
+        if disc.get("disc_status") == "blank" and not args.force:
+            out.say("The disc is already blank. Nothing to do.")
+        else:
+            out.say(f"Erasing {'all of the disc' if args.type in ('full', 'all') else 'the disc quickly'}")
+            disc = erase(out, session, args.type in ("full", "all"))
+            out.say("Erased. The drive confirms the disc is blank.")
+    out.event("erased", target=writer.target(disc))
+    return 0
+
+
+def cmd_eject(args, out):
+    with take(args, out)[1] as session:
+        writer.eject(session)
+    out.event("ejected")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# burning
+
+def cmd_burn(args, out):
+    confirm(args, "writes to the disc")
+    paths = _drive_and_paths(args)
+    with contextlib.closing(_what(args, paths)) as what:
+        if what.about["note"]:
+            out.say(what.about["note"])
+        if args.tool:
+            if not isinstance(what, images.Image) or not what.is_plain:
+                raise DriveError(f"{args.tool} can only burn a plain image")
+            burn.burn_with(args.tool, pick_drive(args.device), what.path, args.speed, out.say, args.unmount,
+                           args.cdrecord_dev)
+            return 0
+        if args.simulate:
+            args.copies = 1
+        drive, session = take(args, out)
+        with session, burn.awake():
+            out.event("opening", drive=drive.name)
+            args.warmed = _warm_up(args, out, drive, session, what)
+            for copy in range(1, args.copies + 1):
+                if copy > 1:
+                    out.event("next", test="burn")
+                    if not _change_disc(out, session, copy, args.copies):
+                        return 0
+                code = _burn_and_check(args, out, drive, session, what, copy)
+                if code or out.stopped:
+                    return code
+            if args.eject or args.copies > 1:
+                writer.eject(session)
+    return 0
+
+
+def _burn_and_check(args, out, drive, session, what, copy):
+    """One disc, and everything that has to happen with it."""
+    record, sectors, save = _burn(args, out, drive, session, what, copy)
+    if record["stopped"]:
+        return 2
+    if args.simulate or (args.after == "none" and not args.compare):
+        return 0
+    return _afterwards(args, out, drive, session, record, what, sectors, save)
+
+
+def _ask_for(out, session, what, again, problem, **about):
+    """Open the drive and wait for a disc. `what` says which, and `again` is that for after a
+    wrong one. problem(disc) is why it will not do, or None."""
+    text = what
+    while True:
+        out.event("insert", message=text, **about)
+        out.say(f"{text} It starts by itself.")
+        writer.eject(session)
+        writer.wait_for_disc(session)
+        try:
+            disc = disc_to_write(session)
+            wrong = problem(disc)
+        except DriveError:
+            disc, wrong = None, "The drive cannot use that disc."
+        if not wrong:
+            return disc
+        text = f"{wrong} {again}"
+
+
+def _change_disc(out, session, copy, copies):
+    """Open the drive for the next copy, and wait for a blank disc. False if nobody wants
+    any more."""
+    try:
+        _ask_for(out, session, f"Put in disc {copy} of {copies}.", f"Put in a blank one as disc {copy} of {copies}.",
+                 lambda disc: None if disc.get("disc_status") == "blank" else "That disc has something on it.",
+                 copy=copy, copies=copies)
+    except DriveError as e:
+        raise DriveError(f"{e}, so {copy - 1} of {copies} copies were burned") from e
+    except KeyboardInterrupt:
+        out.say(f"Stopped after {copy - 1} of {copies} copies.")
+        return False
+    return True
+
+
+def _warm_up(args, out, drive, session, what):
+    """Warm the drive up before the first disc, if that was asked for or a test has shown that it
+    helps. Returns what to note about it, or None."""
+    minutes = args.warm_up
+    if minutes is None and args.speed == burn.BEST:
+        known = shared.warm_up(drive.name)
+        minutes = known["minutes"] if known and known["helps"] else 0
+    if not minutes or args.simulate:
+        return None
+    disc = disc_to_write(session)
+    _check_room(args, disc, what, True)             # it would be a pity to find out later that it does not fit
+
+    def show(share, left):
+        out.progress(share, f"warming up  {left / 60:.0f} min left", remaining_s=round(left))
+    out.event("stage", stage="warm")
+    out.say(f"Warming the drive up for {minutes:g} minutes. Nothing is written yet.")
+    try:
+        how = warmth.warm(session, drive.vendor, disc, minutes, show)
+    except warmth.NotPossible as e:
+        out.end_progress()
+        out.say(f"{sentence(str(e))[:-1]}, so another one is needed for that.")
+        other = _ask_for(out, session, "Put in any disc with something on it, to warm the drive up.",
+                         "Put in one that can be read.",
+                         lambda disc: None if disc.get("blocks") and disc.get("disc_status") != "blank" else
+                         "There is nothing on that disc.")
+        out.event("stage", stage="warm")
+        how = warmth.by_reading(session, other, minutes, show)
+        out.end_progress()
+
+        def problem(disc):
+            try:
+                _check_room(args, disc, what, True)
+            except DriveError as e:
+                return sentence(str(e))
+        _ask_for(out, session, "Now put in the disc to burn.", "Put in the one to burn.", problem)
+    out.end_progress()
+    return {"minutes": minutes, "how": how}
+
+
+def _chosen(args, out, drive, disc):
+    """The speed in x, or one for each part of the disc as [(first sector, x)], and the switches
+    of the drive to have on. If test burns are to decide, that is what they found."""
+    if args.speed != burn.BEST:
+        if isinstance(args.speed, list) and disc["profile"] not in writer.WITHOUT_GAPS:
+            raise DriveError(f"a {mmc.short_name(disc['type'])} is burned in one go, so it can only have one speed")
+        return args.speed, args.switches
+    known = shared.best_known(drive.name, disc)
+    if not known:
+        out.say("There has been no test burn of this kind of disc in this drive yet, so it is burned at full speed.")
+        return 0, args.switches
+    if known["from"] == "others":
+        out.say("The best way to burn it comes from test burns that others have shared.")
+    best, room = known["best"], disc.get("room")
+    speed = [(round(share * room), x) for share, x in best["recipe"]] if best.get("recipe") and room else best["x"]
+    return speed, args.switches | switches.named(best["switches"])
+
+
+@contextlib.contextmanager
+def _switched(session, bits):
+    """Have these switches of the drive on for as long as this lasts. Yields a function that
+    makes sure of it, and None if there are none."""
+    if not bits:
+        yield lambda: None
+        return
+    with switches.Switches(session).put_back() as theirs:
+        theirs.set(bits)
+        writer.look_afresh(session)         # so that it takes in the disc with them on
+        yield lambda: theirs.keep(bits)
+
+
+def _settings(args, way, target, bits):
+    """What was chosen for a burn that is not the usual, in words for the report."""
+    book_type = args.book_type if target["sets_book_type"] else None
+    return [text for chosen, text in (
+        (bits, switches.in_words(bits)), (args.warmed, "the drive was warmed up first"),
+        (args.careful, "checks itself on the way"),
+        (not way.calibrate, "the laser was not set first"), (not way.protect, "no underrun protection"),
+        (way.layer_break and target["two_layers"], f"second layer from sector {way.layer_break or 0:,}"),
+        (book_type == "rom", "asked to be a DVD-ROM"), (book_type == "own", "asked to be what it is"),
+    ) if chosen]
+
+
+def _check_room(args, disc, what, may_erase):
+    """Make sure that it can go on this disc. Returns how many sectors it takes, and
+    writer.target()."""
+    sectors = writer.sectors_for(what.sectors * mmc.SECTOR, disc["kind"])
+    try:
+        return sectors, burn.ready(disc, sectors, args.erase and may_erase, args.simulate)
+    except burn.HasContent as e:
+        advice = "Start again to erase it first" if args.events else "Add --erase to replace that"
+        raise DriveError(f"{e}, so nothing was burned. {advice}") from e
+
+
+def _burn(args, out, drive, session, what, copy):
+    """Erase the disc if need be, burn it and save how that went. Returns the record, how
+    many sectors were burned, and how to save the record again."""
+    disc, about = disc_to_write(session), what.about
+    sectors, target = _check_room(args, disc, what, copy == 1)
+    problem = careful.problem_with(disc) if args.careful else None
+    if problem:
+        raise DriveError(problem)
+    way = writer.Way(args.simulate, args.calibrate, args.underrun_protection, args.layer_break or about["layer_break"])
+    speed, bits = _chosen(args, out, drive, disc)
+    parts = burn.parts_of(disc, speed, sectors)
+    at = "" if not parts[0][2] else f" at up to {parts[0][2]:g}x" if len(parts) == 1 else f": {burn.in_words(parts)}"
+    out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}\n"
+            f"{'Simulating the burn of' if args.simulate else 'Burning'} {gb(sectors)}{at}"
+            + (f", copy {copy} of {args.copies}" if args.copies > 1 else ""))
+    out.hint(f"Image: {about['name']}\nCtrl-C stops, but then the disc cannot be read.")
+    record = new_record("burn", drive.name, disc, sectors, simulated=args.simulate, erased=target["erases_first"],
+                        image={k: about[k] for k in ("name", "size", "label")},
+                        settings=_settings(args, way, target, bits))
+    if args.warmed:
+        record["warm_up"] = args.warmed
+    if args.copies > 1:
+        record["copy"] = [copy, args.copies]
+    one_x = writer.one_x(disc["kind"])
+    out.event("start", record=record, columns=COLUMNS, requested_x=parts[0][2], mb_s_1x=round(one_x / 1000, 4))
+    with _switched(session, bits) as make_sure:
+        if target["erases_first"]:
+            out.say("Erasing the disc first")
+            began = time.monotonic()
+            disc = erase(out, session, False)
+            record["erase_s"] = round(time.monotonic() - began, 1)
+            record["disc"].update((k, disc[k]) for k in record["disc"] if k in disc)
+            burn.ready(disc, sectors, True)         # now the drive knows how much really fits
+        elif bits:
+            disc = disc_to_write(session)          # with a switch on, it can offer other speeds
+        parts = burn.parts_of(disc, speed, sectors)
+        make_sure()
+        if args.book_type:
+            _ask_book_type(args, out, session, drive, disc)
+        result, check = _write(args, out, drive, session, what, disc, sectors, parts, way)
+    out.end_progress()
+    out.saving = True
+    stats = writer.stats_of(result, disc["kind"])
+    record["disc"]["blocks"] = result.written
+    record.update(burn=stats, pauses=result.pauses[:200], stopped=result.stopped,
+                  speed={"requested_x": parts[0][2], "offered_x": [x for x, _kbps in writer.offered_speeds(disc)],
+                         "text": _write_speed_text(parts, stats)})
+    if len(parts) > 1:
+        record["speed"]["parts"] = [[start, x] for start, _kbps, x in parts]
+    if check:
+        record["careful"] = {"checks": check.found, "notes": check.notes, "summary": check.summary()}
+    if not args.simulate and not result.stopped and disc["profile"] in writer.PLUS_R and writer.fits(session, sectors):
+        record["disc"]["book_type"] = booktype.of(session)
+    record["summary"] = _burn_summary(record)
+    out.say(record["summary"])
+    _say_changed(out, what)
+    base = report.base_name(args.out_dir, "burn")
+
+    def save():
+        return report.save_burn(base, record, result.steps)
+    finish(out, record, save())
+    out.saving = out.burning = False
+    return record, sectors, save
+
+
+def _write(args, out, drive, session, what, disc, sectors, parts, way):
+    """The burn itself, and what it shows while it runs. Returns how it went, and what a burn
+    that checks itself has found."""
+    picture = BurnPicture(sectors) if args.events else None
+    one_x, said = writer.one_x(disc["kind"]), set()
+
+    def stage(name):
+        out.end_progress()
+        out.saving = name == "close"                # everything is written, so stopping would only spoil it
+        out.burning = True
+        out.event("stage", stage=name)
+        if name not in said:
+            said.add(name)
+            out.say({"prepare": "Getting the laser ready", "write": "Writing", "close": "Closing the disc"}[name])
+
+    def show(running, new):
+        at, recent = running.written, running.steps[-20:]
+        mb_s = sum(s[1] for s in recent) / sum(s[2] for s in recent) * mmc.SECTOR / 1e6
+        left = (sectors - at) * mmc.SECTOR / 1e6 / mb_s
+        level = running.steps[-1][3]
+        out.progress(at / sectors, f"{gb(at)}  {mb_s:.2f} MB/s ({mb_s * 1000 / one_x:.1f}x)"
+                     + (f"  buffer {level:.0f}%" if level is not None else "") + f"  {minutes(left)}",
+                     sector=at, mb_s=round(mb_s, 2), speed_x=round(mb_s * 1000 / one_x, 2), buffer_pct=level,
+                     remaining_s=round(left), **(picture.add(new) if picture else {}))
+
+    def wait(share):
+        if share:
+            out.progress(share, "closing")
+
+    def checked(found):
+        if not found:
+            out.end_progress()
+            out.event("stage", stage="count")
+            return
+        out.event("checked", check=found, share=round(found["until"] / sectors, 4))
+        if found.get("score") is not None:
+            out.hint(f"  {gb(found['until'])}: error score {found['score']:.0f}, burned at {found['x']:g}x")
+    check = careful.Check(session, disc, drive.vendor, parts, checked, out.say) if args.careful else None
+    checks, changes = careful.stops_for(sectors) if check else [], {start: kbps for start, kbps, _x in parts[1:]}
+
+    def at_stop(writing, running):
+        if running.written in checks:
+            check(writing, running)
+        elif check:
+            check.guard.x, slower = check.guard.at(running.written)
+            writing.set_speed(slower)
+        else:
+            writing.set_speed(changes[running.written])
+    return writer.run(session, disc, sectors, what.source, parts[0][1], way, stage, show, wait,
+                      sorted({*checks, *changes}), at_stop), check
+
+
+def _ask_book_type(args, out, session, drive, disc):
+    if not booktype.can_be_set(disc["profile"]):
+        out.say(f"Only a DVD+R can call itself something else, so that is left out for this "
+                f"{mmc.short_name(disc['type'])}.")
+    elif not booktype.ask_for(session, drive.vendor, disc["profile"], args.book_type == "rom"):
+        out.say("This drive decides by itself what a disc calls itself, so that could not be set.")
+
+
+def _write_speed_text(parts, stats):
+    asked = f"{burn.in_words(parts)} asked for" if parts[0][2] else "the drive's own choice"
+    return asked + (f", measured {stats['start']['x']:g}x to {stats['end']['x']:g}x" if "start" in stats else "")
+
+
+def _burn_summary(record):
+    stats, disc = record["burn"], record["disc"]
+    if record["stopped"]:
+        done = f"The burn stopped after {stats['written_mb']:,.0f} MB: {record['stopped']}."
+        rewritable = disc.get("profile") in writer.ERASABLE | {writer.DVD_PLUS_RW}
+        return done + (" The disc can be burned again." if rewritable else " This disc cannot be used any more.")
+    text = "Burned in " if not record["simulated"] else "The simulation went well. It took "
+    text += duration(sum(stats[k] or 0 for k in ("ready_s", "write_s", "close_s")))
+    if "average" in stats:
+        text += f", at {stats['average']['x']:g}x on average"
+    if disc.get("book_type") and not record["simulated"] and disc.get("profile") in writer.PLUS_R:
+        text += f". The disc calls itself a {disc['book_type']}"
+    if record.get("careful"):
+        text += f". {record['careful']['summary'].rstrip('.')}"
+    return text + "."
+
+
+def _afterwards(args, out, drive, session, record, what, sectors, save):
+    """Compare and scan the new disc, as far as the burn asked for it."""
+    def remember(test, title, reason, **files):
+        record.setdefault("after", []).append({"test": test, "title": title, "reason": reason, **files})
+        save()
+    if not writer.fits(session, sectors):
+        message = ("The drive has to look at the disc afresh before it can be tested. Take it out, put it back, and "
+                   "start the test yourself.")
+        out.say(message)
+        remember("verify" if args.compare else "quality", "Not tested yet", message)
+        return 0
+    disc = readable_disc(info.gather(session))
+    disc["blocks"] = min(disc["blocks"], sectors)       # a DVD+RW is always full, with whatever was on it before
+    options = argparse.Namespace(out_dir=args.out_dir, events=args.events, speed=0, cav=False, mb=0, probe_only=False,
+                                 quick=args.after == "quick", retry_speed=2)
+
+    def note(result, paths):
+        verdict = result.get("grade") or result["verdict"]
+        remember(result["test"], verdict.get("grade") or verdict["title"], verdict["reason"],
+                 json=os.path.basename(paths["json"]), html=os.path.basename(paths["html"]))
+
+    def compare():
+        out.event("next", test="verify")
+        out.hint("\nComparing the new disc with what was burned")
+        b = Bench(drive, disc, bench.ScsiReader(session), session, 0)
+        b.end = min(b.end, what.sectors)
+        return read_through(options, out, b, "verify", note, what)
+    code = compare() if args.compare else 0
+    if code or out.stopped or args.after == "none":
+        return code
+    out.event("next", test="quality")
+    out.hint("\nScanning the new disc")
+    if run_quality(options, out, drive, session, disc, note) == 2:
+        remember("quality", "Not scanned", "This drive does not report error counts.")
+        if not args.compare:
+            out.say("So the disc is compared with what was burned instead.")
+            return compare()
+    return 0
+
+
+def cmd_writetest(args, out):
+    speeds = [float(s) for s in args.speeds.split(",")] if args.speeds else None
+
+    def each(r):
+        out.event("write_speed", result=r)
+        out.say(f"  {r['sustained_x']:g}x measured" + (f", drive buffer never below {r['lowest_buffer_pct']}%"
+                                                       if r["lowest_buffer_pct"] is not None else "")
+                if r["ok"] and r["sustained_x"] else f"  failed: {r.get('problem', 'no speed measured')}")
+    _drive, session = take(args, out)
+    with session, burn.awake():
+        result = burn.write_test(session, disc_to_write(session), out.say, speeds, args.mb, each)
+    out.event("done", result=result)
+    out.say(f"Fastest speed without trouble: {result['recommended_x']:g}x" if result["recommended_x"]
+            else "No speed went without trouble.")
+    out.say("This only shows that the computer and drive keep up. Burn a disc and scan it to judge quality.")
+    return 0

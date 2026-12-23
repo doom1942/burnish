@@ -1,4 +1,4 @@
-# How Pit Tools works
+# How Burnish works
 
 For developers. If you want to know what the numbers mean, see [results.md](results.md).
 
@@ -35,7 +35,7 @@ up the underlying error and says so.
 
 ### Holding the drive
 
-Step 4 fails while the disc is mounted, so Pit Tools unmounts it first. When a
+Step 4 fails while the disc is mounted, so Burnish unmounts it first. When a
 program releases the drive, macOS sees the disc again and mounts it. A test
 therefore has to keep one connection from start to finish, which is what
 `macscsi --session` is for: commands in on stdin, replies out on stdout.
@@ -57,31 +57,31 @@ is installed, and says that it did.
 | File | What it does |
 |---|---|
 | `src/macscsi.c` | Talks to IOKit. Lists drives and sends commands |
-| `src/pittools/mmc.py` | Builds commands and decodes replies. No I/O |
-| `src/pittools/drive.py` | Chooses a drive, unmounts, and holds the connection |
-| `src/pittools/info.py` | Drive and disc details |
-| `src/pittools/drivers.py` | Getting error counts from each family of drives |
-| `src/pittools/scan.py` | Reading error counts and jitter across a disc, and grading it |
-| `src/pittools/check.py` | Trying everything once, and noting what the drive answered |
-| `src/pittools/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
-| `src/pittools/blank.py` | Focus and tracking errors on a blank disc |
-| `src/pittools/files.py` | Which files are on a disc, and which of them are on bad spots |
-| `src/pittools/images.py` | Reads disc images in their various forms, and writes new ones |
-| `src/pittools/build.py` | Makes a disc out of files and folders |
-| `src/pittools/video.py` | DVD-Video: where its files have to be, and where a second layer can start |
-| `src/pittools/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
-| `src/pittools/booktype.py` | Telling a drive what a DVD+R should call itself |
-| `src/pittools/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
-| `src/pittools/careful.py` | A burn that checks itself, and when it slows down |
-| `src/pittools/forge.py` | Test burns: planning the stripes, burning them, and counting their errors |
-| `src/pittools/learn.py` | What test burns say about the best way to burn a kind of disc |
-| `src/pittools/switches.py` | The burn switches of some drives |
-| `src/pittools/picture.py` | Turns readings into what a chart can show, while they arrive |
-| `src/pittools/report.py` | Judges, saves and loads results |
-| `src/pittools/pages.py` | Draws the web pages |
-| `src/pittools/output.py` | Text for people or events for programs, and the steps that commands share |
-| `src/pittools/pitburn.py`, `src/pittools/pitglyph.py`, `src/pittools/pitforge.py` | The commands of each part |
-| `src/pittools/cli.py` | Their options |
+| `src/burnish/mmc.py` | Builds commands and decodes replies. No I/O |
+| `src/burnish/drive.py` | Chooses a drive, unmounts, and holds the connection |
+| `src/burnish/info.py` | Drive and disc details |
+| `src/burnish/drivers.py` | Getting error counts from each family of drives |
+| `src/burnish/scan.py` | Reading error counts and jitter across a disc, and grading it |
+| `src/burnish/check.py` | Trying everything once, and noting what the drive answered |
+| `src/burnish/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
+| `src/burnish/blank.py` | Focus and tracking errors on a blank disc |
+| `src/burnish/files.py` | Which files are on a disc, and which of them are on bad spots |
+| `src/burnish/images.py` | Reads disc images in their various forms, and writes new ones |
+| `src/burnish/build.py` | Makes a disc out of files and folders |
+| `src/burnish/video.py` | DVD-Video: where its files have to be, and where a second layer can start |
+| `src/burnish/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
+| `src/burnish/booktype.py` | Telling a drive what a DVD+R should call itself |
+| `src/burnish/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
+| `src/burnish/careful.py` | A burn that checks itself, and when it slows down |
+| `src/burnish/forge.py` | Test burns: planning the stripes, burning them, and counting their errors |
+| `src/burnish/learn.py` | What test burns say about the best way to burn a kind of disc |
+| `src/burnish/switches.py` | The burn switches of some drives |
+| `src/burnish/picture.py` | Turns readings into what a chart can show, while they arrive |
+| `src/burnish/report.py` | Judges, saves and loads results |
+| `src/burnish/pages.py` | Draws the web pages |
+| `src/burnish/output.py` | Text for people or events for programs, and the steps that commands share |
+| `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py` | The commands of each part |
+| `src/burnish/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
 
@@ -94,10 +94,10 @@ exactly as it did live. Stop sends SIGINT.
 
 The downloaded app carries its own Python. One built with `make app` uses the Python 3
 that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
-python.org. Results are kept in `~/Library/Application Support/Pit Tools/Results`. Those of
-PitGlyph, as the app was called before 0.8.0, are moved there when it starts.
+python.org. Results are kept in `~/Library/Application Support/Burnish/Results`. Those of
+PitGlyph and Pit Tools, as the app was called before, are moved there when it starts.
 
-`make app-test` starts the app with `PITTOOLS_TOUR` set. It then runs every test
+`make app-test` starts the app with `BURNISH_TOUR` set. It then runs every test
 on the simulated drive, stops one halfway, erases, burns, compares and copies a disc, makes a
 test burn, burns files on two more discs, opens a saved result, takes a picture of each
 screen, and fails if anything went wrong. Afterwards macOS mounts an image that it made, to see that all files
@@ -126,7 +126,7 @@ every time. So a family only counts if the second reading comes from further on.
 | Lite-On, older, CDs only | names that Lite-On made drives for | `DF A3`, `DF A0`, `DF 82`, `DF 97`, around ordinary reads | The computer |
 
 A maker's own commands only go to its own drives. `F3 0E` goes to any drive. It only
-reads, but some drives that do not know it may hang until they are unplugged. Pit Tools
+reads, but some drives that do not know it may hang until they are unplugged. Burnish
 says so if the drive never answers.
 
 The formats were learned from QPxTool's plug-ins, and for the older Lite-On and the
@@ -135,7 +135,7 @@ on real drives. The code here was written separately. Both are GPL and this proj
 Apache-2.0, so their code must not be copied in.
 
 Pioneer drives answer for DVDs as well. QPxTool scales those numbers by rough factors, and
-Pioneer's own manuals only say that the command is "vendor unique", so Pit Tools would not
+Pioneer's own manuals only say that the command is "vendor unique", so Burnish would not
 know what it is showing, and leaves them out.
 
 ### The Lite-On command
@@ -165,12 +165,12 @@ seven or eight. What this drive answered is in `tests/replies`.
 
 Beta is in bytes 10-11, in tenths of a percent, and can be negative. Bytes 12-13 are a
 number that falls as jitter rises. QPxTool turns it into percent with 32 - 0.024 x number
-on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. Pit Tools does the
+on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. Burnish does the
 same and saves the number itself too. Nobody has checked it against a known disc.
 
 **Lite-On** drives can measure jitter, but their command has never been published. OptiScan
 asks for it on CDs with `DF 1B A1` and `DF 1B A2`, or `DF 1B 80`, and calls the meaning of
-the answers provisional. `pittools check --untested` sends the same commands at six places
+the answers provisional. `burnish check --untested` sends the same commands at six places
 and saves the answers without showing them as jitter. Comparing them with a drive or
 program that is known to be right would settle it.
 
@@ -192,7 +192,7 @@ has `sampled`, and no totals.
 ## Blank discs
 
 `blank.py` has a class for each maker. The commands are the ones QPxTool sends. None has
-been tried on a real drive with Pit Tools, so the JSON file keeps some of the drive's
+been tried on a real drive with Burnish, so the JSON file keeps some of the drive's
 answers in `answers`.
 
 | Family | Commands |

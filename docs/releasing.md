@@ -4,7 +4,7 @@ For maintainers.
 
 ## A new version
 
-1. Set `VERSION` in `src/pittools/__init__.py`.
+1. Set `VERSION` in `src/burnish/__init__.py`.
 2. Add a section to the top of `CHANGELOG.md`. It becomes the release notes.
 3. Open a pull request and merge it.
 
@@ -22,11 +22,11 @@ that people can try a change before it is released.
 
 | File | |
 |---|---|
-| `PitTools.dmg` | The app, for Intel and Apple Silicon |
-| `PitTools.dmg.sha256` | Its checksum |
+| `Burnish.dmg` | The app, for Intel and Apple Silicon |
+| `Burnish.dmg.sha256` | Its checksum |
 
 GitHub also keeps a signed record of the commit and the workflow that built the disk
-image. `gh attestation verify PitTools.dmg --repo doom1942/pitglyph` checks it.
+image. `gh attestation verify Burnish.dmg --repo doom1942/pitglyph` checks it.
 
 To build the same thing on your own Mac, with Xcode:
 

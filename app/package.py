@@ -2,7 +2,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""Builds the disk image people download, build/PitTools.dmg. Run it with: make dmg
+"""Builds the disk image people download, build/Burnish.dmg. Run it with: make dmg
 
 The app in it runs on Intel and Apple Silicon and carries its own Python, so
 nothing else has to be installed. Building for both at once needs Xcode, not only
@@ -25,8 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
-APP = BUILD / "Pit Tools.app"
-DMG = BUILD / "PitTools.dmg"
+APP = BUILD / "Burnish.app"
+DMG = BUILD / "Burnish.dmg"
 
 # A Python made to be moved around. The version and checksums are pinned.
 LOCK = json.loads((ROOT / "app" / "python.json").read_text())
@@ -35,7 +35,7 @@ SOURCE = "https://github.com/astral-sh/python-build-standalone/releases/download
 LICENCES = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/{build}/{name}"
 LICENCE_FILES = ("bzip2", "cpython", "expat", "libffi", "liblzma", "mpdecimal", "openssl-3", "zlib")
 
-# Parts of the standard library that Pit Tools never uses
+# Parts of the standard library that Burnish never uses
 UNUSED = shutil.ignore_patterns(
     "asyncio", "concurrent", "config-*", "curses", "dbm", "ensurepip", "idlelib", "multiprocessing",
     "pydoc_data", "_pyrepl", "site-packages", "sqlite3", "test", "tkinter", "turtle.py", "turtledemo",
@@ -120,11 +120,11 @@ def make_dmg(checked):
         import dmgbuild
     except ImportError:
         sys.exit("dmgbuild is not installed. Run: python3 -m pip install -r app/requirements.txt")
-    dmgbuild.build_dmg(str(DMG), "Pit Tools", settings={
+    dmgbuild.build_dmg(str(DMG), "Burnish", settings={
         "format": "ULMO", "files": [str(APP)], "symlinks": {"Applications": "/Applications"},
-        "icon": str(ROOT / "app" / "PitTools.icns"), "background": str(ROOT / "app" / "dmg" / background),
+        "icon": str(ROOT / "app" / "Burnish.icns"), "background": str(ROOT / "app" / "dmg" / background),
         "window_rect": ((200, 160), (660, 420)), "icon_size": 112, "text_size": 13,
-        "icon_locations": {"Pit Tools.app": (180, 176), "Applications": (480, 176)}})
+        "icon_locations": {"Burnish.app": (180, 176), "Applications": (480, 176)}})
 
 
 def main():
@@ -137,7 +137,7 @@ def main():
     sign(APP)
     check = bool(os.environ.get("NOTARY_KEY") and os.environ.get("SIGN_IDENTITY"))
     if check:
-        zipped = BUILD / "PitTools.zip"
+        zipped = BUILD / "Burnish.zip"
         run("ditto", "-c", "-k", "--keepParent", APP, zipped)
         notarise(zipped)
         run("xcrun", "stapler", "staple", APP)
@@ -148,7 +148,7 @@ def main():
         run("xcrun", "stapler", "staple", DMG)
         run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", DMG)
     digest = hashlib.sha256(DMG.read_bytes()).hexdigest()
-    (BUILD / "PitTools.dmg.sha256").write_text(f"{digest}  PitTools.dmg\n")
+    (BUILD / "Burnish.dmg.sha256").write_text(f"{digest}  Burnish.dmg\n")
     print(f"Built {DMG.relative_to(ROOT)}, {DMG.stat().st_size / 1e6:.1f} MB, "
           f"{'checked by Apple' if check else 'not checked by Apple'}.")
 

@@ -1,0 +1,44 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Adds results that people share to the branch "database". docs/database.md says how it works.
+name: Database
+
+on:
+  issues:
+    types: [opened, labeled]
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time. Each run takes everything that is waiting, so it does no harm if some are left out
+concurrency:
+  group: database
+  cancel-in-progress: false
+
+jobs:
+  add:
+    name: Add shared results
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event.label.name == 'withdrawn' ||
+      contains(github.event.issue.labels.*.name, 'shared result')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push to the branch "database"
+      issues: write # answer and close the issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: database
+          path: database
+          persist-credentials: true # to push to it
+      # What is in an issue is only read by this program, and never becomes part of a command
+      - run: python3 .github/database.py database
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

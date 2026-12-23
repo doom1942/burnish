@@ -1,9 +1,9 @@
-# Pit Tools tests: images, discs made of files, copies, comparisons and the advanced choices.
+# Burnish tests: images, discs made of files, copies, comparisons and the advanced choices.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""What Pit Tools makes is read back with its own reader and, where there is one, by another
+"""What Burnish makes is read back with its own reader and, where there is one, by another
 program: macOS itself on a Mac, or 7-Zip."""
 import contextlib
 import filecmp
@@ -25,9 +25,9 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_burning import WithDisc  # noqa: E402
-from test_pittools import SRC, connect  # noqa: E402
+from test_burnish import SRC, connect  # noqa: E402
 
-from pittools import bench, booktype, build, drive, files, images, mmc, video, writer  # noqa: E402
+from burnish import bench, booktype, build, drive, files, images, mmc, video, writer  # noqa: E402
 
 SECTOR = 2048
 
@@ -700,7 +700,7 @@ class TestCopying(WithDisc):
         with open(self.disc, "wb") as f:
             f.write(bytes(80_000_000))
         self.put_in("dvd", FAKE_PACE=4)
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "copy", self.copy, "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "burnish.py"), "copy", self.copy, "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":

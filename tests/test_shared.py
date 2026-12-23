@@ -1,0 +1,349 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""Sharing results: what goes out, what is let in, and what comes of it."""
+
+import importlib.util
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "src"))
+from test_burning import WithDisc  # noqa: E402
+
+from burnish import drive, learn, shared, warmth  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("database", HERE.parent / ".github" / "database.py")
+database = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(database)
+
+DRIVE, CODE = "ASUS SDRW-08D2S-U BA01", "MBIPG101-R05-001"
+ABOUT = {"burnish": "0.10.0", "date": "2026-12-23", "drive": DRIVE}
+DISC = {"disc": "DVD+R", "code": CODE}
+SCORES = {8: 90, 6: 40, 4: 60}
+
+
+def tune(scores=SCORES, **more):
+    """A shared test burn where every speed has the same errors all over the disc."""
+    speeds = list(scores)
+    return {**ABOUT, **DISC, "test": "tune", "sectors": 2295104, "failed": None,
+            "ways": [[float(x), ""] for x in speeds],
+            "stripes": [[n % len(speeds), round(1000 * (n + 0.5) / 36), scores[speeds[n % len(speeds)]] + n % 4, 40]
+                        for n in range(36)], **more}
+
+
+def burned(**more):
+    return {**ABOUT, **DISC, "test": "burn", "sectors": 2290000, "x": 3.0, "real_x": 2.9, "recipe": False,
+            "switches": "a", "warm_up": 0, "careful": False, "quick": True, "score": 82.0, "grade": "Bad",
+            "pi_errors": [122.0, 633], "pi_failures": [0.39, 10], **more}
+
+
+def checked(**more):
+    return {**ABOUT, "test": "check", "connection": "USB 1c6b:a223", "mac": "macOS 15.8.3, x86_64",
+            "counts": "Lite-On / MediaTek", "works": {"Error counts": True, "Jitter": None, "Cache": False}, **more}
+
+
+def warmed(**more):
+    burns = [[after, *[score + 3 * n for n in range(12)]] for after, score in
+             (("rest", 560), ("work", 330), ("warm-up", 340), ("warm-up", 350), ("work", 345), ("rest", 540))]
+    return {**ABOUT, "disc": "DVD-RW", "code": "OPTODISCW004", "test": "warmth", "x": 4.0, "rest": 30, "minutes": 10,
+            "burns": burns, **more}
+
+
+EVERY = (tune, burned, checked, warmed)
+
+
+def form(data):
+    """What GitHub makes of the form."""
+    text = data if isinstance(data, str) else json.dumps(data)
+    return f"### Result\n\nTest burn\nDrive: something\n\n### Data\n\n```json\n{text}\n```"
+
+
+class TestWhatIsLetIn(unittest.TestCase):
+    def test_what_burnish_sends(self):
+        for make in EVERY:
+            with self.subTest(make.__name__):
+                self.assertIsNone(shared.problem_with(make()))
+                self.assertEqual(database.read(form(make())), (make(), None))
+
+    def test_nothing_else(self):
+        """One thing is wrong with each of these."""
+        long, script = "A" * 200, "<script>alert(1)</script>"
+        for make, changes in (
+                (tune, {"drive": script}), (tune, {"drive": long}), (tune, {"drive": ""}), (tune, {"drive": None}),
+                (tune, {"drive": "a|b"}), (tune, {"drive": "a\nb"}), (tune, {"drive": "[x](http://y)"}),
+                (tune, {"code": script}), (tune, {"code": "`rm`"}), (tune, {"code": 7}), (tune, {"disc": "DVD-ROM"}),
+                (tune, {"disc": "CD"}), (tune, {"date": "2031-01-01"}), (tune, {"date": "yesterday"}),
+                (tune, {"test": "quality"}), (tune, {"test": None}), (tune, {"extra": 1}), (tune, {"burnish": "x"}),
+                (tune, {"sectors": 5}), (tune, {"sectors": True}), (tune, {"ways": []}), (tune, {"ways": [[8, "z"]]}),
+                (tune, {"ways": [[8, ""]] * 30}), (tune, {"stripes": []}), (tune, {"stripes": [[0, 1, 2]] * 9}),
+                (tune, {"stripes": [[0, 1, 2, 3.5]] * 9}), (tune, {"stripes": [[9, 1, 2, 3]] * 9}),
+                (tune, {"stripes": [[0, 1, 2, 3]] * 900}), (tune, {"failed": 7}), (tune, {"ways": "8"}),
+                (burned, {"score": float("nan")}), (burned, {"score": -1}), (burned, {"score": "82"}),
+                (burned, {"grade": script}), (burned, {"x": 99}), (burned, {"recipe": 1}), (burned, {"switches": "z"}),
+                (burned, {"pi_errors": [1]}), (burned, {"warm_up": 1e9}), (burned, {"quick": None}),
+                (checked, {"works": {}}), (checked, {"works": {script: True}}), (checked, {"works": {"Cache": 7}}),
+                (checked, {"mac": script}), (checked, {"connection": long}), (checked, {"counts": script}),
+                (warmed, {"burns": []}), (warmed, {"burns": [["sleep", 1, 2, 3, 4]] * 6}), (warmed, {"rest": 0}),
+                (warmed, {"burns": [["rest", 1, 2, 3, 4]] * 6}), (warmed, {"burns": [["rest", 1, 2, 3, "4"]] * 6})):
+            with self.subTest(test=make.__name__, changes=str(changes)[:80]):
+                self.assertIsNotNone(shared.problem_with({**make(), **changes}))
+        for data in (None, [], "text", 7, {}, {"test": "tune"}, {"test": []}):
+            self.assertIsNotNone(shared.problem_with(data))
+        for make in EVERY:
+            for name in make():
+                data = make()
+                del data[name]
+                with self.subTest(test=make.__name__, missing=name):
+                    self.assertIsNotNone(shared.problem_with(data))
+
+    def test_what_is_not_a_form(self):
+        for body in (None, "", "hello", "### Data\n\n_No response_", "### Data\n\n```json\n\n```", form("{"),
+                     form("NaN"), form("[" * 5000 + "]" * 5000), form("{}")):
+            with self.subTest(str(body)[:40]):
+                self.assertIsNotNone(database.read(body)[1])
+
+
+class TestTogether(unittest.TestCase):
+    def test_test_burns_of_the_same_kind_add_up(self):
+        data = shared.combine([tune(), tune({8: 85, 6: 44, 4: 61}, date="2026-12-24"), tune(code="OTHER-000-000"),
+                               tune(code=None)])
+        self.assertEqual([(k["code"], k["tests"], k["best"]["x"]) for k in data["kinds"]],
+                         [(CODE, 2, 6.0), ("OTHER-000-000", 1, 6.0)])
+        self.assertEqual((data["kinds"][0]["date"], data["results"]), ("2026-12-24", 4))
+        self.assertEqual(data["kinds"][0]["verdict"]["title"], "Burns best at 6x")
+
+    def test_burns(self):
+        data = shared.combine([burned(), burned(score=90.0), burned(score=175.0), burned(switches=""), burned(x=8.0)])
+        self.assertEqual(
+            [(b["x"], b["switches"], b["burns"], b["score"], b["best"], b["worst"]) for b in data["burns"]],
+            [(3.0, "", 1, 82.0, 82.0, 82.0), (3.0, "a", 3, 90.0, 82.0, 175.0), (8.0, "a", 1, 82.0, 82.0, 82.0)])
+
+    def test_drives(self):
+        data = shared.combine([checked(), checked(works={"Error counts": False}, connection="USB 152e:2571"), warmed()])
+        (about,) = data["drives"]
+        self.assertEqual((about["checks"], about["connections"]), (2, ["USB 152e:2571", "USB 1c6b:a223"]))
+        self.assertEqual(about["works"], {"Error counts": [1, 1], "Cache": [0, 1]})
+        self.assertEqual((about["warm_up"]["helps"], about["warm_up"]["minutes"]), (True, 10))
+
+    def test_the_tables(self):
+        text = database.tables(shared.combine([tune(), burned(), checked(), warmed()]), "2026-12-23")
+        for line in ("4 results, last updated", f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 42 | 1 |",
+                     f"| DVD+R | `{CODE}` | {DRIVE} | 3x with switch A on | 82 | 1 |",
+                     f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
+            self.assertIn(line, text)
+        self.assertIn("Nobody has shared a test burn yet", database.tables(shared.combine([]), "2026-12-23"))
+
+
+class TestAdding(unittest.TestCase):
+    def issue(self, number, data, by="U_1", day="2026-12-23"):
+        return {"number": number, "body": form(data), "author": {"id": by, "login": "someone"}, "labels": [],
+                "createdAt": f"{day}T10:00:00Z"}
+
+    def test_what_goes_in(self):
+        old = {1: {"by": "U_1", "day": "2026-12-01", "data": tune()}}
+        fresh, refused = database.add([self.issue(2, burned()), self.issue(3, tune()), self.issue(4, burned()),
+                                       self.issue(5, {"test": "tune"})], old)
+        self.assertEqual(list(fresh), [2])
+        self.assertEqual({n: settled for n, (_why, settled) in refused.items()}, {3: True, 4: True, 5: False})
+
+    def test_nobody_can_flood_it(self):
+        waiting = [self.issue(n, burned(score=float(n))) for n in range(1, 41)]
+        waiting += [self.issue(n, burned(score=float(n)), by="U_2") for n in range(41, 43)]
+        fresh, refused = database.add(waiting, {})
+        self.assertEqual((len(fresh), len(refused)), (database.A_DAY + 2, 40 - database.A_DAY))
+        many = {n: {"by": "U_1", "day": "2026-01-01", "data": burned(score=float(n))} for n in range(database.AGAIN)}
+        self.assertEqual(database.add([self.issue(99, burned())], many)[0], {})
+        self.assertEqual(list(database.add([self.issue(99, burned(code="OTHER-000-000"))], many)[0]), [99])
+
+
+FAKE_GH = f"""#!{sys.executable}
+import json, os, sys
+folder = os.environ["GH_FOLDER"]
+if sys.argv[1:3] == ["issue", "list"]:
+    label = sys.argv[sys.argv.index("--label") + 1]
+    issues = json.load(open(os.path.join(folder, "issues.json")))
+    print(json.dumps([i for i in issues if label in [l["name"] for l in i["labels"]]]))
+else:
+    with open(os.path.join(folder, "said"), "a") as f:
+        f.write(json.dumps(sys.argv[1:]) + "\\n")
+"""
+
+
+class TestTheWorkflow(WithDisc):
+    """The program that the Database workflow runs, with a GitHub of our own."""
+
+    def setUp(self):
+        super().setUp()
+        tool = Path(self.folder, "gh")
+        tool.write_text(FAKE_GH, "utf-8")
+        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+        self.origin, self.copy = Path(self.folder, "origin"), Path(self.folder, "copy")
+        for command in (("init", "-q", "--bare", "-b", "database", self.origin),
+                        ("clone", "-q", self.origin, self.copy)):
+            subprocess.run(["git", *command], check=True, capture_output=True)
+        self.use(PATH=self.folder + os.pathsep + os.environ["PATH"], GH_FOLDER=self.folder)
+
+    def run_it(self, issues):
+        """Have it go through these issues: {number: (data, names of labels)}. Returns what it said."""
+        Path(self.folder, "issues.json").write_text(json.dumps([
+            {"number": n, "body": form(data), "author": {"id": f"U_{n}", "login": "someone"},
+             "labels": [{"name": label} for label in labels], "createdAt": "2026-12-23T10:00:00Z"}
+            for n, (data, labels) in issues.items()]), "utf-8")
+        said = Path(self.folder, "said")
+        said.unlink(missing_ok=True)
+        with mock.patch("builtins.print"):
+            database.main(self.copy)
+        return [json.loads(line) for line in said.read_text("utf-8").splitlines()] if said.exists() else []
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.origin, *args], capture_output=True, text=True).stdout
+
+    def pushed(self, name):
+        return self.git("show", f"database:{name}")
+
+    def commits(self):
+        return self.git("log", "--format=%s", "database").splitlines()
+
+    def test_from_the_form_to_the_database(self):
+        said = self.run_it({7: (tune(), ["shared result"]), 8: ("nonsense", ["shared result"]),
+                            9: (warmed(), ["shared result"])})
+        self.assertEqual([" ".join(s[1:3]) for s in said],
+                         ["comment 7", "close 7", "comment 9", "close 9", "comment 8", "edit 8"])
+        self.assertIn("Thank you", said[0][4])
+        self.assertIn("cannot be read", said[4][4])
+        self.assertEqual(self.commits(), ["Shared results: #7, #9"])
+        self.assertEqual(json.loads(self.pushed("burnish.json"))["results"], 2)
+        self.assertIn(CODE, self.pushed("README.md"))
+        # The same again: everything is in already, and what needs a person is left alone
+        self.assertEqual(self.run_it({8: ("nonsense", ["shared result", "needs a look"])}), [])
+        self.assertEqual(len(self.commits()), 1)
+        # Someone wants theirs back
+        self.assertEqual(self.run_it({7: (tune(), ["shared result", "withdrawn"])}), [])
+        self.assertEqual(json.loads(self.pushed("burnish.json"))["kinds"], [])
+        self.assertEqual((self.pushed("reports/7.json"), bool(self.pushed("reports/9.json"))), ("", True))
+
+    def test_burnish_goes_by_it(self):
+        """A drive that has never made a test burn burns the way that others have found."""
+        name = "ASUS SDRW-08D2S-U FAKE"
+        self.run_it({1: (tune(drive=name, code="FAKEDISC-R01-001"), ["shared result"]),
+                     2: (warmed(drive=name, minutes=1), ["shared result"])})
+        mine = os.path.join(self.folder, "mine")
+        self.put_in("dvd+r", BURNISH_RESULTS=mine, BURNISH_DATABASE=(self.copy / "burnish.json").as_uri())
+        self.assertIn("no copy of the database", self.cli("database")[1])
+        self.assertEqual(self.cli("database", "--update-if-old")[0], 0)
+        self.assertNotIn("Fetched", self.cli("database", "--update-if-old")[1])
+        out = self.cli("database", "R01")[1]
+        self.assertIn("DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE: 6x, from 1 test burn", out)
+        self.assertNotIn("Drives", out)
+        self.assertIn("Test burns by others of this kind of disc: Burns best at 6x", self.cli("info")[1])
+        self.assertEqual(shared.warm_up(name)["from"], "others")
+        code, out, _err = self.burn("--speed", "best", "--no-warm-up", "--after", "none")
+        self.assertEqual(code, 0)
+        self.assertIn("comes from test burns that others have shared", out)
+        self.assertIn("at up to 6x", out)
+        with mock.patch.object(shared, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
+            self.assertIsNone(shared.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
+
+    def test_a_download_that_goes_wrong(self):
+        mine, bad = os.path.join(self.folder, "mine"), Path(self.folder, "bad.json")
+        for text in ("", "<html>", '{"format": 99}', '{"format": 1}'):
+            bad.write_text(text, "utf-8")
+            self.use(BURNISH_RESULTS=mine, BURNISH_DATABASE=bad.as_uri())
+            with self.subTest(text):
+                code, _out, err = self.cli("database", "--update")
+                self.assertEqual(code, 1)
+                self.assertRegex(err, "the database could not be (read|fetched)")
+                self.assertIsNone(shared.load())
+        self.use(BURNISH_RESULTS=mine, BURNISH_DATABASE="http://localhost:9/nothing")
+        self.assertIn("could not be fetched", self.cli("database", "--update")[2])
+
+
+class TestSharing(WithDisc):
+    """From a result on this Mac to what others get to see."""
+    SIZE = 12_000_000
+
+    def setUp(self):
+        super().setUp()
+        for patcher in (mock.patch.multiple(shared, SMALLEST=100, FASTEST=1000),
+                        mock.patch.multiple(warmth, SIZE=2048, SAMPLE=128, PLACES=8)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def share(self, test):
+        """What comes out at the other end."""
+        path = next(p for p in reversed(self.paths(".json")) if f"-{test}-" in p)
+        code, out, err = self.cli("share", path)
+        self.assertEqual((code, err), (0, ""))
+        link = out.splitlines()[-1]
+        self.assertLess(len(link), shared.LONGEST)
+        fields = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)
+        self.assertEqual(fields["template"], ["share.yml"])
+        self.assertIn(fields["result"][0], out)
+        data, problem = database.read(form(fields["data"][0]))
+        self.assertIsNone(problem)
+        for private in (self.folder, "image.iso", os.path.basename(path)):
+            self.assertNotIn(private, link)
+        return data, fields["title"][0]
+
+    def test_a_burn(self):
+        self.put_in("dvd+r", FAKE_LASER="speed")
+        self.assertEqual(self.burn("--speed", "4", "--switches", "a,smartburn-off", "--after", "quick")[0], 0)
+        data, title = self.share("burn")
+        self.assertEqual(title, "Shared: burn of DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE")
+        self.assertEqual((data["x"], data["switches"]), (4.0, "smartburn-off,a"))
+        self.assertGreater(data["score"], 20)
+
+    def test_a_drive_check(self):
+        self.use()
+        self.saving("check")
+        data, title = self.share("check")
+        self.assertEqual(title, "Shared: drive check of ASUS SDRW-08D2S-U FAKE")
+        self.assertTrue(data["works"]["Error counts"])
+        self.assertEqual(data["connection"], "USB 1c6b:a223")
+
+    def test_a_warm_up_test(self):
+        self.put_in("dvd", FAKE_LASER="cold")
+        self.assertEqual(self.saving("warmth", "--yes", "--untested", "--rest", "0.01", "--minutes", "0.01")[0], 0)
+        path = self.paths(".json")[-1]
+        record = json.loads(Path(path).read_text("utf-8"))
+        Path(path).write_text(json.dumps({**record, "rest": 30, "minutes": 10}), "utf-8")
+        self.assertEqual(self.share("warmth")[0]["burns"][0][0], "rest")
+
+    def test_the_real_drive(self):
+        """The test burn that was made with an SDRW-08D2S-U on 22 December 2026."""
+        path = os.path.join(self.folder, "burnish-tune-20261222-131549.json")
+        shutil.copy(HERE / "replies" / "real-test-burn.json", path)
+        record = json.loads(Path(path).read_text("utf-8"))
+        data, _title = self.share("tune")
+        mine, theirs = learn.work_out([record]), learn.work_out([shared.as_test(data)])
+        self.assertEqual(mine["verdict"], theirs["verdict"])
+        for a, b in zip(mine["ways"], theirs["ways"]):
+            self.assertAlmostEqual(a["score"] / b["score"], 1, delta=0.01)
+
+    def test_what_is_not_worth_sharing(self):
+        self.put_in("dvd+r")
+        self.burn("--after", "none")
+        path = self.paths(".json")[-1]
+        self.assertIn("only a burn that was scanned afterwards", self.cli("share", path)[2])
+        self.use()
+        self.saving("surface")
+        self.assertIn("only test burns, warm-up tests, burns", self.cli("share", self.paths(".json")[-1])[2])
+
+    def test_a_result_that_is_too_long(self):
+        path = os.path.join(self.folder, "burnish-tune-20261222-131549.json")
+        shutil.copy(HERE / "replies" / "real-test-burn.json", path)
+        with mock.patch.object(shared, "LONGEST", 500), self.assertRaisesRegex(drive.DriveError, "too long"):
+            shared.link_for(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
