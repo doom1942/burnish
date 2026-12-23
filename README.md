@@ -1,6 +1,6 @@
 # What people have found with Burnish
 
-0 results, last updated on 2026-12-23. Burnish fetches
+1 result, last updated on 2026-12-23. Burnish fetches
 [burnish.json](burnish.json) and goes by it, unless you have made a test burn of your own.
 
 **To add yours**, press Share in Burnish and submit the form that opens. A program checks it and
@@ -12,7 +12,9 @@ from different drives cannot be compared, because every drive counts in its own 
 
 ## The best way to burn
 
-Nobody has shared a test burn yet.
+| Disc | Maker's code | Drive | Burns best at | Error score | Test burns |
+|---|---|---|---|---|---|
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x | 314 | 1 |
 
 ## How burns came out
 
