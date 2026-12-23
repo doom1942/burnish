@@ -145,9 +145,9 @@ private struct BurnsStrip: View {
         Drawing { pen, size in
             pen.write("Burns", x: 14, y: 17.5, .left, Ink.label, size: 12, weight: .semibold)
             pen.write("the same disc again and again", x: Double(size.width) - 14, y: 17.5, .right, size: 12)
-            let left = 48.0, each = (Double(size.width) - left - 16) / Double(max(order.count, 1))
+            let left = 48.0, width = (Double(size.width) - left - 16) / Double(max(order.count, 1))
             for (n, id) in order.enumerated() {
-                let block = CGRect(x: left + Double(n) * each, y: 34, width: each - 3, height: Double(size.height) - 48)
+                let block = CGRect(x: left + Double(n) * width, y: 34, width: width - 3, height: Double(size.height) - 48)
                 let strength = done > n ? 1 : done == n && isRunning ? 0.55 : 0.16
                 pen.fill(Path(roundedRect: block, cornerRadius: 3), (Kind.named(id)?.colour ?? Ink.first).opacity(strength))
             }
