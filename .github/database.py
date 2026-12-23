@@ -103,7 +103,7 @@ def _code(value):
 def tables(data, today):
     """README.md of the branch: everything in burnish.json, for people."""
     best = _table(("Disc", "Maker's code", "Drive", "Burns best at", "Error score", "Test burns"), (
-        (k["disc"], _code(k["code"]), k["drive"], k["best"]["name"],
+        (k["disc"], _code(k["code"]), k["drive"], shared.in_short(k),
          next((f"{w['score']:.0f}" for w in k["ways"] if w["x"] == k["best"]["x"] and not w["switches"]), ""),
          k["tests"]) for k in data["kinds"]))
     burns = _table(("Disc", "Maker's code", "Drive", "Speed", "Error score", "Burns"), (
