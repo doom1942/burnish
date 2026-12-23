@@ -1,7 +1,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""The pitglyph command.
+"""The pittools command.
 
 With --events, a command prints one JSON object per line instead of text. The
 Mac app is built on that stream. docs/ARCHITECTURE.md describes it.
@@ -263,7 +263,7 @@ def _quality(args, out, drive, session, disc, after=None):
     try:
         driver, reading = drivers.find_driver(session, kind, drive.vendor, disc["blocks"])
     except drivers.NotSupported as e:
-        message = ("This drive does not report error counts, so PitGlyph cannot grade a disc in it. "
+        message = ("This drive does not report error counts, so Pit Tools cannot grade a disc in it. "
                    "The speed and surface tests still work.")
         out.event("unsupported", message=message, detail=str(e))
         out.hint(f"{message}\n({e})")
@@ -276,7 +276,7 @@ def _quality(args, out, drive, session, disc, after=None):
         return 0
     if reading and reading[0] >= disc["blocks"]:
         raise DriveError(f"the drive says it is at sector {reading[0]:,}, which is not on the disc, so its "
-                         "replies use a format PitGlyph does not know")
+                         "replies use a format Pit Tools does not know")
 
     blocks = disc["blocks"]
     end = min(blocks, args.mb * 512) if args.mb else blocks
@@ -365,7 +365,7 @@ def _name_files(out, reader, record, blocks, spots):
         if tree:
             record["files"] = files.affected(tree, spots)
         else:
-            out.say("There is no file system on this disc that PitGlyph can read.")
+            out.say("There is no file system on this disc that Pit Tools can read.")
     except DriveError as e:
         out.say(f"The files could not be listed: {e}")
     except KeyboardInterrupt:
@@ -1041,8 +1041,8 @@ def cmd_writetest(args, out):
 # --------------------------------------------------------------------------
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="pitglyph", description="Optical drive and disc diagnostics for macOS")
-    p.add_argument("--version", action="version", version=f"pitglyph {VERSION}")
+    p = argparse.ArgumentParser(prog="pittools", description="Optical drive and disc diagnostics for macOS")
+    p.add_argument("--version", action="version", version=f"pittools {VERSION}")
     p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
 

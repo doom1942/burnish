@@ -2,17 +2,17 @@
 
 ## macOS will not open the app
 
-PitGlyph is not signed with a paid Apple certificate, so macOS says that Apple could
+Pit Tools is not signed with a paid Apple certificate, so macOS says that Apple could
 not verify it, and asks you to allow it once:
 
-1. Try to open PitGlyph, and click **Done** in the message.
+1. Try to open Pit Tools, and click **Done** in the message.
 2. Open System Settings, choose Privacy & Security, and scroll down to Security.
-3. Click **Open Anyway** next to PitGlyph, and confirm with your password. The button
+3. Click **Open Anyway** next to Pit Tools, and confirm with your password. The button
    only appears for about an hour after step 1.
 
 To make sure the download is what was built from this source, compare its checksum
 with the `.sha256` file next to it, or run
-`gh attestation verify PitGlyph.dmg --repo doom1942/pitglyph`.
+`gh attestation verify PitTools.dmg --repo doom1942/pitglyph`.
 
 ## My drive is not in the list
 
@@ -20,12 +20,12 @@ Look for it in System Information, under USB or SATA. If it is not there, try an
 cable or port. Slim USB drives often need more power than a hub gives them. In the
 app, choose Test > Look for Drives.
 
-PitGlyph finds drives that can write. macOS does not offer read-only drives to
+Pit Tools finds drives that can write. macOS does not offer read-only drives to
 programs in the same way.
 
 ## "This drive does not report error counts"
 
-Then PitGlyph cannot grade discs in it, and nothing will change that. The other tests
+Then Pit Tools cannot grade discs in it, and nothing will change that. The other tests
 do not need them. [Drives](drives.md) explains which ones do.
 
 ## The drive stopped responding
@@ -55,16 +55,16 @@ so that others know.
 Something is using it. Close any windows and files that are open on the disc, and
 programs that may be playing it, and try again.
 
-## macOS asks whether PitGlyph may read a folder
+## macOS asks whether Pit Tools may read a folder
 
 It asks when the disc image you chose is on your desktop, in Documents or in Downloads.
-PitGlyph only reads the image. If you said no, you can change that in System Settings >
+Pit Tools only reads the image. If you said no, you can change that in System Settings >
 Privacy & Security > Files & Folders.
 
 ## "The drive could not be opened"
 
 - Another program is using it. Quit other burning or ripping programs.
-- PitGlyph was started from Desktop, Documents or Downloads. macOS restricts drive
+- Pit Tools was started from Desktop, Documents or Downloads. macOS restricts drive
   access for programs in those folders. Move the app to Applications, or the source
   to another folder.
 

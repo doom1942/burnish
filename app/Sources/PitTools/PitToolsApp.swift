@@ -6,12 +6,12 @@ import AppKit
 import SwiftUI
 
 @main
-struct PitGlyphApp: App {
+struct PitToolsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Window("PitGlyph", id: "main") {
+        Window("Pit Tools", id: "main") {
             RootView()
                 .environmentObject(model)
                 .tint(Ink.accent)
@@ -21,11 +21,11 @@ struct PitGlyphApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("About PitGlyph") { Help.about() }
+                Button("About Pit Tools") { Help.about() }
                 Button("Check for Updates…") { Updates.check() }
             }
             CommandGroup(replacing: .help) {
-                Button("PitGlyph Help") { NSWorkspace.shared.open(Help.home) }
+                Button("Pit Tools Help") { NSWorkspace.shared.open(Help.home) }
                 Button("Report This Drive…") { Help.reportDrive() }
                 Button("Report a Problem…") { Help.reportProblem() }
             }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/PitGlyph.app for this Mac. Run it with: make app
+# Builds build/Pit Tools.app for this Mac. Run it with: make app
 # With UNIVERSAL=1 it runs on Intel and Apple Silicon, which needs Xcode.
 #
 # Copyright 2026 Lance D'Souza
@@ -7,8 +7,8 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 cd "$(dirname "$0")/.."
-app=build/PitGlyph.app
-version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/pitglyph/__init__.py)
+app="build/Pit Tools.app"
+version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/pittools/__init__.py)
 
 swift_build() {
     if [ -n "${UNIVERSAL:-}" ]; then
@@ -26,12 +26,12 @@ swift_build
 products=$(swift_build --show-bin-path)
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/core/pitglyph" "$app/Contents/Resources/bin"
-cp "$products/PitGlyph" build/macscsi "$app/Contents/MacOS/"
-cp src/pitglyph.py "$app/Contents/Resources/core/"
-cp src/pitglyph/*.py "$app/Contents/Resources/core/pitglyph/"
-cp app/pitglyph "$app/Contents/Resources/bin/"
-cp app/PitGlyph.icns LICENSE NOTICE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/core/pittools" "$app/Contents/Resources/bin"
+cp "$products/PitTools" build/macscsi "$app/Contents/MacOS/"
+cp src/pittools.py "$app/Contents/Resources/core/"
+cp src/pittools/*.py "$app/Contents/Resources/core/pittools/"
+cp app/pittools "$app/Contents/Resources/bin/"
+cp app/PitTools.icns LICENSE NOTICE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 sed "s/VERSION/$version/" app/Info.plist > "$app/Contents/Info.plist"
 
 # Signed for this Mac only. Apple Silicon does not run unsigned programs.

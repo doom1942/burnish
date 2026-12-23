@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
-<h1 align="center">PitGlyph</h1>
+<h1 align="center">Pit Tools</h1>
 <p align="center">Test optical drives and discs on a Mac.</p>
 <p align="center">
 <a href="https://github.com/doom1942/pitglyph/releases/latest"><img src="https://img.shields.io/github/v/release/doom1942/pitglyph?label=release" alt="Latest release"></a>
@@ -7,7 +7,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/github/license/doom1942/pitglyph" alt="Licence: Apache-2.0"></a>
 </p>
 
-PitGlyph burns discs, shows how well a CD, DVD or Blu-ray disc was burned and how
+Pit Tools burns discs, shows how well a CD, DVD or Blu-ray disc was burned and how
 healthy your drive is, with live graphs. If you used Nero DiscSpeed or KProbe on
 Windows, this is that kind of tool for macOS.
 
@@ -15,11 +15,11 @@ Windows, this is that kind of tool for macOS.
 
 ## Download
 
-**[Download PitGlyph](https://github.com/doom1942/pitglyph/releases/latest/download/PitGlyph.dmg)**
+**[Download Pit Tools](https://github.com/doom1942/pitglyph/releases/latest/download/PitTools.dmg)**
 for macOS 13 or later, on Intel and Apple Silicon.
 
-Open it and drag PitGlyph into Applications. The first time you open the app, macOS
-says that Apple could not verify it, because PitGlyph is not signed with a paid Apple
+Open it and drag Pit Tools into Applications. The first time you open the app, macOS
+says that Apple could not verify it, because Pit Tools is not signed with a paid Apple
 certificate. To allow it:
 
 1. Click **Done**, not Move to Trash.
@@ -31,11 +31,11 @@ You only do this once.
 You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.
 
-> **PitGlyph is new.** One real drive so far is known to report error counts, an ASUS
-> SDRW-08D2S-U, and PitGlyph is tested against what it answered. The tests only read, so
+> **Pit Tools is new.** One real drive so far is known to report error counts, an ASUS
+> SDRW-08D2S-U, and Pit Tools is tested against what it answered. The tests only read, so
 > they cannot harm a disc. **Burn** is the one part that writes, and it asks first. Nobody
 > has burned a disc with it on a real drive yet, so try a rewritable one first. If you try
-> PitGlyph, please run **Drive check** and say how it went with **Help > Report This
+> Pit Tools, please run **Drive check** and say how it went with **Help > Report This
 > Drive**.
 
 ## What it does
@@ -84,5 +84,5 @@ that should stay private.
 [Apache-2.0](LICENSE). The download also contains Python, under
 [its own licences](THIRD_PARTY_NOTICES.md).
 
-PitGlyph is an independent project. It is not affiliated with Nero AG or Lite-On.
+Pit Tools is an independent project. It is not affiliated with Nero AG or Lite-On.
 DiscSpeed and KProbe are trademarks of their owners.

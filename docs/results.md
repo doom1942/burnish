@@ -31,7 +31,7 @@ guide rather than a measurement.
 | Poor | more | more | more | more | more | more |
 
 The Acceptable row is the usual guideline for each kind of disc. The steps below it
-are PitGlyph's own. A disc gets the best grade for which both of its numbers qualify.
+are Pit Tools's own. A disc gets the best grade for which both of its numbers qualify.
 
 **Bad** means the drive could not read or correct the disc somewhere, whatever the
 counts are.
@@ -48,7 +48,7 @@ A disc with little on it is always scanned whole.
 
 ### Files on bad spots
 
-If a scan or a surface test finds bad spots, PitGlyph reads the folders on the disc and
+If a scan or a surface test finds bad spots, Pit Tools reads the folders on the disc and
 says which files are on them.
 
 - **Unreadable**: the drive could not read part of this file.

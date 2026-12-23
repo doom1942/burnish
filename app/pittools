@@ -1,6 +1,6 @@
 #!/bin/sh
-# The pitglyph command inside the app. To use it from anywhere:
-#   sudo ln -s /Applications/PitGlyph.app/Contents/Resources/bin/pitglyph /usr/local/bin/pitglyph
+# The pittools command inside the app. To use it from anywhere:
+#   sudo ln -s "/Applications/Pit Tools.app/Contents/Resources/bin/pittools" /usr/local/bin/pittools
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -10,4 +10,4 @@ python=$contents/Resources/python/bin/python3
 [ -x "$python" ] || python=python3
 export MACSCSI="${MACSCSI:-$contents/MacOS/macscsi}"
 # Apart from other Pythons on this Mac, and without writing into the signed app
-exec "$python" -E -s -B "$contents/Resources/core/pitglyph.py" "$@"
+exec "$python" -E -s -B "$contents/Resources/core/pittools.py" "$@"

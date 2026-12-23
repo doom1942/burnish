@@ -1,0 +1,54 @@
+{
+  "format": 2,
+  "test": "burn",
+  "version": "0.6.0",
+  "date": "2026-12-23T08:24:32",
+  "drive": "ASUS SDRW-08D2S-U FAKE",
+  "disc": {
+    "type": "DVD-RW sequential",
+    "kind": "dvd",
+    "profile": 20,
+    "manufacturer_code": "FAKEDISC0001",
+    "blocks": 1,
+    "layers": 1,
+    "book_type": "DVD-RW",
+    "disc_status": "blank",
+    "data_start_sector": 196608,
+    "layer_0_end_sector": 0
+  },
+  "end": 512,
+  "simulated": false,
+  "erased": false,
+  "image": {
+    "name": "image.iso",
+    "size": 1048576,
+    "label": ""
+  },
+  "burn": {
+    "written_mb": 1.0,
+    "write_s": 0,
+    "ready_s": null,
+    "close_s": 0.0,
+    "pauses": 0,
+    "paused_s": 0,
+    "lowest_buffer_pct": null
+  },
+  "pauses": [],
+  "stopped": null,
+  "speed": {
+    "requested_x": 4.0,
+    "offered_x": [
+      6.0,
+      4.0,
+      2.0
+    ],
+    "text": "4x asked for"
+  },
+  "summary": "Burned in 0 seconds.",
+  "after": {
+    "test": "quality",
+    "json": "pitglyph-quality-20261223-082432.json",
+    "html": "pitglyph-quality-20261223-082432.html",
+    "summary": "Poor. PI errors reach 409, over the limit of 280, and PI failures reach 6, over the limit of 4."
+  }
+}

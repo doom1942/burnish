@@ -133,7 +133,7 @@ def _page(title, lead, body):
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title>'
             f'<style>{STYLE}</style></head>\n<body><main><h1>{e(title)}</h1>'
             f'<p class="soft lead">{e(lead)}</p>\n{body}\n'
-            f'<section class="soft">Made with PitGlyph {VERSION}</section></main>'
+            f'<section class="soft">Made with Pit Tools {VERSION}</section></main>'
             f'<script>{SCRIPT}</script></body></html>\n')
 
 
@@ -517,7 +517,7 @@ def check_page(record):
     rows = [(name, marks[works], detail) for name, works, detail in record["rows"]]
     notice = f'<p class="notice">Partial check: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     about = [*_about(record), ("Connection", record["connection"]), ("Mac", record["computer"]),
-             ("PitGlyph", record["version"])]
+             ("Pit Tools", record["version"])]
     body = (f'{notice}<section>{_grid_table(["", "", ""], rows)}</section>'
             f"<section><h2>Details</h2>{_table(about)}</section>"
             '<section class="soft"><p style="max-width:70ch">The .json file next to this page also holds what the '

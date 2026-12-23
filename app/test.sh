@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the app's self-check on the simulated drive, with an app or a disk image:
-#   app/test.sh build/PitGlyph.app
+#   app/test.sh "build/Pit Tools.app"
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -17,9 +17,9 @@ case $target in
     place=$(mktemp -d)
     trap 'rm -rf "$place"' EXIT
     hdiutil attach "$target" -nobrowse -readonly -mountpoint "$place/image" >/dev/null
-    cp -R "$place/image/PitGlyph.app" "$place/"
+    cp -R "$place/image/Pit Tools.app" "$place/"
     hdiutil detach "$place/image" >/dev/null
-    app=$place/PitGlyph.app
+    app="$place/Pit Tools.app"
     codesign --verify --deep --strict "$app"
     ;;
 *) app=$target ;;
@@ -33,16 +33,16 @@ hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o buil
 
 # A Plextor, because the app can show the most with one
 MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC_FILE=$root/build/tour/disc \
-    PITGLYPH_TOUR=$root/build/tour PITGLYPH_TOUR_IMAGE=$root/build/tour/holiday.iso "$app/Contents/MacOS/PitGlyph"
+    PITTOOLS_TOUR=$root/build/tour PITTOOLS_TOUR_IMAGE=$root/build/tour/holiday.iso "$app/Contents/MacOS/PitTools"
 # A full scan, one that was stopped, a quick one, one after the burn, and one that was cut short by quitting
-test "$(find build/tour/scans -name 'pitglyph-quality-*.json' | wc -l)" -eq 5
+test "$(find build/tour/scans -name 'pittools-quality-*.json' | wc -l)" -eq 5
 head -c "$(stat -f %z build/tour/holiday.iso)" build/tour/disc | cmp - build/tour/holiday.iso
 rm -rf build/tour/disc build/tour/files build/tour/holiday.iso
 
 # The command line tool inside the app, by its own name and through a link
-command=$app/Contents/Resources/bin/pitglyph
-ln -sf "$(cd "$(dirname "$command")" && pwd)/pitglyph" build/pitglyph-link
-MACSCSI=$root/build/macscsi-fake build/pitglyph-link list | grep SDRW-08D2S-U
+command=$app/Contents/Resources/bin/pittools
+ln -sf "$(cd "$(dirname "$command")" && pwd)/pittools" build/pittools-link
+MACSCSI=$root/build/macscsi-fake build/pittools-link list | grep SDRW-08D2S-U
 "$command" --version
 
 # Running it must not have changed the app, or it would no longer open

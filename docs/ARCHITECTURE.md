@@ -1,4 +1,4 @@
-# How PitGlyph works
+# How Pit Tools works
 
 For developers. If you want to know what the numbers mean, see [results.md](results.md).
 
@@ -35,7 +35,7 @@ up the underlying error and says so.
 
 ### Holding the drive
 
-Step 4 fails while the disc is mounted, so PitGlyph unmounts it first. When a
+Step 4 fails while the disc is mounted, so Pit Tools unmounts it first. When a
 program releases the drive, macOS sees the disc again and mounts it. A test
 therefore has to keep one connection from start to finish, which is what
 `macscsi --session` is for: commands in on stdin, replies out on stdout.
@@ -57,21 +57,21 @@ is installed, and says that it did.
 | File | What it does |
 |---|---|
 | `src/macscsi.c` | Talks to IOKit. Lists drives and sends commands |
-| `src/pitglyph/mmc.py` | Builds commands and decodes replies. No I/O |
-| `src/pitglyph/drive.py` | Chooses a drive, unmounts, and holds the connection |
-| `src/pitglyph/info.py` | Drive and disc details |
-| `src/pitglyph/drivers.py` | Getting error counts from each family of drives |
-| `src/pitglyph/scan.py` | Reading error counts and jitter across a disc, and grading it |
-| `src/pitglyph/check.py` | Trying everything once, and noting what the drive answered |
-| `src/pitglyph/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
-| `src/pitglyph/blank.py` | Focus and tracking errors on a blank disc |
-| `src/pitglyph/files.py` | Which files are on a disc, and which of them are on bad spots |
-| `src/pitglyph/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
-| `src/pitglyph/burn.py` | Disc images, choosing a speed, simulated writes, and handing over to `cdrecord` |
-| `src/pitglyph/picture.py` | Turns readings into what a chart can show, while they arrive |
-| `src/pitglyph/report.py` | Judges, saves and loads results |
-| `src/pitglyph/pages.py` | Draws the web pages |
-| `src/pitglyph/cli.py` | The commands |
+| `src/pittools/mmc.py` | Builds commands and decodes replies. No I/O |
+| `src/pittools/drive.py` | Chooses a drive, unmounts, and holds the connection |
+| `src/pittools/info.py` | Drive and disc details |
+| `src/pittools/drivers.py` | Getting error counts from each family of drives |
+| `src/pittools/scan.py` | Reading error counts and jitter across a disc, and grading it |
+| `src/pittools/check.py` | Trying everything once, and noting what the drive answered |
+| `src/pittools/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
+| `src/pittools/blank.py` | Focus and tracking errors on a blank disc |
+| `src/pittools/files.py` | Which files are on a disc, and which of them are on bad spots |
+| `src/pittools/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
+| `src/pittools/burn.py` | Disc images, choosing a speed, simulated writes, and handing over to `cdrecord` |
+| `src/pittools/picture.py` | Turns readings into what a chart can show, while they arrive |
+| `src/pittools/report.py` | Judges, saves and loads results |
+| `src/pittools/pages.py` | Draws the web pages |
+| `src/pittools/cli.py` | The commands |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
 
@@ -84,9 +84,9 @@ exactly as it did live. Stop sends SIGINT.
 
 The downloaded app carries its own Python. One built with `make app` uses the Python 3
 that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
-python.org. Results are kept in `~/Library/Application Support/PitGlyph/Scans`.
+python.org. Results are kept in `~/Library/Application Support/Pit Tools/Scans`.
 
-`make app-test` starts the app with `PITGLYPH_TOUR` set. It then runs every test
+`make app-test` starts the app with `PITTOOLS_TOUR` set. It then runs every test
 on the simulated drive, stops one halfway, erases and burns a disc, opens a saved
 result, takes a picture of each screen, and fails if anything went wrong.
 
@@ -113,7 +113,7 @@ every time. So a family only counts if the second reading comes from further on.
 | Lite-On, older, CDs only | names that Lite-On made drives for | `DF A3`, `DF A0`, `DF 82`, `DF 97`, around ordinary reads | The computer |
 
 A maker's own commands only go to its own drives. `F3 0E` goes to any drive. It only
-reads, but some drives that do not know it may hang until they are unplugged. PitGlyph
+reads, but some drives that do not know it may hang until they are unplugged. Pit Tools
 says so if the drive never answers.
 
 The formats were learned from QPxTool's plug-ins, and for the older Lite-On and the
@@ -122,7 +122,7 @@ on real drives. The code here was written separately. Both are GPL and this proj
 Apache-2.0, so their code must not be copied in.
 
 Pioneer drives answer for DVDs as well. QPxTool scales those numbers by rough factors, and
-Pioneer's own manuals only say that the command is "vendor unique", so PitGlyph would not
+Pioneer's own manuals only say that the command is "vendor unique", so Pit Tools would not
 know what it is showing, and leaves them out.
 
 ### The Lite-On command
@@ -152,12 +152,12 @@ seven or eight. What this drive answered is in `tests/replies`.
 
 Beta is in bytes 10-11, in tenths of a percent, and can be negative. Bytes 12-13 are a
 number that falls as jitter rises. QPxTool turns it into percent with 32 - 0.024 x number
-on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. PitGlyph does the
+on DVDs, and 36 - 0.024 x number on CDs, for drives up to the PX-716. Pit Tools does the
 same and saves the number itself too. Nobody has checked it against a known disc.
 
 **Lite-On** drives can measure jitter, but their command has never been published. OptiScan
 asks for it on CDs with `DF 1B A1` and `DF 1B A2`, or `DF 1B 80`, and calls the meaning of
-the answers provisional. `pitglyph check --untested` sends the same commands at six places
+the answers provisional. `pittools check --untested` sends the same commands at six places
 and saves the answers without showing them as jitter. Comparing them with a drive or
 program that is known to be right would settle it.
 
@@ -179,7 +179,7 @@ has `sampled`, and no totals.
 ## Blank discs
 
 `blank.py` has a class for each maker. The commands are the ones QPxTool sends. None has
-been tried on a real drive with PitGlyph, so the JSON file keeps some of the drive's
+been tried on a real drive with Pit Tools, so the JSON file keeps some of the drive's
 answers in `answers`.
 
 | Family | Commands |

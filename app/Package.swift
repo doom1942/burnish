@@ -5,7 +5,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "PitGlyph",
+    name: "PitTools",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "PitGlyph")]
+    targets: [.executableTarget(name: "PitTools")]
 )

@@ -458,7 +458,7 @@ final class AppModel: ObservableObject {
 
     func chooseFile() {
         let panel = NSOpenPanel()
-        panel.message = "Choose a saved PitGlyph result"
+        panel.message = "Choose a saved Pit Tools result"
         panel.directoryURL = Core.folder
         if panel.runModal() == .OK, let url = panel.url { open(url.path) }
     }
@@ -474,7 +474,7 @@ final class AppModel: ObservableObject {
         let picture = Self.picture()        // before the panel covers it
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "PitGlyph \(tab.rawValue.lowercased()).png"
+        panel.nameFieldStringValue = "Pit Tools \(tab.rawValue.lowercased()).png"
         if panel.runModal() == .OK, let url = panel.url { try? picture?.write(to: url) }
     }
 

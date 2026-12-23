@@ -1,7 +1,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""Tries everything PitGlyph can do with a drive, on a small scale, and says what works.
+"""Tries everything Pit Tools can do with a drive, on a small scale, and says what works.
 
 This is for drives that nobody has tried yet. The result also holds what the drive
 answered, so that a problem can be understood by someone who does not have it.
@@ -247,7 +247,7 @@ def run(session, drive, begin, tell, untested=False):
         rows.append([name, works, detail[:1].upper() + detail[1:]])
         tell(*rows[-1])
     try:
-        row("Direct connection", True, f"PitGlyph talks to the drive itself, on {computer()}")
+        row("Direct connection", True, f"Pit Tools talks to the drive itself, on {computer()}")
         for done, (name, step) in enumerate(steps):
             begin(name, done / len(steps))
             if done and not check.kind:

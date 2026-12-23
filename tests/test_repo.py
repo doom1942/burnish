@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from pitglyph import VERSION  # noqa: E402
+from pittools import VERSION  # noqa: E402
 
 FILES = [ROOT / name for name in subprocess.run(
     ["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT, stdout=subprocess.PIPE,
@@ -65,7 +65,7 @@ class TestRepository(unittest.TestCase):
                 self.assertIn("SPDX-License-Identifier: Apache-2.0", file.read_text(encoding="utf-8")[:1500])
 
     def test_forms_have_the_fields_that_the_app_fills_in(self):
-        source = (ROOT / "app/Sources/PitGlyph/Help.swift").read_text(encoding="utf-8")
+        source = (ROOT / "app/Sources/PitTools/Help.swift").read_text(encoding="utf-8")
         for form in ("bug", "drive"):
             page = (ROOT / f".github/ISSUE_TEMPLATE/{form}.yml").read_text(encoding="utf-8")
             fields = set(re.findall(r"^    id: (\w+)$", page, re.M))

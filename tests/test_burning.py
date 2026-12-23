@@ -1,4 +1,4 @@
-# PitGlyph tests: burning, erasing, blank discs, quick scans and the files on a disc.
+# Pit Tools tests: burning, erasing, blank discs, quick scans and the files on a disc.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -24,10 +24,10 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_pitglyph import DVD, SRC, Simulated, connect  # noqa: E402
+from test_pittools import DVD, SRC, Simulated, connect  # noqa: E402
 
-from pitglyph import blank, burn, drive, files, info, mmc, report, scan, writer  # noqa: E402
-from pitglyph.picture import COLUMNS, ScanPicture  # noqa: E402
+from pittools import blank, burn, drive, files, info, mmc, report, scan, writer  # noqa: E402
+from pittools.picture import COLUMNS, ScanPicture  # noqa: E402
 
 EVERY_KIND = ("cd", "cdrw", "dvd-r", "dvd-rdl", "dvd", "dvd+r", "dvd+rw")
 
@@ -223,7 +223,7 @@ class TestBurning(WithDisc):
         self.put_in("dvd", FAKE_PACE=4, FAKE_BLOCKS=16384)
         with open(self.image, "ab") as f:
             f.write(bytes(20_000_000))
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "burn", self.image, "--yes", "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes", "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":
@@ -404,7 +404,7 @@ class TestBurning(WithDisc):
         self.put_in("dvd", FAKE_PACE=4, FAKE_BLOCKS=65536)
         with open(self.image, "ab") as f:
             f.write(bytes(60_000_000))
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "burn", self.image, "--yes", "--events",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes", "--events",
                               "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
         for line in p.stdout:
             if json.loads(line)["event"] == "progress":
@@ -476,7 +476,7 @@ class TestErasing(WithDisc):
     def test_an_erase_goes_on_without_the_program(self):
         self.fill()
         self.put_in("dvd", FAKE_PACE=20)            # so that it takes half a minute
-        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), "erase", "--type", "full", "--yes",
+        p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), "erase", "--type", "full", "--yes",
                               "--events"], stdout=subprocess.PIPE, text=True)
         shares = []
         for line in p.stdout:
@@ -574,7 +574,7 @@ class TestRealCdrecord(WithDisc):
                 os.remove(self.disc)
             self.put_in(kind, RSH=os.path.join(HERE, "rscsi.py"))
             with self.subTest(kind):
-                burned = subprocess.run([sys.executable, os.path.join(SRC, "pitglyph.py"), "burn", self.image, "--yes",
+                burned = subprocess.run([sys.executable, os.path.join(SRC, "pittools.py"), "burn", self.image, "--yes",
                                          "--with", "cdrecord", "--speed", "4", "--cdrecord-dev", "REMOTE:here:0,0,0"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                         timeout=120, check=False)

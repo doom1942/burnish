@@ -1,18 +1,18 @@
 # The command line
 
-The app contains the `pitglyph` command. To use it from anywhere:
+The app contains the `pittools` command. To use it from anywhere:
 
 ```sh
-sudo ln -s /Applications/PitGlyph.app/Contents/Resources/bin/pitglyph /usr/local/bin/pitglyph
+sudo ln -s "/Applications/Pit Tools.app/Contents/Resources/bin/pittools" /usr/local/bin/pittools
 ```
 
 From a copy of the source, run `make` once, then use
-`python3 src/pitglyph.py` in place of `pitglyph`.
+`python3 src/pittools.py` in place of `pittools`.
 
 ## Which drive
 
 If one drive is connected you never have to name it. With more, add the name of the
-disc, such as `disk5`. `pitglyph list` shows them. PitGlyph refuses to guess.
+disc, such as `disk5`. `pittools list` shows them. Pit Tools refuses to guess.
 
 macOS holds on to a disc while it is mounted. `--unmount` takes it away first. The
 disc stays in the drive, and macOS usually mounts it again afterwards.
@@ -33,13 +33,13 @@ None of these change the disc.
 | `image` | What is in a disc image, and whether it can be burned |
 
 ```sh
-pitglyph info --unmount
-pitglyph check --unmount
-pitglyph quality --unmount
-pitglyph quality --unmount --quick                # 360 places, in a few minutes
-pitglyph quality --unmount --speed 8 --mb 500     # at 8x, the first 500 MB only
-pitglyph quality --unmount --probe-only           # can this drive do it at all?
-pitglyph surface --unmount --iso disc.iso         # check against the image you burned
+pittools info --unmount
+pittools check --unmount
+pittools quality --unmount
+pittools quality --unmount --quick                # 360 places, in a few minutes
+pittools quality --unmount --speed 8 --mb 500     # at 8x, the first 500 MB only
+pittools quality --unmount --probe-only           # can this drive do it at all?
+pittools surface --unmount --iso disc.iso         # check against the image you burned
 ```
 
 Each test saves a web page with graphs, the readings as CSV, and a summary as JSON.
@@ -47,7 +47,7 @@ Each test saves a web page with graphs, the readings as CSV, and a summary as JS
 
 If `quality` or `surface` finds bad spots, it lists the files that are on them.
 
-`pitglyph <command> --help` lists every option.
+`pittools <command> --help` lists every option.
 
 The JSON file from `check` also holds each command and what the drive answered, which is
 what a developer needs to find out why something fails. The drive's serial number and the
@@ -59,9 +59,9 @@ program uses and nobody has confirmed. If the drive hangs, unplug it and plug it
 ## Saved results
 
 ```sh
-pitglyph compare first.json second.json     # up to four scans on one graph
-pitglyph show scan.json                     # a summary
-pitglyph report scan.json                   # draw the web page again
+pittools compare first.json second.json     # up to four scans on one graph
+pittools show scan.json                     # a summary
+pittools report scan.json                   # draw the web page again
 ```
 
 ## Erasing and burning
@@ -69,12 +69,12 @@ pitglyph report scan.json                   # draw the web page again
 These change the disc, so they need `--yes`.
 
 ```sh
-pitglyph burn disc.iso --yes                       # as fast as the disc allows, then a quick scan
-pitglyph burn disc.iso --speed 4 --after full --yes
-pitglyph burn disc.iso --erase --yes               # replace what is on a rewritable disc
-pitglyph erase --yes                               # a CD-RW or DVD-RW, in about a minute
-pitglyph erase --type full --yes                   # all of it, which takes as long as filling it
-pitglyph writetest                                 # simulated writes, on a blank disc
+pittools burn disc.iso --yes                       # as fast as the disc allows, then a quick scan
+pittools burn disc.iso --speed 4 --after full --yes
+pittools burn disc.iso --erase --yes               # replace what is on a rewritable disc
+pittools erase --yes                               # a CD-RW or DVD-RW, in about a minute
+pittools erase --type full --yes                   # all of it, which takes as long as filling it
+pittools writetest                                 # simulated writes, on a blank disc
 ```
 
 `burn` takes plain disc images: `.iso`, `.cdr`, and `.img` or `.dmg` files that are not
@@ -89,9 +89,9 @@ folder.
 | `--after` | `quick`, `full`, `compare` (with the image, byte for byte) or `none`. A drive without error counts compares |
 | `--simulate` | Goes through all of it with the laser on low. For CD-R, CD-RW, DVD-R and DVD-RW |
 | `--layer-break` | How many sectors go on the first layer of a DVD+R DL. Without it, half |
-| `--with cdrecord` | Has `cdrecord` burn it, or `growisofs`. They know Blu-ray discs too, which PitGlyph does not |
+| `--with cdrecord` | Has `cdrecord` burn it, or `growisofs`. They know Blu-ray discs too, which Pit Tools does not |
 
-A disc that can only be written once has to be blank. PitGlyph always finishes a disc, so
+A disc that can only be written once has to be blank. Pit Tools always finishes a disc, so
 nothing can be added to it later. Nothing stops a drive that is erasing. After Ctrl-C it
 goes on by itself.
 
@@ -116,4 +116,4 @@ macscsi --device disk5 --cdb 000000000000 --dir none     # TEST UNIT READY
 macscsi --device disk5 --cdb 120000002400 --alloc 36     # INQUIRY
 ```
 
-It is in `PitGlyph.app/Contents/MacOS`, or in `build` after running `make`.
+It is in `Pit Tools.app/Contents/MacOS`, or in `build` after running `make`.

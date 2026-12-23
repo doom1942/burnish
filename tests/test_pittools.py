@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PitGlyph tests.
+# Pit Tools tests.
 #
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -31,8 +31,8 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "src")
 sys.path.insert(0, SRC)
-from pitglyph import bench, check, cli, drive, drivers, info, mmc, pages, report, scan  # noqa: E402
-from pitglyph.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
+from pittools import bench, check, cli, drive, drivers, info, mmc, pages, report, scan  # noqa: E402
+from pittools.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
 
 FAKE = os.environ.get("MACSCSI_FAKE", os.path.join(HERE, "..", "build", "macscsi-fake"))
 DVD, CD, BD = scan.KINDS["dvd"], scan.KINDS["cd"], scan.KINDS["bd"]
@@ -989,7 +989,7 @@ class TestSavedResults(Simulated):
         path = os.path.join(self.folder, "notes.csv")
         with open(path, "w", encoding="utf-8") as f:
             f.write("a,b\n1,2\n")
-        self.assertIn("not a saved PitGlyph result", self.cli("show", path)[2])
+        self.assertIn("not a saved Pit Tools result", self.cli("show", path)[2])
 
 
 class TestEvents(Simulated):
@@ -1093,7 +1093,7 @@ class TestEvents(Simulated):
         self.use(FAKE_PACE=8)
         for test, stop in (("quality", signal.SIGINT), ("quality", signal.SIGTERM), ("benchmark", signal.SIGINT)):
             with self.subTest(test=test, stop=stop):
-                p = subprocess.Popen([sys.executable, os.path.join(SRC, "pitglyph.py"), test, "--events",
+                p = subprocess.Popen([sys.executable, os.path.join(SRC, "pittools.py"), test, "--events",
                                       "--out-dir", self.folder], stdout=subprocess.PIPE, text=True)
                 for line in p.stdout:
                     if json.loads(line)["event"] == "progress":

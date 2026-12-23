@@ -151,7 +151,7 @@ def panel(info):
 
 
 def as_text(info):
-    """The panel `pitglyph info` prints."""
+    """The panel `pittools info` prints."""
     rows = panel(info)
     lines = [f"{label:16} {value}" for label, value in rows["drive"] + rows["disc"]]
     if info["profiles"]:

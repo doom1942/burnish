@@ -11,7 +11,7 @@ from pathlib import Path
 INSTALL = """
 ## Installing
 
-Download **PitGlyph.dmg**, open it, and drag PitGlyph into Applications. It needs macOS 13
+Download **PitTools.dmg**, open it, and drag Pit Tools into Applications. It needs macOS 13
 or later and runs on Intel and Apple Silicon.
 
 The first time you open it, macOS says that Apple could not verify it. Click **Done**. Then

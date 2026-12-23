@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: PitGlyph version
-      description: In the app, PitGlyph > About PitGlyph.
+      label: Pit Tools version
+      description: In the app, Pit Tools > About Pit Tools.
       placeholder: 0.4.0
     validations:
       required: true

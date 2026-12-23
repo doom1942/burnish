@@ -34,7 +34,7 @@ def describe(path):
     "note"}. Raises DriveError if burning it would only waste a disc."""
     name = os.path.basename(path)
     if os.path.isdir(path):
-        raise DriveError(f"{name} is a folder. PitGlyph burns disc images. To make one from a folder, run: "
+        raise DriveError(f"{name} is a folder. Pit Tools burns disc images. To make one from a folder, run: "
                          "hdiutil makehybrid -udf -iso -joliet -o IMAGE.iso FOLDER")
     try:
         size = os.path.getsize(path)
@@ -54,17 +54,17 @@ def _describe(f, name, size):
                          "plain one first: hdiutil convert IMAGE.dmg -format UDTO -o IMAGE")
     f.seek(0)
     if f.read(12) == b"\0" + b"\xff" * 10 + b"\0":
-        raise DriveError(f"{name} is a raw CD image, with 2,352 bytes in every sector. PitGlyph burns plain images, "
+        raise DriveError(f"{name} is a raw CD image, with 2,352 bytes in every sector. Pit Tools burns plain images, "
                          "with 2,048. Convert it to an .iso first.")
     tree = files.read_tree(files.ImageReader(f), -(-size // mmc.SECTOR))
     if not tree and ending in OTHER_KINDS:
-        raise DriveError(f"{name} is not a plain disc image. PitGlyph burns .iso, .cdr, .img and .dmg images "
+        raise DriveError(f"{name} is not a plain disc image. Pit Tools burns .iso, .cdr, .img and .dmg images "
                          "that are not compressed.")
     known = tree or _apple(f, size)
     return {"name": name, "size": size, "sectors": -(-size // mmc.SECTOR),
             "label": tree.label if tree else "", "system": tree.system if tree else "",
             "count": len(tree.files) if tree else None,
-            "note": None if known else "PitGlyph does not recognise what is in this file. If it is not a disc "
+            "note": None if known else "Pit Tools does not recognise what is in this file. If it is not a disc "
                                        "image, the disc will not be readable."}
 
 

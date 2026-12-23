@@ -102,7 +102,7 @@ extension AppModel {
         if replaces {
             advice.append("Everything on the disc will be lost.")
         } else if !plan.target.exists {
-            advice.append("PitGlyph could not see what is on the disc. If it can be erased, everything on it will be lost.")
+            advice.append("Pit Tools could not see what is on the disc. If it can be erased, everything on it will be lost.")
         } else if !plan.target.erasable.bool, plan.kind != "DVD+RW" {
             advice.append("This disc can only be burned once.")
         }

@@ -31,15 +31,15 @@ struct JSON {
 /// The command line tool inside the app. All reading, measuring and judging
 /// happens there. docs/ARCHITECTURE.md describes the events it prints.
 enum Core {
-    static let script = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/core/pitglyph.py")
+    static let script = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/core/pittools.py")
     static let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/macscsi")
 
     /// Where results are saved. The self-check keeps its own away from real ones.
     static let folder: URL = {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let tour = ProcessInfo.processInfo.environment["PITGLYPH_TOUR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let tour = ProcessInfo.processInfo.environment["PITTOOLS_TOUR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         let folder = tour?.appendingPathComponent("scans", isDirectory: true)
-            ?? support.appendingPathComponent("PitGlyph/Scans", isDirectory: true)
+            ?? support.appendingPathComponent("Pit Tools/Scans", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }()
@@ -48,7 +48,7 @@ enum Core {
     /// whichever is on this Mac. /usr/bin/python3 is left out on purpose: without
     /// Apple's tools installed, running it only opens a dialogue.
     static let python: String? = [
-        ProcessInfo.processInfo.environment["PITGLYPH_PYTHON"],
+        ProcessInfo.processInfo.environment["PITTOOLS_PYTHON"],
         Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/python/bin/python3").path,
         "/Library/Developer/CommandLineTools/usr/bin/python3",
         "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
@@ -68,7 +68,7 @@ enum Core {
 
     struct NoPython: LocalizedError {
         var errorDescription: String? {
-            "PitGlyph needs Python 3, which comes with Apple's Command Line Tools. "
+            "Pit Tools needs Python 3, which comes with Apple's Command Line Tools. "
                 + "To install them, run this in Terminal: xcode-select --install"
         }
     }

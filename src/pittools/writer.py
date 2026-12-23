@@ -61,7 +61,7 @@ def target(disc):
               "erasable": profile in ERASABLE, "erases_first": profile in ERASABLE and not blank,
               "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None}
     if disc["kind"] == "bd" and profile != 0x40:
-        result["problem"] = "PitGlyph cannot burn Blu-ray discs yet"
+        result["problem"] = "Pit Tools cannot burn Blu-ray discs yet"
     elif profile not in BURNABLE:
         result["problem"] = f"a {name} cannot be burned"
     elif profile not in ERASABLE | {DVD_PLUS_RW} and not blank:

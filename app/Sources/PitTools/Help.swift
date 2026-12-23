@@ -98,7 +98,7 @@ enum Updates {
                 guard let tag = release.tag_name.string else { throw URLError(.badServerResponse) }
                 let newest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
                 if newest.compare(Help.version, options: .numeric) == .orderedDescending {
-                    alert.messageText = "PitGlyph \(newest) is available"
+                    alert.messageText = "Pit Tools \(newest) is available"
                     alert.informativeText = "You have \(Help.version)."
                     alert.addButton(withTitle: "Show the Download")
                     alert.addButton(withTitle: "Not Now")
@@ -107,7 +107,7 @@ enum Updates {
                     }
                     return
                 }
-                alert.messageText = "PitGlyph is up to date"
+                alert.messageText = "Pit Tools is up to date"
                 alert.informativeText = "\(Help.version) is the newest version."
             } catch {
                 alert.messageText = "Could not check for updates"

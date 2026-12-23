@@ -9,7 +9,7 @@ import AppKit
 @MainActor
 enum Tour {
     static func beginIfAsked() {
-        guard let folder = ProcessInfo.processInfo.environment["PITGLYPH_TOUR"] else { return }
+        guard let folder = ProcessInfo.processInfo.environment["PITTOOLS_TOUR"] else { return }
         Task {
             let failures = await walk(URL(fileURLWithPath: folder, isDirectory: true))
             for failure in failures { print("FAILED: \(failure)") }
@@ -36,7 +36,7 @@ enum Tour {
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
-        let image = ProcessInfo.processInfo.environment["PITGLYPH_TOUR_IMAGE"].map { URL(fileURLWithPath: $0) }
+        let image = ProcessInfo.processInfo.environment["PITTOOLS_TOUR_IMAGE"].map { URL(fileURLWithPath: $0) }
         if !given.isEmpty, let image { model.useBurnImage(image) }
         for result in given {
             model.open(result.id)

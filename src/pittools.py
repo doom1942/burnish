@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PitGlyph - Nero DiscSpeed / KProbe-style optical drive diagnostics for macOS.
+# Pit Tools - Nero DiscSpeed / KProbe-style optical drive diagnostics for macOS.
 #
 # Copyright 2026 Lance D'Souza
 #
@@ -16,11 +16,11 @@
 # limitations under the License.
 #
 # SPDX-License-Identifier: Apache-2.0
-"""Starts PitGlyph. The code is in the pitglyph folder next to this file."""
+"""Starts Pit Tools. The code is in the pittools folder next to this file."""
 
 import sys
 
-from pitglyph.cli import main
+from pittools.cli import main
 
 if __name__ == "__main__":
     sys.exit(main())
