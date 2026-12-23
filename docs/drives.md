@@ -78,11 +78,19 @@ Newer drives often make every DVD+R a DVD-ROM without being told, and refuse the
 None of these commands has been tried on a real drive with Pit Tools yet, except that the
 ASUS below refuses the one for Lite-On.
 
+## Drives with burn switches
+
+[Tuning](tuning.md#the-drives-own-switches) says what they do.
+
+| Made by | Models |
+|---|---|
+| Lite-On | The ASUS SDRW-08D2S-U below has them. Others of the same age may. Disc info lists them under Drive |
+
 ## What has been tried
 
 | Drive | Firmware | Connection | What works |
 |---|---|---|---|
-| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | Disc quality has scanned a whole DVD+R, and Pit Tools is [tested against what it answers](../tests/replies). The commands that PitBurn sends have erased and burned a DVD-RW and burned a DVD+R on it, sent by another program, and the DVD+R became a DVD-ROM. PitBurn itself, quick scans and the check of a blank disc have not been tried on it yet. [Read speed and surface](../examples/sample-transfer-report.html) worked by `/dev/rdisk` with version 0.1.0 |
+| ASUS SDRW-08D2S-U, made by Lite-On | BA01 | USB `1c6b:a223` | Disc quality has scanned a whole DVD+R, and Pit Tools is [tested against what it answers](../tests/replies). The commands that PitBurn sends have erased and burned a DVD-RW and burned a DVD+R on it, sent by another program, and the DVD+R became a DVD-ROM. The same program has made a test burn of a DVD-RW on it, counted errors on a disc that was not finished, and flipped its burn switches. PitBurn and PitForge themselves, burns that check themselves, quick scans and the check of a blank disc have not been tried on it yet. [Read speed and surface](../examples/sample-transfer-report.html) worked by `/dev/rdisk` with version 0.1.0 |
 
 ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one you have:
 `1c6b` is Lite-On and `152e` is LG.
@@ -104,6 +112,7 @@ ASUS sold the SDRW-08D2S-U with an LG inside too. The USB number shows which one
 | Copy and compare | S | S | S |
 | Erase | S | S | |
 | Burn | S | S | |
+| Test burns, and burns that check themselves | | S | |
 
 ## What is missing
 

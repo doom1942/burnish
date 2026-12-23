@@ -24,21 +24,22 @@ Pit Tools cannot burn music CDs, or CDs with more than one track, yet.
 
 ## Getting a good disc
 
-1. **Burn one, and scan it.** How good a disc is depends on the drive, the brand of disc and
-   the speed together. Pit Tools does a quick scan after each burn unless you turn it off.
-2. **Then change one thing** and burn another of the same brand: the speed first. The
-   slowest speed is often not the best one. Two to four scans fit on one graph in Results.
-3. **Compare every byte.** This is on unless you turn it off. It takes about as long as
-   playing the whole disc at full speed.
-4. **Good blanks matter most.** Disc info shows who really made a disc, which can be another
+1. **Good blanks matter most.** Disc info shows who really made a disc, which can be another
    company than the one on the box.
+2. **Find out the best speed.** The slowest one is often not it. A [test burn](tuning.md#test-burns)
+   compares them all on one disc, and Burn uses what it finds.
+3. **Look at the scan.** Pit Tools does a quick one after each burn unless you turn it off.
+   Two to four scans fit on one graph in Results.
+4. **Compare every byte.** This is on unless you turn it off. It takes about as long as
+   reading the whole disc at full speed.
 
 ## The settings
 
 | Setting | |
 |---|---|
-| Speed | The fastest it may go. Pit Tools offers what the drive says it can do with this disc |
+| Speed | The fastest it may go. Pit Tools offers what the drive says it can do with this disc, and what a [test burn](tuning.md) found best |
 | Copies | One disc after the other. The drive opens after each, and the next one starts by itself once a blank disc is in. A disc with something on it is never touched |
+| Check itself on the way | Counts errors every 400 MB, and goes on slower if there are too many. For DVD+R and DVD+RW. [More about it](tuning.md#burns-that-check-themselves) |
 | Afterwards | Counts the errors on the new disc. A quick scan looks at 360 places, a full one at everything. A drive that cannot count errors compares instead |
 | Compare every byte | Reads the disc and compares it with what was burned |
 | Eject when it is done | Opens the drive when everything is over |
@@ -52,6 +53,7 @@ Pit Tools cannot burn music CDs, or CDs with more than one track, yet.
 | Test run | Goes through everything with the laser on low, so nothing is written. It needs a blank CD-R, CD-RW, DVD-R or DVD-RW. DVD+R and DVD+RW have no such mode |
 | Book type | What a DVD+R calls itself. Some old players only take a disc that says it is a DVD-ROM |
 | Layer 1 | For two layers: how many sectors go on the first one. With 0, Pit Tools chooses. A film goes on with a new scene, and anything else is split in half |
+| SmartBurn off, Switch A, B and C | [The drive's own switches](tuning.md#the-drives-own-switches). They only show up if it has them |
 
 **About the book type.** Every maker has its own command for it. Pit Tools knows those of
 Lite-On, LG, Plextor, BenQ and Ricoh, and first makes sure which kind of drive it is. Many

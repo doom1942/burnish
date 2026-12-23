@@ -411,7 +411,7 @@ struct BurnView: View {
         .frame(maxHeight: 200)
         if !shown.scores.isEmpty {
             Plot(names: [.init(text: "Checked on the way", colour: Ink.second)], note: "error score. 100 is about the limit",
-                 marks: [.line(shown.scores, Ink.second)], floor: 101, limit: 100, linesUp: true,
+                 marks: [.line(shown.scores, Ink.second)], floor: 101, linesUp: true, limit: 100,
                  ticks: Plot.sizes(sectors: shown.end)) { column in
                 guard let score = shown.scores[column] else { return [] }
                 return ["error score \(Int(score.rounded()))", Plot.place(column, sectors: shown.end)]

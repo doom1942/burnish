@@ -3,6 +3,25 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.9.0 (23 December 2026)
+
+**PitForge** is the third part of Pit Tools. It finds out how your drive burns a kind of disc
+best.
+
+- **Test burn** fills one DVD with stripes at different speeds, counts the errors in each, and
+  says which speed suits this kind of disc. It only calls a speed better if that is no
+  coincidence. Several test burns of the same kind of disc add up.
+- **Burn uses what it finds.** It chooses the best known speed by itself as soon as such a
+  disc is in the drive. Best settings lists what is known so far.
+- **Burns can check themselves.** Every 400 MB, the drive counts the errors in what it has just
+  burned, and the burn goes on slower if there are too many. For DVD+R and DVD+RW.
+- **Hidden burn switches.** Some Lite-On drives have four, and one of them is SmartBurn. Burn
+  shows them under Advanced, and a test burn can try each of them.
+- Nobody has tried this on a real drive with Pit Tools yet. The program that it comes from has
+  made one test burn, of a DVD-RW.
+- On the command line, there are `tune` and `learned`, and `burn` has `--speed best`,
+  `--careful` and `--switches`.
+
 ## 0.8.0 (23 December 2026)
 
 PitGlyph is now **Pit Tools**. It has two parts: **PitBurn** burns, copies and compares

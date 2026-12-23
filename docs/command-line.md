@@ -37,11 +37,13 @@ pittools eject --unmount
 pittools writetest                                 # simulated writes, on a blank disc
 ```
 
-[Burning](burning.md) says which images it takes, and what each setting is for.
+[Burning](burning.md) says which images it takes, and what each setting is for. `burn` goes at
+full speed unless told otherwise, also if a test burn has found a better one.
 
 | Option of `burn` | What it does |
 |---|---|
-| `--speed` | The fastest it may go, in x |
+| `--speed` | The fastest it may go, in x, or `best` for what test burns found |
+| `--careful` | Counts errors every 400 MB, and goes on slower if there are too many. For DVD+R and DVD+RW |
 | `--erase` | Erases a CD-RW or DVD-RW first, or writes over a DVD+RW. Without it, a disc with something on it is left alone |
 | `--compare` | Then compares every byte of the disc with what was burned |
 | `--after` | `quick`, `full` or `none`: the scan that comes next. A drive without error counts compares instead |
@@ -52,6 +54,7 @@ pittools writetest                                 # simulated writes, on a blan
 | `--paths-from` | A file with more paths, each ending in a zero byte, as `find -print0` gives |
 | `--simulate` | Goes through all of it with the laser on low. For blank CD-R, CD-RW, DVD-R and DVD-RW discs |
 | `--book-type` | `rom` has a DVD+R call itself a DVD-ROM, `own` what it really is |
+| `--switches` | [Switches of the drive](tuning.md#the-drives-own-switches) to have on for this burn: `a`, `b`, `c` or `smartburn-off`, with commas in between |
 | `--no-calibrate` | Does not have the drive set its laser first |
 | `--no-underrun-protection` | Spoils the disc if the data does not come in time, and does not pause |
 | `--layer-break` | How many sectors go on the first layer of a DVD+R DL |
@@ -67,6 +70,23 @@ burn, with `--compare`.
 `writetest` keeps the laser at low power, so nothing is written. It shows the fastest
 speed at which your computer and drive keep up. To see how good a real burn at that
 speed is, burn a disc and scan it.
+
+## Test burns
+
+[Tuning](tuning.md) says what they are for. `tune` uses up the disc, so it needs `--yes`.
+
+```sh
+pittools tune --yes                                # the four fastest speeds
+pittools tune --speeds 8,6,4 --try-switches --yes  # these, and each burn switch of the drive
+pittools tune --erase --yes                        # replace what is on a rewritable disc
+pittools learned                                   # what is known so far
+pittools burn disc.iso --speed best --careful --yes
+```
+
+The results are saved with those of the app, in `~/Library/Application Support/Pit Tools/Results`,
+because that is where `burn` looks. `--out-dir` or `PITTOOLS_RESULTS` changes that. `tune`
+first wants to find a scan of a DVD in the same drive there, which shows that the drive counts
+errors. `--untested` does without.
 
 ## Tests
 
