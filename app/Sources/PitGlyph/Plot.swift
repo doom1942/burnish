@@ -53,9 +53,13 @@ struct Plot: View {
     var marks: [Marks] = []
     /// The lowest the top of the scale can be.
     var floor = 4.0
+    /// The top of the scale, if that is always the same.
+    var ceiling: Double?
     var unit = ""
     /// What one unit on the left is worth on the right, if there is a right scale.
     var right: Double?
+    /// Leaves the room of a right scale empty, to line up with a graph that has one.
+    var linesUp = false
     var limit: Double?
     /// Columns to mark because something in them could not be read.
     var lost = Set<Int>()
@@ -105,6 +109,11 @@ struct Plot: View {
         }
     }
 
+    static func size(_ sectors: Double) -> String {
+        let bytes = sectors * 2048
+        return bytes >= 1e9 ? "\((bytes / 1e9).short) GB" : "\(Int((bytes / 1e6).rounded())) MB"
+    }
+
     /// Where a column is on the disc, in words.
     static func place(_ column: Int, sectors: Int) -> String {
         let sector = Int((Double(column) + 0.5) / Double(columns) * Double(sectors))
@@ -113,6 +122,7 @@ struct Plot: View {
     }
 
     private var top: Double {
+        if let ceiling { return ceiling }
         var highest = floor
         for mark in marks {
             switch mark {
@@ -133,7 +143,7 @@ struct Plot: View {
     }
 
     private func area(_ size: CGSize) -> Area {
-        let beside = right == nil ? 16.0 : 50.0
+        let beside = right == nil && !linesUp ? 16.0 : 50.0
         return Area(minX: 48, maxX: max(Double(size.width) - beside, 49), minY: 34, maxY: max(Double(size.height) - 24, 35))
     }
 

@@ -15,7 +15,7 @@ struct PitGlyphApp: App {
             RootView()
                 .environmentObject(model)
                 .tint(Ink.accent)
-                .frame(minWidth: 980, minHeight: 660)
+                .frame(minWidth: 1120, minHeight: 660)
         }
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -35,12 +35,12 @@ struct PitGlyphApp: App {
                     .disabled(model.running != nil)
             }
             CommandMenu("Test") {
-                Button("Start") { model.start() }
+                Button(model.tab == .burn ? "Burn…" : "Start") { model.start() }
                     .keyboardShortcut("r")
                     .disabled(!model.canStart)
                 Button("Stop") { model.stop() }
                     .keyboardShortcut(".")
-                    .disabled(model.running == nil)
+                    .disabled(!model.canStop)
                 Button("Look for Drives") { model.refresh() }
                     .disabled(model.running != nil)
                 Divider()
@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A running test is stopped first, so that it is saved and lets go of the drive.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        AppModel.shared.stop { sender.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
+        guard AppModel.shared.mayQuit() else { return .terminateCancel }
+        return AppModel.shared.stop { sender.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
     }
 }

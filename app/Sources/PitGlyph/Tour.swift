@@ -36,13 +36,16 @@ enum Tour {
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
+        let image = ProcessInfo.processInfo.environment["PITGLYPH_TOUR_IMAGE"].map { URL(fileURLWithPath: $0) }
+        if !given.isEmpty, let image { model.useBurnImage(image) }
         for result in given {
             model.open(result.id)
             let tab = Tab(test: result.test)
             _ = await wait(seconds: 20) { model.tab == tab && model.results[tab]?.report != nil }
-            await picture("given \(tab.rawValue.lowercased())", folder)
+            await picture("given \(result.test)", folder)
             model.results = [:]
         }
+        model.plan = BurnPlan()
 
         for (number, tab) in [Tab.info, .check, .quality, .benchmark, .surface].enumerated() {
             let name = "\(number + 1) \(tab.rawValue.lowercased())"
@@ -74,23 +77,84 @@ enum Tour {
         if model.results[.quality]?.record.stopped.string == nil { failures.append("a stopped scan was not saved") }
         await picture("6 stopped early", folder)
 
+        model.scanMegabytes = AppModel.quick
+        failures += await run("7 quick scan", folder) { $0.record.sampled.exists }
+        model.scanMegabytes = 0
+        if let image { failures += await burning(image, folder) }
+
         model.tab = .saved
-        await picture("7 saved", folder)
+        await picture("8 saved", folder)
         // What the Help menu would send, in the log for a person to look over
         print("Drive report: \(Help.driveReport()?.absoluteString ?? "nothing")")
         if Help.driveReport() == nil { failures.append("there was no drive report") }
 
         let made = model.saved.count - given.count
-        if made != 5 { failures.append("\(made) results were saved instead of 5") }
+        if made != 9 { failures.append("\(made) results were saved instead of 9") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {
             model.open(scan.id)
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)
         pointAtGraph()
-        await picture("8 opened again, dark", folder)
+        await picture("9 opened again, dark", folder)
         if model.tab != .quality { failures.append("a saved scan did not open") }
         try? AppModel.picture()?.write(to: folder.appendingPathComponent("9 as a saved picture.png"))
+        NSApp.appearance = nil
+        model.tab = .burn
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
+            let usual = window.frame
+            window.setFrame(CGRect(origin: usual.origin, size: window.minSize), display: true)
+            await picture("9 at its smallest", folder)
+            window.setFrame(usual, display: true)
+        }
+        model.tab = .quality
+        return failures
+    }
+
+    /// Runs what the open tab does, and makes sure that it gave what it should.
+    private static func run(_ name: String, _ folder: URL, worked: (Results) -> Bool) async -> [String] {
+        let model = AppModel.shared, tab = model.tab
+        model.start()
+        guard await wait(seconds: 180, until: { model.running == nil }) else {
+            model.stop()
+            return ["\(name): did not finish"]
+        }
+        await picture(name, folder)
+        let shown = model.results[tab] ?? Results()
+        return worked(shown) ? [] : ["\(name): \(shown.problem ?? shown.unsupported ?? "not as expected")"]
+    }
+
+    /// Erases the disc, checks it, burns an image on it and lets it be scanned.
+    private static func burning(_ image: URL, _ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .burn
+        if !(await wait(seconds: 30) { model.plan.disc != nil }) { failures.append("the drive was not asked about the disc") }
+        if !model.plan.target.erases_first.bool { failures.append("the disc does not seem to need erasing") }
+        await picture("7a burn, before anything", folder)
+        model.erase(whole: false)
+        _ = await wait(seconds: 60) { model.running == nil }
+        if model.results[.burn]?.erased != true { failures.append("the disc was not erased") }
+
+        model.tab = .quality
+        failures += await run("7b blank disc", folder) { $0.isBlankCheck && $0.report != nil }
+
+        model.tab = .burn
+        model.useBurnImage(image)
+        if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
+            failures.append("the image could not be burned: \(model.plan.problem ?? model.plan.target.problem.string ?? "no reason")")
+        }
+        await picture("7c burn, ready", folder)
+        model.burn(erasing: false)          // it has just been erased
+        _ = await wait(seconds: 60) { (model.results[.burn]?.share ?? 0) > 0.5 || model.running == nil }
+        await picture("7d burn, running", folder)
+        if !(await wait(seconds: 180) { model.running == nil }) { failures.append("the burn did not finish") }
+        await picture("7e burn, the scan after it", folder)
+        if model.tab != .quality || model.results[.quality]?.report == nil { failures.append("the new disc was not scanned") }
+        let burned = model.results[.burn] ?? Results()
+        if burned.report == nil || burned.record.stopped.exists { failures.append("burn: \(burned.problem ?? "not finished")") }
+        model.tab = .burn
+        await picture("7f burned", folder)
         return failures
     }
 

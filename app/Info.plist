@@ -30,5 +30,13 @@
 	<string>Copyright 2026 Lance D'Souza. Apache License 2.0.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>PitGlyph reads the disc in your drive to test it.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>PitGlyph reads the disc image you chose, to burn it or to compare a disc with it.</string>
 </dict>
 </plist>

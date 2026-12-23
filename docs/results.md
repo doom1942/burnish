@@ -36,6 +36,40 @@ are PitGlyph's own. A disc gets the best grade for which both of its numbers qua
 **Bad** means the drive could not read or correct the disc somewhere, whatever the
 counts are.
 
+### Quick scan
+
+A quick scan looks at 360 places spread evenly over the disc, and reads 16 ECC blocks at
+each of them on a DVD. That is about 4% of a full one. It is graded in the same way. It
+gives a good idea of a burn as a whole, because errors usually rise and fall slowly across
+a disc. A scratch or a small bad spot can lie between two places, so scan the whole disc
+before you trust it with something important.
+
+A disc with little on it is always scanned whole.
+
+### Files on bad spots
+
+If a scan or a surface test finds bad spots, PitGlyph reads the folders on the disc and
+says which files are on them.
+
+- **Unreadable**: the drive could not read part of this file.
+- **Over the limits**: it can be read, but the errors there are over the guideline.
+- **Needed a retry** and **slow**: from a surface test, and as in the table below.
+
+It knows ISO 9660 with its Joliet and Rock Ridge names, and UDF, which cover almost every
+data disc and film. It does not know discs that only have a Mac file system, or music CDs.
+
+### Blank discs
+
+A blank disc has no errors to count, but it does have a groove for the laser to follow.
+Lite-On, Plextor and BenQ drives can say how hard that is.
+
+- **Tracking errors** show how far the laser strays from the groove.
+- **Focus errors** show how far it is from being sharp.
+
+A disc that is off-centre, warped or badly made has more of both, and the errors usually
+rise towards the edge. The figures have no unit, and nobody has agreed on a limit. They
+only mean something next to those of another blank in the same drive.
+
 ### Jitter and beta
 
 A few drives can also measure how evenly the marks were burned. If yours can, the scan
@@ -52,6 +86,17 @@ goes on to measure 400 places. [Drives](drives.md#jitter) says which ones do.
 
 The drive reports a number of its own, so the percentages are estimates. They do not
 count towards the grade.
+
+## Burn
+
+- **Write speed** is measured from when the drive starts to write. Before that it works
+  out how to set its laser, which is **getting the laser ready**. Most drives pause a few
+  times on the way to do that again, so dips are normal.
+- **Drive buffer** is how much data was waiting in the drive. If it keeps running empty,
+  your computer or the disk with the image is too slow. The drive then stops and goes on
+  where it left off, so the disc is still fine.
+
+A burn that went smoothly can still give a bad disc. Only the scan afterwards tells.
 
 ## Drive check
 

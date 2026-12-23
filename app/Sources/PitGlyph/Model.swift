@@ -11,6 +11,7 @@ enum Tab: String, CaseIterable, Identifiable {
     case benchmark = "Benchmark"
     case quality = "Disc quality"
     case surface = "Surface"
+    case burn = "Burn"
     case info = "Disc info"
     case check = "Drive check"
     case saved = "Saved"
@@ -23,6 +24,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .benchmark: return "benchmark"
         case .quality: return "quality"
         case .surface: return "surface"
+        case .burn: return "burn"
         case .info: return "info"
         case .check: return "check"
         case .saved: return "show"
@@ -32,8 +34,9 @@ enum Tab: String, CaseIterable, Identifiable {
     /// Where a saved result belongs.
     init(test: String) {
         switch test {
-        case "quality": self = .quality
+        case "quality", "blank": self = .quality
         case "surface": self = .surface
+        case "burn": self = .burn
         case "check": self = .check
         default: self = .benchmark
         }
@@ -88,13 +91,19 @@ struct Results {
     var beta: [Int: Double] = [:]
     var spread: [Int: Double] = [:]     // how often each value of jitter came up, as bars
     var spreadTicks: [(share: Double, text: String)] = []
+    var buffer: [Int: Double] = [:]     // how full the drive's own buffer was during a burn
+    var tracking: [Int: Double] = [:]   // for a blank disc
+    var focus: [Int: Double] = [:]
     var checks: [JSON] = []             // [name, whether it works, details]
     var info = JSON(nil)
     var panel = JSON(nil)
     var report: String?
     var unsupported: String?
     var problem: String?
+    var erased = false
 
+    /// Whether these are the focus and tracking errors of a blank disc.
+    var isBlankCheck: Bool { record.test.string == "blank" }
     /// Sectors from one side of a chart to the other. A full DVD until known.
     var end: Int { record.end.int ?? 2_295_104 }
     /// MB/s at 1x for this kind of disc.
@@ -107,6 +116,7 @@ struct Results {
             record = event.record
         case "stage":
             stage = event.stage.string ?? ""
+            if ["erase", "prepare"].contains(stage) { share = 0 }
             if event.transfer.exists { transfer = event.transfer }
         case "progress":
             now = event
@@ -117,6 +127,9 @@ struct Results {
             Self.merge(event["rate"], into: &rate)
             Self.merge(event["jitter"], into: &jitter)
             Self.merge(event["beta"], into: &beta)
+            Self.merge(event["buffer"], into: &buffer)
+            Self.merge(event["tracking"], into: &tracking)
+            Self.merge(event["focus"], into: &focus)
             if event.spread.exists {
                 spread = [:]
                 Self.merge(event.spread.bars, into: &spread)
@@ -143,6 +156,8 @@ struct Results {
             unsupported = event.message.string
         case "error":
             problem = event.message.string
+        case "erased":
+            erased = true
         case "done":
             record = event.record
             report = event.paths.html.string
@@ -168,6 +183,7 @@ struct SavedResult: Identifiable {
     let disc: String
     let drive: String
     let verdict: String
+    let isQuick: Bool
 
     init?(_ url: URL) {
         guard let data = try? Data(contentsOf: url),
@@ -176,6 +192,7 @@ struct SavedResult: Identifiable {
         guard let kind = record.test.string else { return nil }
         id = url.path
         test = kind
+        isQuick = record.sampled.exists
         date = (record.date.string ?? "").replacingOccurrences(of: "T", with: " ")
         drive = record.drive.string ?? ""
         let type = record.disc.type.string ?? ""
@@ -184,8 +201,9 @@ struct SavedResult: Identifiable {
     }
 
     var testName: String {
-        ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark",
-         "transfer": "Read speed", "seek": "Seek time", "check": "Drive check"][test] ?? test
+        isQuick ? "Quick scan" :
+            ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark", "burn": "Burn", "blank": "Blank disc",
+             "transfer": "Read speed", "seek": "Seek time", "check": "Drive check"][test] ?? test
     }
 }
 
@@ -220,8 +238,11 @@ final class AppModel: ObservableObject {
 
     // What the next test should do. Zero means the usual.
     @Published var scanSpeed = 0
-    @Published var scanMegabytes = 0
+    @Published var scanMegabytes = 0        // or AppModel.quick
     @Published var image: URL?
+    @Published var plan = BurnPlan()
+
+    static let quick = -1
 
     private var run: Run?
     private var side: [Run] = []            // short runs that are not tests
@@ -238,7 +259,10 @@ final class AppModel: ObservableObject {
     func begin() {
         refresh()
         reloadSaved()
-        watcher = DiscWatcher { [weak self] in self?.refreshSoon() }
+        watcher = DiscWatcher { [weak self] in
+            if self?.running == nil { self?.plan.forgetDisc() }      // it may be another one of the same kind
+            self?.refreshSoon()
+        }
     }
 
     // MARK: drives
@@ -263,10 +287,14 @@ final class AppModel: ObservableObject {
             for drive in found where !self.drives.contains(drive) { self.say("Found \(drive.label)") }
             let before = self.disc
             self.drives = found
-            if self.disc != before { self.scanSpeed = 0 }      // the choice was for another disc
+            if self.disc != before {                            // the choices were for another disc
+                self.scanSpeed = 0
+                self.plan.forgetDisc()
+            }
             if !self.drives.contains(where: { $0.id == self.driveID }) {
                 self.driveID = self.drives.first?.id ?? ""
             }
+            if self.tab == .burn { self.lookAtDisc() }
         }
     }
 
@@ -275,53 +303,82 @@ final class AppModel: ObservableObject {
 
     // MARK: tests
 
-    var canStart: Bool { running == nil && !drives.isEmpty && tab != .saved }
+    var canStart: Bool {
+        running == nil && !drives.isEmpty && tab != .saved && (tab != .burn || plan.isReady)
+    }
 
     func start() {
         guard canStart else { return }
+        if tab == .burn { return askToBurn() }
         var arguments = [tab.command, driveID, "--unmount"]
         if tab != .info { arguments += ["--out-dir", Core.folder.path] }
         if tab == .quality {
             if scanSpeed > 0 { arguments += ["--speed", String(scanSpeed)] }
             if scanMegabytes > 0 { arguments += ["--mb", String(scanMegabytes)] }
+            if scanMegabytes == Self.quick { arguments += ["--quick"] }
         }
         if tab == .surface, let image { arguments += ["--iso", image.path] }
+        launch(tab, arguments, saying: "\(tab.rawValue) started")
+    }
 
-        let test = tab
+    /// Runs a test of the tool behind one of the tabs.
+    func launch(_ test: Tab, _ arguments: [String], saying what: String) {
         results[test] = Results()
         running = test
         stopping = false
-        say("\(test.rawValue) started")
-        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
-                                                      reason: "Testing a disc")
+        say(what)
+        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: what)
         do {
-            run = try Run(arguments, onEvent: { [weak self] in self?.take($0, in: test) },
-                          onEnd: { [weak self] in self?.ended(test, code: $0, errors: $1) })
+            run = try Run(arguments, onEvent: { [weak self] event in
+                guard let self, let test = self.running else { return }
+                self.take(event, in: test)
+            }, onEnd: { [weak self] code, errors in
+                self?.ended(self?.running ?? test, code: code, errors: errors)
+            })
         } catch {
             ended(test, code: 1, errors: error.localizedDescription)
         }
     }
 
+    /// Nothing stops a drive that is erasing, and stopping while it closes a disc would only spoil it.
+    var canStop: Bool {
+        guard let running, !stopping else { return false }
+        return running != .burn || !["erase", "close"].contains(results[.burn]?.stage ?? "")
+    }
+
     func stop() {
-        guard running != nil, !stopping else { return }
+        guard canStop, running != .burn || confirmStoppingBurn() else { return }
         stopping = true
         run?.stop()
     }
 
     private func take(_ event: JSON, in tab: Tab) {
+        if event.event.string == "next" {           // a burn goes on with a scan of the new disc
+            let next = Tab(test: event.test.string ?? "")
+            results[next] = Results()
+            running = next
+            if self.tab == tab { self.tab = next }
+            reloadSaved()
+            if whenIdle != nil {                    // the app is quitting, and the burn was all it waited for
+                stopping = true
+                run?.stop()
+            }
+            return
+        }
         var shown = results[tab] ?? Results()
         shown.take(event)
         results[tab] = shown
         switch event.event.string {
         case "log": say(event.text.string ?? "")
-        case "error", "unsupported": say(event.message.string?.sentence ?? "")
+        case "error": say(event.message.string?.sentence ?? "")
+        case "unsupported": say((event.message.string ?? "") + (event.detail.string.map { " (\($0))" } ?? ""))
         default: break
         }
     }
 
     private func ended(_ tab: Tab, code: Int32, errors: String) {
         let shown = results[tab] ?? Results()
-        if code != 0, !shown.record.exists || shown.report == nil, shown.problem == nil, shown.unsupported == nil {
+        if code != 0, shown.report == nil, shown.problem == nil, shown.unsupported == nil {
             let reason = errors.split(separator: "\n").last.map(String.init) ?? "no reason was given"
             results[tab, default: Results()].problem = "The test ended unexpectedly: \(reason)"
             say("The test ended unexpectedly: \(errors)")
@@ -331,6 +388,7 @@ final class AppModel: ObservableObject {
         stopping = false
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
+        plan.forgetDisc()                           // it may have something else on it now
         reloadSaved()
         refreshSoon()
         whenIdle?()
@@ -340,7 +398,10 @@ final class AppModel: ObservableObject {
     func stop(then done: @escaping () -> Void) -> Bool {
         guard running != nil else { return false }
         whenIdle = done
-        stop()
+        if canStop || (running == .burn && results[.burn]?.stage == "erase") {     // the drive goes on erasing by itself
+            stopping = true
+            run?.stop()
+        }
         return true
     }
 
@@ -353,12 +414,13 @@ final class AppModel: ObservableObject {
     }
 
     /// Runs a command that is not a test, such as listing drives.
-    private func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void) {
+    func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void, onEnd: @escaping () -> Void = {}) {
         do {
             var mine: Run?
             mine = try Run(arguments, onEvent: onEvent) { [weak self] code, errors in
                 if code != 0, !errors.isEmpty { self?.say(errors) }
                 self?.side.removeAll { $0 === mine }
+                onEnd()
             }
             if let mine { side.append(mine) }
         } catch {
@@ -390,6 +452,7 @@ final class AppModel: ObservableObject {
             } else if event.event.string == "error" {
                 self.say(event.message.string?.sentence ?? "")
             }
+            if event.event.string == "done" { self.reloadSaved() }      // its grade may have been corrected
         }
     }
 

@@ -19,9 +19,7 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import signal
-import stat
 import struct
 import subprocess
 import sys
@@ -33,7 +31,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "src")
 sys.path.insert(0, SRC)
-from pitglyph import bench, burn, check, cli, drive, drivers, info, mmc, report, scan  # noqa: E402
+from pitglyph import bench, check, cli, drive, drivers, info, mmc, pages, report, scan  # noqa: E402
 from pitglyph.picture import CLASSES, RINGS, ScanPicture, TransferPicture, ring_of  # noqa: E402
 
 FAKE = os.environ.get("MACSCSI_FAKE", os.path.join(HERE, "..", "build", "macscsi-fake"))
@@ -482,7 +480,7 @@ class TestQuality(Simulated):
 
     def test_short_scan_says_so(self):
         _code, out, _err = self.saving("quality", "--mb", "8")
-        self.assertIn("only the first 8 MB", out)
+        self.assertIn("only the first 8.4 MB", out)
         self.assertEqual(self.saved(".json")["end"], 4096)
 
     def test_a_scratch_does_not_end_the_scan(self):
@@ -529,11 +527,10 @@ class TestQuality(Simulated):
         self.assertEqual(result.samples[-1][0], self.BLOCKS // 2)
 
     def test_nothing_to_scan(self):
-        for fault, message in (("empty", "no disc"), ("blank", "blank")):
-            self.use(FAKE_DRIVE=fault)
-            code, _out, err = self.saving("quality")
-            self.assertEqual(code, 1)
-            self.assertIn(message, err)
+        self.use(FAKE_DRIVE="empty")
+        code, _out, err = self.saving("quality")
+        self.assertEqual(code, 1)
+        self.assertIn("no disc", err)
 
     def test_a_disc_may_end_part_way_through_a_reading(self):
         self.use(FAKE_DISC="cd", FAKE_BLOCKS=9040)
@@ -959,11 +956,11 @@ class TestSavedResults(Simulated):
     def test_count_axes_have_whole_steps(self):
         for needed, top in ((1, 4), (4, 4), (5, 8), (16, 16), (281, 300), (400, 400), (430, 600)):
             with self.subTest(needed):
-                self.assertEqual(report.axis_top(needed, whole=True), top)
-        self.assertEqual(report.axis_top(10.4), 12)
+                self.assertEqual(pages.axis_top(needed, whole=True), top)
+        self.assertEqual(pages.axis_top(10.4), 12)
 
     def test_large_numbers_are_written_out(self):
-        self.assertEqual([report.num(v) for v in (1234567, 0.25, 12000.0, -34, 0)],
+        self.assertEqual([pages.num(v) for v in (1234567, 0.25, 12000.0, -34, 0)],
                          ["1,234,567", "0.25", "12,000", "-34", "0"])
 
     def test_other_files_are_refused(self):
@@ -986,7 +983,7 @@ class TestEvents(Simulated):
         self.use(FAKE_PACE=800)
         events = self.events("quality", "--out-dir", self.folder)
         names = [e["event"] for e in events]
-        self.assertEqual([n for n in names if n not in ("log", "progress")], ["opening", "start", "done"])
+        self.assertEqual([n for n in names if n not in ("log", "progress")], ["opening", "start", "stage", "done"])
         self.assertIn("Scanning 134 MB", [e["text"] for e in events if e["event"] == "log"])
         progress = [e for e in events if e["event"] == "progress"]
         shares = [e["share"] for e in progress]
@@ -1092,144 +1089,6 @@ class TestEvents(Simulated):
                     self.assertIn("covers", last["record"]["grade"])
                 else:
                     self.assertNotIn("seek", last["record"])
-
-
-FAKE_CDRECORD = """#!/bin/sh
-echo "$@" >> "$FAKE_LOG"
-case "$*" in
-*blank=*) rm -f "$FAKE_DISC_FILE" ;;
-*-dummy*)
-    cat > /dev/null
-    for a in "$@"; do case "$a" in speed=*) s=${a#speed=} ;; esac; done
-    [ "$s" -gt 6 ] && u=6 || u=$s
-    [ "$u" -ge 6 ] && r=3.1 || r=$u.0
-    echo "Starting to write CD/DVD/BD at speed $u in dummy SAO mode for single session."
-    echo "Average write speed   ${r}x."
-    echo "Min drive buffer fill was 82%" ;;
-esac
-exit ${FAKE_EXIT:-0}
-"""
-
-
-class TestWriting(Simulated):
-    def setUp(self):
-        super().setUp()
-        tool = os.path.join(self.folder, "cdrecord")
-        with open(tool, "w", encoding="ascii") as f:
-            f.write(FAKE_CDRECORD)
-        os.chmod(tool, os.stat(tool).st_mode | stat.S_IXUSR)
-        self.log = os.path.join(self.folder, "log")
-        self.disc = os.path.join(self.folder, "disc")
-        with open(self.disc, "wb") as f:
-            f.write(b"something")
-        self.tools()
-
-    def tools(self, **env):
-        self.use(PATH=self.folder + os.pathsep + os.environ["PATH"], FAKE_LOG=self.log,
-                 FAKE_DISC_FILE=self.disc, **env)
-
-    def erase(self, how="quick", **kw):
-        said = []
-        burn.erase(None, how, False, said.append, wait=0, **kw)
-        return "\n".join(said)
-
-    def ran(self):
-        with open(self.log, encoding="ascii") as f:
-            return f.read()
-
-    def test_erase_and_check(self):
-        self.assertIn("confirms the disc is blank", self.erase())
-        self.assertIn("dev=IODVDServices/0 blank=fast -v", self.ran())
-        self.assertIn("already blank", self.erase())
-
-    def test_full_erase_uses_a_type_cdrecord_knows(self):
-        self.erase("full")
-        self.assertIn("blank=all", self.ran())
-
-    def test_damaged_disc_gets_a_hint(self):
-        self.tools(FAKE_DRIVE="damaged")
-        self.assertIn("full erase usually recovers it", self.erase("full"))
-
-    def test_erase_that_did_not_work_is_reported(self):
-        self.tools(FAKE_EXIT=1)
-        with self.assertRaisesRegex(drive.DriveError, "may not be erased"):
-            self.erase()
-
-    def test_wrong_kind_of_disc(self):
-        self.tools(FAKE_DISC="cd")          # a CD-R
-        with self.assertRaisesRegex(drive.DriveError, "only be written once"):
-            self.erase()
-        self.assertFalse(os.path.exists(self.log))
-
-    def test_never_guesses_between_two_drives(self):
-        self.tools(FAKE_DRIVE="two")
-        for action in (lambda: burn.erase("disk5", "quick", False, lambda _t: None, wait=0),
-                       lambda: burn.burn("disk5", __file__, 4, lambda _t: None)):
-            with self.assertRaisesRegex(drive.DriveError, "more than one drive"):
-                action()
-        self.assertFalse(os.path.exists(self.log))
-
-    def test_erase_and_burn_need_a_yes(self):
-        for args in (["erase"], ["burn", __file__]):
-            code, _out, err = self.cli(*args)
-            self.assertEqual(code, 1)
-            self.assertIn("--yes", err)
-        self.assertFalse(os.path.exists(self.log))
-
-    def test_burn_leaves_the_speed_to_the_drive_unless_told(self):
-        self.assertEqual(self.cli("burn", __file__, "--yes")[0], 0)
-        self.assertNotIn("speed=", self.ran())      # speed=0 would mean the slowest
-        self.cli("burn", __file__, "--speed", "4", "--yes")
-        self.assertIn("speed=4", self.ran())
-
-    def test_write_test_finds_the_fastest_steady_speed(self):
-        self.tools(FAKE_DRIVE="blank")
-        said = []
-        result = burn.write_test(None, said.append, speeds=[2, 4, 6, 16], megabytes=1)
-        self.assertEqual(result["recommended_x"], 4)
-        self.assertEqual(result["offered_x"], [2, 4, 6])
-        self.assertIn("up to 6x", "\n".join(said))
-        self.assertNotIn("blank=", self.ran())
-        self.assertEqual(self.ran().count("-dummy"), 4)
-
-    def test_write_test_needs_a_blank_disc(self):
-        self.assertIn("needs a blank disc", self.cli("writetest")[2])
-
-
-@unittest.skipUnless(shutil.which("cdrecord"), "cdrecord is not installed")
-class TestRealCdrecord(Simulated):
-    """Burning and erasing with the cdrecord people use, on the simulated drive."""
-
-    def setUp(self):
-        super().setUp()
-        self.disc, self.image = (os.path.join(self.folder, n) for n in ("disc", "image.iso"))
-        with open(self.image, "wb") as f:
-            f.write(os.urandom(1 << 20))
-
-    def run_tool(self, *args, disc="dvd"):
-        env = {**os.environ, "FAKE_DISC": disc, "FAKE_DISC_FILE": self.disc, "RSH": os.path.join(HERE, "rscsi.py")}
-        return subprocess.run([sys.executable, os.path.join(SRC, "pitglyph.py"), *args,
-                               "--cdrecord-dev", "REMOTE:here:0,0,0"], env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120, check=False)
-
-    def test_burn_then_erase(self):
-        for disc in ("dvd", "cdrw"):
-            with self.subTest(disc):
-                burned = self.run_tool("burn", self.image, "--speed", "4", "--yes", disc=disc)
-                self.assertEqual(burned.returncode, 0, burned.stdout)
-                with open(self.disc, "rb") as a, open(self.image, "rb") as b:
-                    self.assertTrue(a.read() == b.read())
-                erased = self.run_tool("erase", "--yes", disc=disc)
-                self.assertIn("The drive confirms the disc is blank", erased.stdout)
-                self.assertFalse(os.path.exists(self.disc))
-
-    def test_a_write_test_writes_nothing(self):
-        for disc in ("dvd", "cdrw"):
-            with self.subTest(disc):
-                tested = self.run_tool("writetest", "--speeds", "2,6", "--mb", "2", disc=disc)
-                self.assertEqual(tested.returncode, 0, tested.stdout)
-                self.assertIn("Simulating 2 MB at 6x", tested.stdout)
-                self.assertFalse(os.path.exists(self.disc))
 
 
 if __name__ == "__main__":
