@@ -315,6 +315,13 @@ def combine(reports):
     return {"format": FORMAT, "results": len(reports), "kinds": kinds, "burns": burns, "drives": drives}
 
 
+def in_short(kind):
+    """How to burn one of the kinds in the database, and whether that is certain: "6x", or "3x (no
+    clear winner)"."""
+    title = kind["verdict"]["title"]
+    return kind["best"]["name"] + ("" if title.startswith("Burns best") else f" ({title[0].lower()}{title[1:]})")
+
+
 # --------------------------------------------------------------------------
 # using it
 

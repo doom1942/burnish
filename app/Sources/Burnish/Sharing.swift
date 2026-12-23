@@ -178,7 +178,9 @@ struct DatabaseView: View {
         switch page {
         case .best:
             let best = row.ways.array.first { $0.x.double == row.best.x.double && $0.switches.array.isEmpty }
-            return disc + [row.best.name.string ?? "", best?.score.double.map { "\(Int($0.rounded()))" } ?? "", number(row.tests)]
+            let title = row.verdict.title.string ?? "", name = row.best.name.string ?? ""
+            return disc + [title.hasPrefix("Burns best") ? name : "\(name) (\(title.prefix(1).lowercased())\(title.dropFirst()))",
+                           best?.score.double.map { "\(Int($0.rounded()))" } ?? "", number(row.tests)]
         case .burns:
             let speed = row.recipe.bool ? "a recipe" : row.x.double.map { "\($0.short)x" } ?? "not known"
             return disc + [speed, score, number(row["burns"])]

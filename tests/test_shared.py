@@ -141,6 +141,8 @@ class TestTogether(unittest.TestCase):
                      f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
             self.assertIn(line, text)
         self.assertIn("Nobody has shared a test burn yet", database.tables(shared.combine([]), "2026-12-23"))
+        even = shared.combine([tune({8: 50, 6: 50, 4: 50})])
+        self.assertIn(f"| {DRIVE} | 8x (nothing to compare) | ", database.tables(even, "2026-12-23"))
 
 
 class TestAdding(unittest.TestCase):

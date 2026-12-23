@@ -368,7 +368,7 @@ def cmd_database(args, out):
         return all(word.lower() in " ".join(str(v) for v in row.values()).lower() for word in args.find)
     for title, rows, line in (
             ("The best way to burn", data["kinds"], lambda k: f"{k['disc']} {k['code']} in {k['drive']}: "
-             f"{k['best']['name']}, from {_times(k['tests'], 'test burn')}"),
+             f"{shared.in_short(k)}, from {_times(k['tests'], 'test burn')}"),
             ("How burns came out", data["burns"], lambda b: f"{b['disc']} {b['code']} in {b['drive']} at "
              f"{b['x'] or 0:g}x: error score {b['score']:g}, from {_times(b['burns'], 'burn')}"),
             ("Drives", data["drives"], lambda d: f"{d['drive']}: error counts by {d['counts'] or 'no known command'}")):
