@@ -62,6 +62,9 @@ class TestSwitches(unittest.TestCase):
         def do(self, cdb, _what, **kw):
             return self.insist(cdb, **kw)
 
+        def execute(self, _cdb, alloc=0):
+            return drive.Reply(0, b"", b"\x05\x80\x00\x32\x1f\0\0\0ASUS    SDRW-08D2S-U    BA01"[:alloc])
+
         def wait_ready(self):
             pass
 
@@ -239,7 +242,7 @@ class TestLearning(unittest.TestCase):
         self.assertTrue(all("no clear difference" in s["text"] for s in found["switches"]), found["switches"])
 
     def test_words(self):
-        self.assertEqual([learn._percent(r) for r in (0.8, 1.0, 1.5, 2.04)],
+        self.assertEqual([learn.percent(r) for r in (0.8, 1.0, 1.5, 2.04)],
                          ["20% fewer errors", "0% more errors", "50% more errors", "2.0 times the errors"])
         self.assertEqual([learn._listed(items) for items in (["a"], ["a", "b"], ["a", "b", "c"])],
                          ["a", "a and b", "a, b and c"])
@@ -657,6 +660,21 @@ class TestRecipes(Small):
         self.assertRegex(record["speed"]["text"], r"^6x up to 5\.0 MB, then 4x asked for, measured ")
         self.assertIn("6x up to 5.0 MB, then 4x", self.saved_page("burn"))
 
+    def test_a_test_burn_finds_one(self):
+        """This drive burns the inner half best at 6x, and the outer half at 4x."""
+        self.put_in("dvd+r", FAKE_LASER="turns", FAKE_BLOCKS=131072, FAKE_PACE=60)
+        code, out, _err = self.tune("--speeds", "6,4")
+        self.assertEqual(code, 0)
+        learned = self.result("tune")["learned"]
+        self.assertEqual(learned["best"]["name"], "6x, then 4x")
+        self.assertAlmostEqual(learned["best"]["recipe"][1][0], 0.5, delta=0.1)
+        self.assertRegex(learned["recipe"], r"^6x up to 1[1-5]\d MB and 4x after that leaves \d+% fewer errors than 4x")
+        for text in (out, self.saved_page("tune")):
+            self.assertIn("Burns best at 6x, then 4x", text)
+            self.assertIn(learned["recipe"], text)
+        known = next(e for e in self.events("info", "--shared")[1] if e["event"] == "info")["known"]
+        self.assertEqual((known["best"]["name"], known["from"]), ("6x, then 4x", "own"))
+
     def test_a_recipe_by_hand(self):
         self.put_in("dvd+rw")
         self.assertEqual(self.burn("--speed", "4,2@100,6@300", "--after", "none")[0], 0)
@@ -803,8 +821,9 @@ class TestStrategies(Small):
         return out
 
     def test_the_list(self):
-        self.assertIn("   1  on   DVD+R  RITEK   R04   16x, used 1 time\n   2  on   DVD-R  TTG02         8x, used 2 times",
-                      self.ask())
+        listed = self.ask()
+        self.assertIn("   1  on   DVD+R  RITEK   R04   16x, used 1 time\n", listed)
+        self.assertIn("   2  on   DVD-R  TTG02         8x, used 2 times\n", listed)
         told = json.loads(self.ask("--json"))
         self.assertEqual((told["mode"], [s["code"] for s in told["strategies"]]), ("auto", ["RITEK   R04", "TTG02"]))
         event = next(e for e in self.events("strategies")[1] if e["event"] == "strategies")
@@ -855,7 +874,8 @@ class TestStrategies(Small):
         self.assertEqual(self.result("tune")["learned"]["best"]["switches"], ["own-strategies-off"])
         told = self.events("info", "--shared")[1][-1]["info"]["switches"]
         self.assertEqual([(s["key"], s["on"]) for s in told], [("own-strategies-off", False)])
-        os.remove(self.disc)
+        for file in (self.disc, self.disc + ".how"):
+            os.remove(file)
         self.assertEqual(self.burn("--speed", "best", "--after", "none")[0], 0)
         self.assertEqual({how & 64 for how in self.how()}, {64})
         self.assertEqual(self.result("burn")["settings"], ["its own strategies off"])

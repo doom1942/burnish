@@ -47,9 +47,10 @@ class Strategies:
 
     def __init__(self, session):
         self.session = session
-        self.mode = self._mode()
+        self.mode = self.ask_mode()
 
-    def _mode(self, wanted=None):
+    def ask_mode(self, wanted=None):
+        """The mode it is in now, or after changing it to this one."""
         parts = (0, 0x10 | MODES[wanted]) if wanted else ()
         data = _command(self.session, 0xE4, *parts, alloc=8)
         number = data[2] & 0x0F if len(data) > 2 else -1
@@ -59,7 +60,7 @@ class Strategies:
         return name
 
     def set_mode(self, wanted):
-        self.mode = self._mode(wanted)
+        self.mode = self.ask_mode(wanted)
         if self.mode != wanted:
             raise DriveError(f"the drive stays on {self.mode}, so it probably does not know {wanted}")
 

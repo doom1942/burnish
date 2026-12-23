@@ -150,7 +150,7 @@ class Switches:
 
     def read(self):
         if self._own:
-            return OWN_OFF if self._own._mode() == "off" else 0
+            return OWN_OFF if self._own.ask_mode() == "off" else 0
         page = self._ask()
         return page[1] & self.available if len(page) > 1 else 0
 

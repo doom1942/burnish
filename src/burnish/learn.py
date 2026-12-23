@@ -252,7 +252,8 @@ def work_out(tests):
     against = {x: model.compare((x, 0), (best, 0)) for x in plain if x != best}
     effects = _switch_effects(model, stripes)
     helps = [e for e in effects if e["high"] < WORTH_IT]
-    recipe = _recipe(model, fit, best, tests[-1])
+    differ = keeps_speed(stripes) or bool(failed) or any(low > 1 for _ratio, low, _high in against.values())
+    recipe = _recipe(model, fit, best, tests[-1]) if differ else None
     result = {"ways": ways, "tests": len(tests), "best": {"x": best, "switches": []},
               "switches": [{k: e[k] for k in ("key", "text")} for e in effects],
               "failed": sorted(failed),
@@ -263,7 +264,7 @@ def work_out(tests):
         result["best"]["recipe"] = recipe["parts"]
         result["recipe"] = recipe["text"]
     result["best"]["name"] = way_name(result["best"])
-    result["verdict"] = _verdict(result, plain, best, against, keeps_speed(stripes))
+    result["verdict"] = _verdict(result, plain, best, against, differ)
     return result
 
 
@@ -309,7 +310,7 @@ def _switch_effects(model, stripes):
     return out
 
 
-def _verdict(result, plain, best, against, kept):
+def _verdict(result, plain, best, against, differ):
     """The outcome as a title and the reason for it."""
     failed = [x for x in result["failed"] if x != best]
     worse = [x for x in against if against[x][1] > 1 and x not in failed]
@@ -317,7 +318,7 @@ def _verdict(result, plain, best, against, kept):
     name, recipe = f"{best:g}x", result["best"].get("recipe")
     if len(plain) == 1:
         title, reason = f"Only {name} was tried", "To find the best speed, compare more than one."
-    elif not worse and not failed and not kept:
+    elif not differ:
         return {"title": "Nothing to compare",
                 "reason": "The drive burned at the same speed whatever it was asked for."}
     elif not worse and not failed:

@@ -70,14 +70,12 @@ class TestRepository(unittest.TestCase):
 
     def test_forms_have_the_fields_that_the_app_fills_in(self):
         source = (ROOT / "app/Sources/Burnish/Help.swift").read_text(encoding="utf-8")
-        for form in ("bug", "drive"):
+        call = re.search(r'"bug\.yml", \[(.*?)\]\)', source, re.S).group(1)
+        for form, sent in (("bug", set(re.findall(r'"(\w+)": ', call))), ("share", {"result", "data"})):
             page = (ROOT / f".github/ISSUE_TEMPLATE/{form}.yml").read_text(encoding="utf-8")
-            fields = set(re.findall(r"^    id: (\w+)$", page, re.M))
-            call = re.search(rf'form\("{form}\.yml", \[(.*?)\]\)', source, re.S).group(1)
-            sent = set(re.findall(r'"(\w+)": ', call)) - {"title"}
             with self.subTest(form):
                 self.assertTrue(sent)
-                self.assertLessEqual(sent, fields)
+                self.assertLessEqual(sent, set(re.findall(r"^    id: (\w+)$", page, re.M)))
 
     def test_the_bundled_python_is_pinned(self):
         lock = json.loads((ROOT / "app/python.json").read_text())

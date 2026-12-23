@@ -56,7 +56,7 @@ def main():
                 send(session, line)
             elif letter == "V":             # version
                 line()
-                answer(9, data=b"Burnish\0")
+                answer(8, data=b"Burnish\0")
             elif letter == "O":             # open: bus, channel, target, unit
                 line()
                 answer(0, 0, 0, 0, 0)
