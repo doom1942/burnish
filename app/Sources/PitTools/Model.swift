@@ -232,7 +232,9 @@ struct SavedResult: Identifiable {
         drive = record.drive.string ?? ""
         let type = record.disc.type.string ?? ""
         disc = [record.disc.manufacturer_code.string, type].compactMap { $0 }.joined(separator: ", ")
-        verdict = record.grade.grade.string ?? record.verdict.title.string ?? record.summary.string ?? ""
+        let burned = record.stopped.exists ? "Not finished" : record.simulated.bool ? "Tested" : "Burned"
+        verdict = kind == "burn" ? burned
+            : record.grade.grade.string ?? record.verdict.title.string ?? record.summary.string ?? ""
     }
 
     var testName: String {
@@ -462,7 +464,7 @@ final class AppModel: ObservableObject {
         stopping = false
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
-        plan.forgetDisc()                           // it may have something else on it now
+        if shown.record.test.string != "build" { plan.forgetDisc() }        // it may have something else on it now
         results[.burn]?.reload()
         if Date().timeIntervalSince(began) > 30 { callBack(urgently: false) }
         reloadSaved()

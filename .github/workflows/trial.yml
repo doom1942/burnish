@@ -26,23 +26,28 @@ jobs:
       - run: make && make build/macscsi-fake
       - run: (make app 2>&1 | tail -200) || true
       - run: MACSCSI_FAKE=$PWD/build/macscsi-fake python3 -m unittest tests/test_making.py 2>&1 | tail -60 || true
-      - run: |
-          python3 .github/trial-demo.py build/given || true
-          tour() {
-            rm -rf build/tour
-            mkdir -p build/tour/files build/tour/results
-            cp build/given/* build/tour/results/ || true
-            mkfile -n 1g build/tour/disc
-            for n in 1 2 3 4 5 6 7 8; do head -c 50000000 /dev/urandom >"build/tour/files/Film $n.mov"; done
-            hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/tour/holiday.iso build/tour/files
-            (MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_DISC_FILE=$PWD/build/tour/disc \
-              PITTOOLS_TOUR=$PWD/build/tour PITTOOLS_TOUR_IMAGE=$PWD/build/tour/holiday.iso \
-              "build/Pit Tools.app/Contents/MacOS/PitTools" 2>&1 | tail -60) || true
-          }
-          export FAKE_MAKER=plextor
-          tour
-      - run: |
+      - name: Pictures for the documents
+        run: |
+          python3 .github/trial-demo.py build/given
+          mkdir -p build/show/results "build/files/Cornwall 2025" "build/files/Family videos" build/files/Music
+          cp build/given/* build/show/results/
+          for n in $(seq 1 212); do mkfile -n "$((3000 + n * 7))k" "build/files/Cornwall 2025/DSC_$n.jpg"; done
+          for n in $(seq 1 9); do mkfile -n "$((150 + n * 17))m" "build/files/Family videos/Birthday $n.mov"; done
+          for n in $(seq 1 64); do mkfile -n "$((5000 + n * 31))k" "build/files/Music/Track $n.m4a"; done
+          mkfile -n 8200k "build/files/Letter to Anna.pages"; mkfile -n 640k "build/files/Recipes.pdf"
+          hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/holiday.iso "build/files/Music"
+          (MACSCSI=$PWD/build/macscsi-fake FAKE_DISC=dvd+r FAKE_BLOCKS=2295104 FAKE_DISC_FILE=$PWD/build/none \
+            PITTOOLS_TOUR=$PWD/build/show PITTOOLS_TOUR_IMAGE=$PWD/build/holiday.iso PITTOOLS_TOUR_FILES=$PWD/build/files \
+            "build/Pit Tools.app/Contents/MacOS/PitTools" 2>&1 | tail -20) || true
+          ls -la build/show
+      - name: The whole tour
+        if: always()
+        run: |
+          FAKE_MAKER=plextor make app-test 2>&1 | tail -60
+      - if: always()
+        run: |
           show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/show/given*.png; do show "$(basename "$f")" "$f"; done
           for f in build/tour/*.png; do
             sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
             show "$(basename "$f")" picture.jpg

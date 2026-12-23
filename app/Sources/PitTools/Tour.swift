@@ -47,6 +47,16 @@ enum Tour {
             model.results = [:]
         }
         model.plan = BurnPlan()
+        if let files = ProcessInfo.processInfo.environment["PITTOOLS_TOUR_FILES"] {     // only for pictures of the app
+            let chosen = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: files),
+                                                                      includingPropertiesForKeys: nil)
+            model.tab = .burn
+            model.plan.habits.showsAdvanced = true
+            model.addToBurn((chosen ?? []).sorted { $0.path < $1.path })
+            _ = await wait(seconds: 30) { model.canStart }
+            await picture("given files", folder)
+            exit(0)
+        }
 
         for (number, tab) in [Tab.info, .check, .quality, .benchmark, .surface].enumerated() {
             let name = "\(number + 1) \(tab.rawValue.lowercased())"

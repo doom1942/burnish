@@ -44,6 +44,21 @@ struct BurnPlan {
         var bookType = BookType.drive
         var calibrates = true
         var protects = true
+        var showsAdvanced = false
+
+        init() {}
+
+        /// Anything that an older version did not know yet is as usual.
+        init(from decoder: Decoder) throws {
+            let saved = try decoder.container(keyedBy: CodingKeys.self)
+            compares = try saved.decodeIfPresent(Bool.self, forKey: .compares) ?? compares
+            scan = try saved.decodeIfPresent(Scan.self, forKey: .scan) ?? scan
+            ejects = try saved.decodeIfPresent(Bool.self, forKey: .ejects) ?? ejects
+            bookType = try saved.decodeIfPresent(BookType.self, forKey: .bookType) ?? bookType
+            calibrates = try saved.decodeIfPresent(Bool.self, forKey: .calibrates) ?? calibrates
+            protects = try saved.decodeIfPresent(Bool.self, forKey: .protects) ?? protects
+            showsAdvanced = try saved.decodeIfPresent(Bool.self, forKey: .showsAdvanced) ?? showsAdvanced
+        }
 
         static func remembered() -> Habits {
             Core.defaults?.data(forKey: "burning").flatMap { try? JSONDecoder().decode(Habits.self, from: $0) } ?? Habits()
@@ -279,7 +294,7 @@ extension AppModel {
 
     func saveImage(of contents: [String]? = nil, to url: URL) {
         guard let contents = contents ?? self.contents() else { return }
-        launch(.burn, ["build"] + contents.filter { $0 != "--files" } + ["--out", url.path, "--force"], saying: "Making an image")
+        launch(.burn, ["build"] + contents.filter { $0 != "--files" } + ["--out", url.path, "--force"], saying: "Image started")
     }
 
     func askToErase() {
@@ -344,11 +359,11 @@ struct BurnView: View {
             Headline(tab: .burn, title: title(shown), detail: detail(shown),
                      hint: "Burns an image, or your own files and folders. Then it checks the disc and shows how good it is.")
             if shown.record.burn.exists { Afterwards(tests: shown.record.after.array) }
-            if model.running == nil, shown.record.burn.exists || shown.made != nil {
-                if let made = shown.made { MadeImage(url: made) }
+            if let made = shown.made { MadeImage(url: made) }
+            if model.running == nil, shown.record.burn.exists {
                 Button("Burn another disc") { model.results[.burn] = nil }
             }
-            DiscBox()
+            if shown.insert == nil { DiscBox() }
             BurnOptions()
             if shown.record.burn.exists { numbers(shown.record) }
             ReportButtons(path: shown.report)
@@ -438,7 +453,8 @@ private struct Afterwards: View {
                 ForEach(Array(tests.enumerated()), id: \.offset) { _, test in
                     let tab = Tab(test: test.test.string ?? "")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(test.summary.string ?? "").fixedSize(horizontal: false, vertical: true)
+                        Text(test.title.string ?? "").fontWeight(.medium)
+                        Text(test.reason.string ?? "").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if model.results[tab]?.report != nil {
                             Button("Show \(tab == .compare ? "comparison" : "scan")") { model.tab = tab }.buttonStyle(.link)
                         }
@@ -459,15 +475,14 @@ private struct DiscBox: View {
             if model.disc == nil {
                 Text("Put in a disc to burn.").foregroundStyle(.secondary)
             } else if plan.disc == nil {
-                Text(plan.isLooking ? "Asking the drive about the disc"
-                     : plan.silence?.sentence ?? "The drive has not said what is in it.")
-                    .foregroundStyle(.secondary)
+                Text(plan.silence?.sentence ?? "Asking the drive about the disc").foregroundStyle(.secondary)
             } else if let problem = plan.target.problem.string {
                 Text(problem.sentence).foregroundColor(Ink.bad)
             } else {
                 Text(plan.target.replaces.bool ? "\(plan.kind) with something on it" : "Blank \(plan.kind)")
                 if let code = plan.disc?.info.disc.manufacturer_code.string {
-                    Text("Made as \(code)").foregroundStyle(.secondary).help("The code that the maker put on the disc")
+                    Text("Maker’s code \(code)").foregroundStyle(.secondary).textSelection(.enabled)
+                        .help("Shows who really made the disc, which can be another company than the one on the box")
                 }
                 if plan.target.erasable.bool, plan.target.replaces.bool { Button("Erase…") { model.askToErase() } }
             }
@@ -480,7 +495,6 @@ private struct DiscBox: View {
 /// How to burn it, and what to do afterwards.
 private struct BurnOptions: View {
     @EnvironmentObject private var model: AppModel
-    @State private var isAdvanced = false
 
     /// The speeds the drive offers for this disc, or common ones if it has not said.
     private var speeds: [Double] {
@@ -517,7 +531,7 @@ private struct BurnOptions: View {
             Toggle("Compare every byte", isOn: $model.plan.habits.compares)
                 .help("Reads the new disc and compares it with what was burned")
             Toggle("Eject when it is done", isOn: $model.plan.habits.ejects)
-            DisclosureGroup("Advanced", isExpanded: $isAdvanced) { advanced.padding(.top, 8) }
+            DisclosureGroup("Advanced", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
         }
         .disabled(model.running != nil)
     }

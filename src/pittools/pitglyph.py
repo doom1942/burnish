@@ -433,6 +433,9 @@ def _run_transfer(b, args, out, test, sink=None, expect=None):
                             sink=sink, expect=expect)
     out.end_progress()
     bench.mark_slow(result)
+    if args.events and result.steps:        # which places were slow can only be told at the end
+        at = result.steps[-1][0] + result.steps[-1][1]
+        out.event("progress", share=round(at / b.end, 4), **TransferPicture(b.end).add(result.steps))
     stats = bench.transfer_stats(result, b.kind.sectors_1x)
     speed = {"requested_x": x, "mode": "CAV" if args.cav else "CLV", "accepted": bool(accepted),
              "text": _speed_text(x, args.cav, accepted, {"start": stats["start"]["x"], "end": stats["end"]["x"],

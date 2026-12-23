@@ -188,8 +188,10 @@ def load(path):
                     return _load_old(path)
         with open(base + ".json", encoding="utf-8") as f:
             record = json.load(f)
-        if isinstance(record.get("after"), dict):       # version 0.7.0 could only do one thing after a burn
-            record["after"] = [record["after"]]
+        after = record.get("after")
+        if isinstance(after, dict):                     # version 0.7.0 could only do one thing after a burn
+            title, _, reason = after["summary"].partition(". ")
+            record["after"] = [{**after, "title": title, "reason": reason}]
         if record["test"] == "check":
             return record, None
         rows = []

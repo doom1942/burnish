@@ -387,7 +387,7 @@ def _afterwards(args, out, drive, session, record, what, sectors, save):
         verdict = result.get("grade") or result["verdict"]
         record.setdefault("after", []).append(
             {"test": result["test"], "json": os.path.basename(paths["json"]), "html": os.path.basename(paths["html"]),
-             "summary": f"{verdict.get('grade') or verdict['title']}. {verdict['reason']}"})
+             "title": verdict.get("grade") or verdict["title"], "reason": verdict["reason"]})
         save()
 
     def compare():

@@ -77,10 +77,10 @@ stats = writer.stats_of(result, "dvd")
 record = {"format": 2, "test": "burn", "version": VERSION, "date": "2026-12-23T10:12:08", "drive": name, "disc": rw, "end": sectors,
           "simulated": False, "erased": True, "erase_s": 41.3, "image": {"name": "holiday.iso", "size": sectors * 2048, "label": "HOLIDAY"},
           "burn": stats, "pauses": result.pauses, "stopped": None, "settings": [], "after": [
-              {"test": "verify", "json": "x.json", "html": "x.html",
-               "summary": "Identical. Every byte on the disc is what it should be. Everything was read at the first try."},
-              {"test": "quality", "json": "y.json", "html": "y.html",
-               "summary": "Good. The worst stretch had 41.6 errors, and the limit is 280."}],
+              {"test": "verify", "json": "x.json", "html": "x.html", "title": "Identical",
+               "reason": "Every byte on the disc is what it should be. Everything was read at the first try."},
+              {"test": "quality", "json": "y.json", "html": "y.html", "title": "Good",
+               "reason": "PI errors peak at 88 against a limit of 280, and PI failures peak at 3 against 4."}],
           "speed": {"requested_x": 6.0, "offered_x": [6.0, 4.0, 2.0], "text": pitburn._write_speed_text(6, stats)}}
 record["summary"] = pitburn._burn_summary(record); print(record["summary"])
 report.save_burn(os.path.join(out, "demo-burn"), record, result.steps)

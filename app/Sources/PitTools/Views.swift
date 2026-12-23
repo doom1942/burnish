@@ -33,6 +33,7 @@ struct RootView: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) { drivePicker }
                 ToolbarItem(placement: .navigation) { ejectButton }
+                ToolbarItem(placement: .principal) { Spacer() }         // so that the button is at the far end
                 ToolbarItem(placement: .primaryAction) { startButton }
             }
         }

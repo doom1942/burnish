@@ -156,7 +156,7 @@ class TestBurning(WithDisc):
                 self.assertIsNone(record["stopped"])
                 self.assertEqual(record["disc"]["blocks"], record["end"])
                 self.assertEqual([a["test"] for a in record["after"]], ["verify"])
-                self.assertIn("Identical", record["after"][0]["summary"])
+                self.assertEqual(record["after"][0]["title"], "Identical")
                 for path in self.paths(".json") + self.paths(".csv") + self.paths(".html"):
                     os.remove(path)
 
@@ -323,7 +323,8 @@ class TestBurning(WithDisc):
         self.assertIn("so little on this disc that all of it", out)
         self.assertIn("Grade:", out)
         burned, scanned = self.result("burn"), self.result("quality")
-        self.assertTrue(burned["after"][0]["summary"].startswith(scanned["grade"]["grade"]))
+        self.assertEqual((burned["after"][0]["title"], burned["after"][0]["reason"]),
+                         (scanned["grade"]["grade"], scanned["grade"]["reason"]))
         self.assertEqual((burned["speed"]["requested_x"], burned["speed"]["offered_x"]), (4.0, [6.0, 4.0, 2.0]))
         page = next(p for p in self.paths(".html") if "burn" in p)
         with open(page, encoding="utf-8") as f:
