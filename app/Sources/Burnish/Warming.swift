@@ -63,7 +63,7 @@ struct WarmthView: View {
             }
             ReportButtons(path: shown.report, record: record)
         }
-        .onAppear { model.lookAgainIfSilent() }
+        .onAppear { model.lookAtDiscAgain() }
         .onChange(of: model.driveID) { _ in
             model.plan.forgetDisc()
             model.lookAtDisc()

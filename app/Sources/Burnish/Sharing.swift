@@ -62,7 +62,8 @@ extension AppModel {
     func reloadDatabase(_ fetching: Fetching = .no) {
         guard !isFetching else { return }
         isFetching = fetching != .no
-        quietly(["database"] + (fetching == .now ? ["--update"] : fetching == .ifOld ? ["--update-if-old"] : []), onEvent: { [weak self] event in
+        let wish = fetching == .now ? ["--update"] : fetching == .ifOld ? ["--update-if-old"] : []
+        quietly(["database"] + wish, onEvent: { [weak self] event in
             guard let self else { return }
             if event.event.string == "database" {
                 self.database = event.database
@@ -70,7 +71,10 @@ extension AppModel {
             }
             if event.event.string == "error" {
                 if fetching == .now { self.say((event.message.string ?? "").sentence) }
-                if !self.database.exists { self.isFetching = false; self.reloadDatabase() }
+                if !self.database.exists {
+                    self.isFetching = false
+                    self.reloadDatabase()
+                }
             }
         }, onEnd: { [weak self] in self?.isFetching = false })
     }
@@ -152,7 +156,7 @@ struct DatabaseView: View {
     private var lines: [Line] {
         let rows = page == .best ? model.database.kinds.array : page == .burns ? model.database.burns.array
             : model.database.drives.array
-        let mine = model.drives.first { $0.id == model.driveID }?.fullName
+        let mine = model.drive?.fullName
         let wanted = words.split(separator: " ").map { $0.lowercased() }
         return rows.enumerated().compactMap { number, row in
             if onlyMine, row.drive.string != mine { return nil }
@@ -167,7 +171,7 @@ struct DatabaseView: View {
         let disc = [row.disc.string ?? "", row.code.string ?? "", drive]
         switch page {
         case .best:
-            let best = row.ways.array.first { $0.x.double == row.best.x.double && $0.switches.string == nil && $0.switches.array.isEmpty }
+            let best = row.ways.array.first { $0.x.double == row.best.x.double && $0.switches.array.isEmpty }
             return disc + [row.best.name.string ?? "", best?.score.double.map { "\(Int($0.rounded()))" } ?? "", number(row.tests)]
         case .burns:
             let speed = row.recipe.bool ? "a recipe" : row.x.double.map { "\($0.short)x" } ?? "not known"

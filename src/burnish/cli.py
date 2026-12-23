@@ -196,6 +196,8 @@ def build_parser():
                    help=f"minutes until it counts as cold (default {warmth.REST})")
     c.add_argument("--minutes", type=float, default=warmth.MINUTES, metavar="N",
                    help=f"minutes of warming up (default {warmth.MINUTES})")
+    c.add_argument("--mb", type=int, default=0,
+                   help=f"size of each burn (default {warmth.SIZE // warmth.MB}, at least {warmth.SMALLEST})")
     c.add_argument("--speed", type=float, default=0, help="burn speed in x (default: the fastest for this disc)")
     c.add_argument("--erase", action="store_true", help="replace what is on the disc")
     c.add_argument("--untested", action="store_true", help="even if no saved scan shows that this drive counts errors")

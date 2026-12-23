@@ -7,7 +7,7 @@ import SwiftUI
 
 extension AppModel {
     /// Whether the chosen drive is one of the Plextors that make write strategies of their own.
-    var makesStrategies: Bool { drives.first { $0.id == driveID }?.makesStrategies ?? false }
+    var makesStrategies: Bool { drive?.makesStrategies ?? false }
 
     /// Asks the drive for its strategies, after changing something about them if that is wanted.
     func askForStrategies(_ changes: [String] = [], saying what: String = "Asking the drive for its strategies") {
@@ -20,8 +20,8 @@ extension AppModel {
     func askToMakeStrategy() {
         let alert = NSAlert()
         alert.messageText = "Make a strategy for the disc in the drive?"
-        alert.informativeText = "It has to be a blank DVD+R or DVD-R. The quick way takes a few minutes and uses a little of its test "
-            + "area. The full way takes longer, tries more, and uses up the disc."
+        alert.informativeText = "It has to be a blank DVD+R or DVD-R. The quick way only simulates writing, so the disc stays blank, "
+            + "but it can come to a slow one. The full way writes on the disc and uses it up."
         alert.addButton(withTitle: "Quick")
         alert.addButton(withTitle: "Full")
         alert.addButton(withTitle: "Cancel")
@@ -66,12 +66,15 @@ struct StrategiesView: View {
                 if shown.strategies.exists {
                     mode(shown.strategies)
                     list(shown.strategies.strategies.array)
-                    Button("Make one for this disc…") { model.askToMakeStrategy() }
+                    if shown.strategies.on_request.bool {
+                        Button("Make one for this disc…") { model.askToMakeStrategy() }
+                    } else {
+                        Text("This drive only makes them by itself, once it has burned a disc that it does not know a few times.")
+                    }
                 } else if model.running == nil {
                     Button("Show the drive’s strategies") { model.askForStrategies() }.disabled(!model.canStart)
                 }
-                Text("Nobody has tried this on a real drive with Burnish yet. The commands are the ones that QPxTool sends to the "
-                     + "PX-716, PX-755 and PX-760. A test burn that tries the drive’s switches shows whether its own strategies do any good.")
+                Text("Nobody has tried this on a real drive with Burnish yet. The commands are the ones that QPxTool sends.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .disabled(model.running != nil)
@@ -82,14 +85,15 @@ struct StrategiesView: View {
     }
 
     private func mode(_ told: JSON) -> some View {
-        let mode = Binding(get: { told.mode.string ?? "" },
+        let now = told.mode.string ?? "", known = told.modes.array.compactMap { $0[0].string }
+        let mode = Binding(get: { now },
                            set: { model.askForStrategies(["--mode", $0], saying: "Changing how the drive uses its strategies") })
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Picker("Mode", selection: mode) {
-                ForEach(["auto", "on", "forced", "off"], id: \.self) { Text($0.prefix(1).uppercased() + $0.dropFirst()).tag($0) }
+                ForEach(known, id: \.self) { Text($0.prefix(1).uppercased() + $0.dropFirst()).tag($0) }
             }
             .fixedSize()
-            Text("The drive \(told.modes[mode.wrappedValue].string ?? "").").foregroundStyle(.secondary)
+            Text("The drive \(told.modes.array.first { $0[0].string == now }?[1].string ?? "").").foregroundStyle(.secondary)
         }
     }
 

@@ -121,6 +121,19 @@ struct Plot: View {
         return "\(megabytes.formatted(.number.precision(.fractionLength(0)))) MB, sector \(sector.formatted())"
     }
 
+    /// A line through these points, with a value for every column from the first to the last.
+    static func line(through points: [(share: Double, value: Double)]) -> [Int: Double] {
+        let points = points.sorted { $0.share < $1.share }
+        var line: [Int: Double] = [:]
+        for (one, next) in zip(points, points.dropFirst()) where next.share > one.share {
+            for column in Int(one.share * Double(columns))...Int(next.share * Double(columns)) {
+                let share = ((Double(column) + 0.5) / Double(columns) - one.share) / (next.share - one.share)
+                line[column] = one.value + (next.value - one.value) * min(max(share, 0), 1)
+            }
+        }
+        return line
+    }
+
     private var top: Double {
         if let ceiling { return ceiling }
         var highest = floor

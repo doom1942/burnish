@@ -36,10 +36,11 @@ command=$app/Contents/Resources/bin/burnish
 mkdir -p build/tour/PitGlyph/Scans
 MACSCSI=$root/build/macscsi-fake FAKE_BLOCKS=8192 "$command" quality --out-dir build/tour/PitGlyph/Scans >/dev/null
 
-# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in
+# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
+# have shared comes from a file
 MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
     FAKE_DISC_FILE=$root/build/tour/disc BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
-    "$app/Contents/MacOS/Burnish"
+    BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
 # The one of PitGlyph, a full scan, one that was stopped, a quick one, one after the burn, and one that was cut
 # short by quitting
 test "$(find build/tour/results -name 'burnish-quality-*.json' | wc -l)" -eq 6

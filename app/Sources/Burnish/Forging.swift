@@ -115,12 +115,9 @@ struct TestBurnView: View {
             if model.running == nil {
                 if ways.isEmpty { TestOptions() } else { Button("Test another disc") { model.results[.tune] = nil } }
             }
-            ReportButtons(path: shown.report)
+            ReportButtons(path: shown.report, record: record)
         }
-        .onAppear {
-            if model.plan.silence != nil { model.plan.forgetDisc() }
-            model.lookAtDisc()
-        }
+        .onAppear { model.lookAtDiscAgain() }
         .onChange(of: model.driveID) { _ in
             model.plan.forgetDisc()
             model.lookAtDisc()
@@ -156,6 +153,9 @@ struct TestBurnView: View {
             }
             return lines.isEmpty ? [] : lines + [Plot.place(column, sectors: shown.end)]
         }
+        if shown.record.learned.best.recipe.exists {
+            RecipeStrip(parts: shown.record.learned.best.recipe.array, ways: plain, sectors: shown.end).frame(height: 82)
+        }
     }
 
     /// The stripes that were burned in one way.
@@ -174,7 +174,7 @@ struct TestBurnView: View {
     private func name(_ name: String, _ ways: [Way]) -> some View {
         let colour = ways.first { $0.name == name }?.colour ?? Ink.first
         return HStack(spacing: 6) {
-            Circle().fill(colour).overlay(Circle().stroke(Color.secondary.opacity(0.5), lineWidth: 0.5)).frame(width: 9, height: 9)
+            Dot(colour: colour)
             Text(name)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -242,7 +242,8 @@ private struct Introduction: View {
             Image(systemName: "hammer").font(.system(size: 44, weight: .light)).foregroundColor(Ink.accent)
             Text("Which speed suits these discs?").font(.system(size: 22, weight: .semibold))
             Text("Every drive burns every kind of disc a little differently. This fills one disc with stripes, each at another "
-                 + "speed, and counts the errors in all of them. After that, Burn knows what is best for discs like it.")
+                 + "speed, and counts the errors in all of them. If one speed suits the middle of the disc and another one the "
+                 + "edge, it makes a recipe of both. After that, Burn knows what is best for discs like it.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
             Text("Use the kind of disc that you want to know about: a DVD+R, DVD-R, DVD+RW or DVD-RW.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
@@ -328,6 +329,34 @@ private struct StripeStrip: View {
     }
 }
 
+/// The disc from start to end, with the speed that each part of it is best burned at.
+private struct RecipeStrip: View {
+    let parts: [JSON]           // [share of the disc that it starts at, x]
+    let ways: [Way]
+    let sectors: Int
+
+    var body: some View {
+        Drawing { pen, size in
+            pen.write("Recipe", x: 14, y: 17.5, .left, Ink.label, size: 12, weight: .semibold)
+            pen.write("how Burn goes about the next disc of this kind", x: Double(size.width) - 14, y: 17.5, .right, size: 12)
+            let left = 48.0, width = Double(size.width) - left - 16, top = 34.0, height = Double(size.height) - top - 14
+            for (n, part) in parts.enumerated() {
+                let isLast = n + 1 == parts.count, name = "\((part[1].double ?? 0).short)x"
+                let from = part[0].double ?? 0, to = isLast ? 1 : parts[n + 1][0].double ?? 1
+                let block = CGRect(x: left + from * width, y: top, width: max((to - from) * width - 2, 1), height: height)
+                pen.fill(Path(roundedRect: block, cornerRadius: 3), ways.first { $0.name == name }?.colour ?? Ink.first)
+                let text = isLast || block.width < 130 ? name : "\(name) up to \(Plot.size(to * Double(sectors)))"
+                pen.write(text, x: Double(block.minX) + 10, y: Double(block.midY), .left, Ink.screen, size: 12, weight: .semibold)
+            }
+        }
+        .background(Ink.screen)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recipe")
+        .accessibilityValue(parts.map { "\(($0[1].double ?? 0).short)x" }.joined(separator: ", then "))
+    }
+}
+
 // MARK: - Best settings
 
 /// What test burns have shown so far, for each kind of disc.
@@ -340,7 +369,8 @@ struct LearnedView: View {
                 VStack(spacing: 14) {
                     Image(systemName: "checkmark.seal").font(.system(size: 44, weight: .light)).foregroundColor(Ink.accent)
                     Text("Nothing learned yet").font(.system(size: 22, weight: .semibold))
-                    Text("After a test burn, the best speed for that kind of disc is kept here, and Burn uses it.")
+                    Text("After a test burn, the best way to burn that kind of disc is kept here, and Burn uses it. "
+                         + "Until then, it goes by what others have shared.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                     Button("Go to Test burn") { model.tab = .tune }
                 }
@@ -369,8 +399,9 @@ struct LearnedView: View {
         let tests = kind.tests.int ?? 1, day = String((kind.date.string ?? "").prefix(10))
         let origin = [kind.drive.string ?? "", tests == 1 ? "1 test burn" : "\(tests) test burns", "last on \(day)"]
         return HStack(alignment: .top, spacing: 24) {
-            Text(kind.best.x.double.map { "\($0.short)x" } ?? "").font(.system(size: 30, weight: .semibold)).monospacedDigit()
-                .frame(width: 80, alignment: .leading)
+            Text(speeds(kind.best)).font(.system(size: 26, weight: .semibold)).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 150, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 Text([kind.disc.string, kind.manufacturer_code.string].compactMap { $0 }.joined(separator: ", ")).font(.headline)
                 Text("\(kind.verdict.title.string ?? ""). \(kind.verdict.reason.string ?? "")")
@@ -379,5 +410,11 @@ struct LearnedView: View {
             }
         }
         .textSelection(.enabled)
+    }
+
+    /// "6x", or "6x, then 4x" for a recipe.
+    private func speeds(_ best: JSON) -> String {
+        let all = best.recipe.exists ? best.recipe.array.map { $0[1] } : [best.x]
+        return all.compactMap { $0.double.map { "\($0.short)x" } }.joined(separator: ", then ")
     }
 }

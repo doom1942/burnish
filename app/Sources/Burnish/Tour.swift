@@ -95,17 +95,16 @@ enum Tour {
             failures += await burning(image, folder)
             failures += await copying(image, folder)
             failures += await testBurn(folder)
+            failures += await warmthTest(folder)
+            failures += await strategies(folder)
             failures += await burningFiles(folder)
         }
+        failures += await sharing(folder)
 
         model.tab = .saved
         await picture("9 results", folder)
-        // What the Help menu would send, in the log for a person to look over
-        print("Drive report: \(Help.driveReport()?.absoluteString ?? "nothing")")
-        if Help.driveReport() == nil { failures.append("there was no drive report") }
-
         let made = model.saved.count - given.count
-        if made != 17 { failures.append("\(made) results were saved instead of 17") }
+        if made != 18 { failures.append("\(made) results were saved instead of 18") }
         if let scan = model.saved.last(where: { $0.test == "quality" }) {
             model.open(scan.id)
             _ = await wait(seconds: 20) { model.tab == .quality && model.results[.quality]?.report != nil }
@@ -167,6 +166,7 @@ enum Tour {
         if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
             failures.append("the image could not be burned: \(model.plan.problem ?? model.plan.target.problem.string ?? "no reason")")
         }
+        if model.plan.speed != BurnPlan.best { failures.append("Burn does not go by what others have shared") }
         await picture("7c burn, ready", folder)
         model.burn(erasing: false)          // it has just been erased
         _ = await wait(seconds: 60) { (model.results[.burn]?.share ?? 0) > 0.5 || model.running == nil }
@@ -207,11 +207,16 @@ enum Tour {
         model.plan.name = "Two things"
         model.plan.copies = 2
         model.plan.habits.scan = .none
+        model.plan.habits.warmsUp = true
+        model.plan.warmUp = 0.1
         if !(await wait(seconds: 30) { model.plan.disc != nil && model.canStart }) {
             failures.append("the files could not be burned: \(model.plan.problem ?? model.plan.target.problem.string ?? "no reason")")
         }
         await picture("7i burn files, ready", folder)
         model.burn(erasing: true)
+        let warmed = await wait(seconds: 60) { model.results[.burn].map { $0.stage == "warm" && $0.share > 0.3 } ?? false }
+        if !warmed { failures.append("the drive was not warmed up") }
+        await picture("7i warming up", folder, wait: 0.1)
         if !(await wait(seconds: 180) { model.results[.burn]?.insert != nil || model.running == nil }) {
             failures.append("it did not ask for the second disc")
         }
@@ -256,6 +261,56 @@ enum Tour {
         model.results[.burn] = nil
         if !(await wait(seconds: 30) { model.plan.speed == BurnPlan.best }) { failures.append("Burn does not know the best speed") }
         await picture("8f burn, best speed", folder)
+        return failures
+    }
+
+    /// Burns the disc again and again with the drive cold and warm, as far as it gets in a few seconds.
+    private static func warmthTest(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        model.tab = .warmth
+        if !(await wait(seconds: 30) { model.canStart }) {
+            failures.append("a warm-up test is not possible: \(model.plan.disc?.warmth.problem.string ?? "no reason")")
+        }
+        await picture("8g warm-up test, ready", folder)
+        model.testWarmth(["--rest", "0.03", "--minutes", "0.03", "--mb", "100"])
+        _ = await wait(seconds: 120) { (model.results[.warmth]?.burned.count ?? 0) > 3 || model.running == nil }
+        await picture("8h warm-up test, running", folder, wait: 0.2)
+        failures += await finish("the warm-up test")
+        await picture("8i warm-up test", folder)
+        let shown = model.results[.warmth] ?? Results()
+        if shown.report == nil || shown.burned.count != 6 { failures.append("warm-up test: \(shown.problem ?? "not finished")") }
+        return failures
+    }
+
+    /// Looks at the write strategies that a Plextor has made, and changes how it uses them.
+    private static func strategies(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        guard model.makesStrategies else { return ["this drive has no strategies of its own"] }
+        model.tab = .strategies
+        model.askForStrategies(["--mode", "off"])
+        let failures = await finish("the list of strategies")
+        await picture("8j strategies", folder)
+        let told = model.results[.strategies]?.strategies ?? JSON(nil)
+        return told.mode.string == "off" && told.strategies.array.count == 2 ? failures : failures + ["the strategies are not as expected"]
+    }
+
+    /// Makes the links that share a result, and looks at what others have shared.
+    private static func sharing(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        var failures: [String] = []
+        for test in ["check", "warmth"] {
+            var told: JSON?
+            guard let result = model.saved.first(where: { $0.test == test && $0.isWorthSharing }) else { continue }
+            model.prepareToShare(result.id) { told = $0 }
+            _ = await wait(seconds: 30) { told != nil }
+            // For a person to look over
+            print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
+            if told?.url.string == nil { failures.append("a result could not be shared: \(test)") }
+        }
+        model.tab = .database
+        if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }
+        await picture("8k database", folder)
         return failures
     }
 

@@ -23,6 +23,7 @@ MINUTES = 10                # of warming up, unless another number is given
 REST = 30                   # minutes until a drive counts as cold
 MB = 512                    # sectors
 SIZE = 700 * MB             # of one burn. The worst part of a cold one was between 300 and 500 MB
+SMALLEST = 100              # MB, if someone wants another size
 PLACES = 12                 # where to count errors
 SAMPLE = 8 * MB             # and how much in each
 USUAL = 0.06                # how much two burns of the same kind differ, as the logarithm of their errors
@@ -120,12 +121,12 @@ def warm(session, maker, disc, minutes=MINUTES, tell=lambda share, left: None):
 # --------------------------------------------------------------------------
 # the test
 
-def problem_with(disc):
+def problem_with(disc, size=None):
     """Why this disc is of no use for the test, or None."""
     if disc["profile"] not in TESTABLE:
         return (f"this test needs a DVD-RW or a DVD+RW, because it burns the same disc {len(ORDER)} times, and this is "
                 f"a {mmc.short_name(disc['type'])}")
-    if (disc.get("room") or 0) < SIZE:
+    if (disc.get("room") or 0) < (size or SIZE):
         return "there is not enough room on this disc for the test"
     return None
 
@@ -139,9 +140,9 @@ def outlook(disc):
     return {"problem": None, "minutes": round(sum(seconds_for(what, disc, x) for what in ORDER) / 60)}
 
 
-def seconds_for(what, disc, x, rest=REST, minutes=MINUTES):
+def seconds_for(what, disc, x, rest=REST, minutes=MINUTES, size=None):
     """Roughly how long one of the burns takes, with everything before and after it."""
-    burning = SIZE / forge.KIND.sectors_1x / min(x or 4, 3.2) + 60
+    burning = (size or SIZE) / forge.KIND.sectors_1x / min(x or 4, 3.2) + 60
     counting = PLACES * (SAMPLE / forge.KIND.sectors_1x / 2 + 2) + 10
     erasing = 0 if disc["profile"] == writer.DVD_PLUS_RW else 75
     before = {"rest": rest, "work": 0, "warm-up": rest + minutes}[what]

@@ -35,7 +35,7 @@ struct BurnishApp: App {
                     .disabled(model.running != nil)
             }
             CommandMenu("Disc") {
-                Button([Tab.burn, .copy, .tune].contains(model.tab) ? "\(model.tab.rawValue)…" : "Start") { model.start() }
+                Button([Tab.burn, .copy, .tune, .warmth].contains(model.tab) ? "\(model.tab.rawValue)…" : "Start") { model.start() }
                     .keyboardShortcut("r")
                     .disabled(!model.canStart)
                 Button("Stop") { model.stop() }
@@ -49,7 +49,7 @@ struct BurnishApp: App {
                     .disabled(model.running != nil)
             }
             CommandGroup(before: .sidebar) {
-                ForEach(Array(Tab.allCases.enumerated()), id: \.element) { i, tab in
+                ForEach(Array(model.tabs.enumerated()), id: \.element) { i, tab in
                     let button = Button(tab.rawValue) { model.tab = tab }
                     if tab == .saved {
                         button.keyboardShortcut("0")

@@ -32,11 +32,12 @@ enum Help {
     }
 
     static func reportProblem() {
-        open(form("bug.yml", ["version": version, "mac": mac, "log": log()]))
+        NSWorkspace.shared.open(form("bug.yml", ["version": version, "mac": mac, "log": log()]))
     }
 
+    /// Shares what the drive check found.
     static func reportDrive() {
-        guard let report = driveReport() else {
+        guard let report = AppModel.shared.results[.check]?.report else {
             let alert = NSAlert()
             alert.messageText = "Check the drive first"
             alert.informativeText = "Put in a disc and press Start on Drive check. "
@@ -45,27 +46,7 @@ enum Help {
             AppModel.shared.tab = .check
             return
         }
-        open(report)
-    }
-
-    /// The drive report form, filled in with what the drive check found. Nil if there has not been one.
-    static func driveReport() -> URL? {
-        guard let check = AppModel.shared.results[.check]?.record, check.rows.exists else { return nil }
-        let drive = check.details.drive
-        let name = [drive.vendor.string, drive.product.string].compactMap { $0 }.joined(separator: " ")
-        let marks = { (works: JSON) in works.exists ? (works.bool ? "yes" : "no") : "not tried" }
-        let counts = check.rows.array.first { $0[0].string == "Error counts" }?[1] ?? JSON(nil)
-        return form("drive.yml", [
-            "title": "Drive report: " + name,
-            "drive": name,
-            "firmware": drive.revision.string ?? "",
-            "connection": check.connection.string ?? "",
-            "version": check.version.string ?? version,
-            "mac": check.computer.string ?? mac,
-            "counts": marks(counts),
-            "results": check.rows.array.map { "\($0[0].string ?? ""): \(marks($0[1])). \($0[2].string ?? "")" }
-                .joined(separator: "\n"),
-        ])
+        AppModel.shared.share(report)
     }
 
     /// The last lines of the log, without the names of discs or folders in them.
@@ -79,13 +60,9 @@ enum Help {
             + fields.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         return address.url ?? home
     }
-
-    private static func open(_ url: URL) {
-        NSWorkspace.shared.open(url)
-    }
 }
 
-/// Looks for a newer release. Only when asked: the app never goes online by itself.
+/// Looks for a newer release. Only when asked: the app fetches nothing by itself but the disc database.
 @MainActor
 enum Updates {
     static func check() {

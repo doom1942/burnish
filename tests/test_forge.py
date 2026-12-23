@@ -768,6 +768,9 @@ class TestWarmth(Small):
         self.put_in("dvd", FAKE_BLOCKS=1024)
         self.assertIn("not enough room", self.warmth()[2])
         self.assertIn("burns the disc 6 times", self.cli("warmth")[2])
+        self.assertIn("at least 100 MB", self.warmth("--mb", "99")[2])
+        self.put_in("dvd", FAKE_BLOCKS=100 * 512 - 16)
+        self.assertIn("not enough room", self.warmth("--mb", "100")[2])
 
     def warm(self, kind, *args, **env):
         """Burn a disc after a very short warm-up. Returns how it warmed up."""

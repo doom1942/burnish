@@ -24,7 +24,10 @@ struct RootView: View {
                     case .info: InfoView()
                     case .check: CheckView()
                     case .tune: TestBurnView()
+                    case .warmth: WarmthView()
                     case .learned: LearnedView()
+                    case .strategies: StrategiesView()
+                    case .database: DatabaseView()
                     case .saved: SavedView()
                     }
                 }
@@ -47,7 +50,8 @@ struct RootView: View {
             switch model.tab {
             case .burn: return model.plan.simulates ? "Go through the burn without writing" : "You are asked once more before it starts"
             case .copy: return "Choose where the image goes, and start"
-            case .tune: return "You are asked once more before the disc is used"
+            case .tune, .warmth: return "You are asked once more before the disc is used"
+            case .strategies: return "Ask the drive for its strategies"
             default: return "Start"
             }
         }
@@ -55,6 +59,7 @@ struct RootView: View {
         case .burn: return "Choose what to burn, and put in a disc for it"
         case .compare: return "Choose an image to compare with first"
         case .tune: return "Put in a disc that you can spare"
+        case .warmth: return "Put in a DVD-RW or a DVD+RW"
         default: return ""
         }
     }
@@ -107,7 +112,7 @@ private struct Sidebar: View {
         List(selection: Binding<Tab?>(get: { model.tab }, set: { if let tab = $0 { model.tab = tab } })) {
             Section("PitBurn") { ForEach(Tab.pitBurn) { row($0) } }
             Section("PitGlyph") { ForEach(Tab.pitGlyph) { row($0) } }
-            Section("PitForge") { ForEach(Tab.pitForge) { row($0) } }
+            Section("PitForge") { ForEach(Tab.pitForge.filter { model.tabs.contains($0) }) { row($0) } }
             Section("Saved") { row(.saved) }
         }
         .listStyle(.sidebar)
@@ -180,7 +185,7 @@ struct Caption: View {
     var body: some View {
         let disc = record.disc
         // What was burned, or how big a blank disc is. Otherwise what the drive says is there
-        let size = (["burn", "blank", "tune"].contains(record.test.string) ? record.end : disc.blocks).double.map(Plot.size)
+        let size = (["burn", "blank", "tune", "warmth"].contains(record.test.string) ? record.end : disc.blocks).double.map(Plot.size)
         HStack(spacing: 20) {
             Text([disc.type.string, disc.manufacturer_code.string, size].compactMap { $0 }.joined(separator: ", "))
                 .foregroundColor(.primary)
@@ -239,7 +244,7 @@ struct Headline: View {
         VStack(alignment: .leading, spacing: 5) {
             if model.running == tab, shown.insert != nil {
                 Text("Waiting").font(.system(size: 30, weight: .semibold))
-                Text(model.stopping ? "Stopping" : "The next disc starts by itself.").foregroundStyle(.secondary)
+                Text(model.stopping ? "Stopping" : "It goes on by itself once the disc is in.").foregroundStyle(.secondary)
             } else if model.running == tab {
                 Text(shown.share, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: 30, weight: .semibold).monospacedDigit())
@@ -266,26 +271,41 @@ struct Headline: View {
         if let doing { return doing }
         let stages = ["seek": "Seeking", "jitter": "Measuring jitter", "files": "Finding the files on the bad spots",
                       "erase": "Erasing", "prepare": "Getting the laser ready", "close": "Closing the disc",
-                      "count": "Counting the errors so far"]
+                      "count": "Counting the errors so far", "warm": "Warming the drive up"]
+        let left = shown.now.remaining_s.double.map { $0 >= 90 ? "\(Int(($0 / 60).rounded())) min left" : "\(Int($0)) s left" }
         guard let sector = shown.now.sector.double, stages[shown.stage] == nil else {
-            return stages[shown.stage] ?? "Getting ready"
+            let doing = stages[shown.stage] ?? "Getting ready"
+            return shown.stage == "warm" ? [doing, left].compactMap { $0 }.joined(separator: ", ") : doing
         }
         var parts = ["\((sector * 2048 / 1e9).formatted(.number.precision(.fractionLength(2)))) GB"]
         if let speed = shown.now.speed_x.double { parts.append("\(speed.formatted(.number.precision(.fractionLength(1))))x") }
-        if let left = shown.now.remaining_s.double {
-            parts.append(left >= 90 ? "\(Int((left / 60).rounded())) min left" : "\(Int(left)) s left")
-        }
-        return parts.joined(separator: ", ")
+        return (parts + [left].compactMap { $0 }).joined(separator: ", ")
+    }
+}
+
+/// A spot of colour next to a name, to find it again in a graph.
+struct Dot: View {
+    let colour: Color
+
+    var body: some View {
+        Circle().fill(colour).overlay(Circle().stroke(Color.secondary.opacity(0.5), lineWidth: 0.5)).frame(width: 9, height: 9)
     }
 }
 
 struct ReportButtons: View {
     let path: String?
+    var record = JSON(nil)              // of the result, if it is one that others can use
 
     var body: some View {
         if let path {
             VStack(alignment: .leading, spacing: 8) {
-                Button("Save picture…") { AppModel.shared.savePicture() }
+                HStack {
+                    Button("Save picture…") { AppModel.shared.savePicture() }
+                    if record.isWorthSharing {
+                        Button("Share…") { AppModel.shared.share(path) }
+                            .help("Adds this to the database that everyone’s Burnish goes by. You see it before it is sent.")
+                    }
+                }
                 HStack {
                     Button("Open report") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                     Button("Show files") { AppModel.shared.reveal([path]) }
@@ -533,11 +553,13 @@ struct Unsupported: View {
 struct SpeedPlot: View {
     let shown: Results
     var name = "Read speed"
+    var asked: [Int: Double] = [:]      // the speed in x that was asked for, where that changes
 
     var body: some View {
         let oneX = shown.oneX
-        Plot(names: [.init(text: name, colour: Ink.speed)], note: "MB/s on the right",
-             marks: [.line(shown.rate.mapValues { $0 / oneX }, Ink.speed)], floor: 8, unit: "x", right: oneX,
+        let wish = Plot.Name(text: "Asked for", colour: Ink.tick)
+        Plot(names: [Plot.Name(text: name, colour: Ink.speed)] + (asked.isEmpty ? [] : [wish]), note: "MB/s on the right",
+             marks: [.line(asked, Ink.tick), .line(shown.rate.mapValues { $0 / oneX }, Ink.speed)], floor: 8, unit: "x", right: oneX,
              ticks: Plot.sizes(sectors: shown.end)) { column in
             guard let rate = shown.rate[column] else { return [] }
             return ["\((rate / oneX).short)x, \(rate.short) MB/s", Plot.place(column, sectors: shown.end)]
@@ -846,7 +868,7 @@ struct CheckView: View {
                             Text("Your report tells others whether their drive will work. You see it before it is sent.")
                                 .foregroundStyle(.secondary)
                             HStack {
-                                Button("Report this drive…") { Help.reportDrive() }
+                                Button("Report this drive…") { model.share(report) }
                                 Button("Open as a page") { NSWorkspace.shared.open(URL(fileURLWithPath: report)) }
                                 Button("Show files") { model.reveal([report]) }
                             }
@@ -892,6 +914,11 @@ struct CheckView: View {
 struct SavedView: View {
     @EnvironmentObject private var model: AppModel
 
+    /// The one that was chosen, if it says something to others.
+    private func toShare(_ paths: Set<String>) -> String? {
+        paths.count == 1 ? model.saved.first { paths.contains($0.id) && $0.isWorthSharing }?.id : nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Table(model.saved, selection: $model.chosen) {
@@ -903,6 +930,7 @@ struct SavedView: View {
             }
             .contextMenu(forSelectionType: String.self) { paths in
                 if let path = paths.first, paths.count == 1 { Button("Open") { model.open(path) } }
+                if let path = toShare(paths) { Button("Share…") { model.share(path) } }
                 if !paths.isEmpty {
                     Button("Show in Finder") { model.reveal(paths) }
                     Button("Move to Trash") { model.trash(paths) }
@@ -915,6 +943,9 @@ struct SavedView: View {
                      : "Choose two to four disc quality scans to put them on one graph.")
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("Share…") { if let path = toShare(model.chosen) { model.share(path) } }
+                    .disabled(toShare(model.chosen) == nil)
+                    .help("Test burns, warm-up tests, drive checks, and burns of a DVD that was scanned afterwards")
                 Button("Show in Finder") { model.reveal(model.chosen) }.disabled(model.chosen.isEmpty)
                 Button("Compare") { model.compare() }.disabled(model.comparable.isEmpty)
                 Button("Open") { if let path = model.chosen.first { model.open(path) } }

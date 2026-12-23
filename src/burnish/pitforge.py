@@ -160,23 +160,26 @@ def _say_learned(out, learned, together):
 def cmd_warmth(args, out):
     """Burn a rewritable disc again and again, with the drive cold and warm."""
     confirm(args, f"burns the disc {len(warmth.ORDER)} times, and replaces what is on it")
+    if args.mb and args.mb < warmth.SMALLEST:
+        raise DriveError(f"each burn has to have at least {warmth.SMALLEST} MB")
     drive, session = take(args, out)
     with session, burn.awake():
         out.event("opening", drive=drive.name)
         disc = disc_to_write(session)
         out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}")
-        problem = warmth.problem_with(disc)
+        size = args.mb * warmth.MB if args.mb else warmth.SIZE
+        problem = warmth.problem_with(disc, size)
         if problem:
             raise DriveError(problem)
         _may_use(args, disc)
         _needs_counts(args, drive)
-        return _warmth(args, out, drive, session, disc)
+        return _warmth(args, out, drive, session, disc, size)
 
 
-def _warmth(args, out, drive, session, disc):
+def _warmth(args, out, drive, session, disc, size):
     kbps, x = burn.pick_speed(disc, args.speed)
-    size, source = warmth.SIZE, forge.test_data()
-    parts = [warmth.seconds_for(what, disc, x, args.rest, args.minutes) for what in warmth.ORDER]
+    source = forge.test_data()
+    parts = [warmth.seconds_for(what, disc, x, args.rest, args.minutes, size) for what in warmth.ORDER]
     clock = Countdown(sum(parts))
     out.say(f"Burning {gb(size)} at {x:g}x, {len(parts)} times: after {args.rest:g} minutes of rest, after other work, "
             f"and after {args.minutes:g} minutes of warming up. That takes about {duration(sum(parts))}. "

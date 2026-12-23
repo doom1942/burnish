@@ -46,6 +46,8 @@ struct BurnPlan {
         var calibrates = true
         var protects = true
         var showsAdvanced = false
+        var warmsUp: Bool?          // nil is what a test of this drive says
+        var recipe = ""             // of someone's own
 
         init() {}
 
@@ -60,6 +62,8 @@ struct BurnPlan {
             calibrates = try saved.decodeIfPresent(Bool.self, forKey: .calibrates) ?? calibrates
             protects = try saved.decodeIfPresent(Bool.self, forKey: .protects) ?? protects
             showsAdvanced = try saved.decodeIfPresent(Bool.self, forKey: .showsAdvanced) ?? showsAdvanced
+            warmsUp = try saved.decodeIfPresent(Bool.self, forKey: .warmsUp)
+            recipe = try saved.decodeIfPresent(String.self, forKey: .recipe) ?? recipe
         }
 
         static func remembered() -> Habits {
@@ -89,8 +93,10 @@ struct BurnPlan {
 
     // How
     var habits = Habits.remembered() { didSet { if habits != oldValue { habits.remember() } } }
-    static let best = -1.0          // a speed: the one that test burns found
+    static let best = -1.0          // a speed: what test burns found
+    static let own = -2.0           // and a recipe of someone's own
     var speed = 0.0                 // zero is the fastest there is
+    var warmUp: Double?             // minutes, if not as usual. The self-check has little time
     var switches = Set<String>()    // of the drive, to have on
     var copies = 1
     var simulates = false
@@ -114,7 +120,13 @@ struct BurnPlan {
     }
     var isReady: Bool {
         about.exists && problem == nil && !isReading && !isLooking && !target.problem.exists && !isTooBig && noSimulation == nil
+            && (speed != BurnPlan.own || Recipe(habits.recipe) != nil)
     }
+    /// Whether a test has shown that this drive burns better once it is warm.
+    var isBetterWarm: Bool { disc?.warm_up.helps.bool ?? false }
+    /// Whether to warm it up first.
+    var warmsUp: Bool { !simulates && (habits.warmsUp ?? isBetterWarm) }
+    var warmUpMinutes: Double { warmUp ?? (isBetterWarm ? disc?.warm_up.minutes.double : nil) ?? 10 }
     /// Whether to warn that there may be something on the disc that will be lost.
     var mayLose: Bool { !target.exists || target.replaces.bool }
     /// The name for a disc made of files, if one has been typed in.
@@ -136,6 +148,31 @@ struct BurnPlan {
         problem = nil
         isReading = false
         version += 1
+    }
+}
+
+/// The speed for each part of a disc, as someone writes it: "6, 4@2300" is 6x, and 4x from 2,300 MB on.
+struct Recipe {
+    let argument: String            // as the tool wants it
+    let meaning: String
+
+    init?(_ text: String) {
+        var parts: [(speed: Double, from: Double)] = []
+        for part in text.lowercased().replacingOccurrences(of: "x", with: "").split(separator: ",", omittingEmptySubsequences: false) {
+            let numbers = part.split(separator: "@", omittingEmptySubsequences: false)
+                .map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard numbers.count == (parts.isEmpty ? 1 : 2), let speed = numbers[0], (0.5...30).contains(speed) else { return nil }
+            var from = 0.0
+            if let last = parts.last {
+                guard let start = numbers[1], start > last.from, start < 10_000 else { return nil }
+                from = start
+            }
+            parts.append((speed: speed, from: from))
+        }
+        guard let last = parts.last else { return nil }
+        argument = parts.map { $0.from > 0 ? "\($0.speed)@\($0.from)" : "\($0.speed)" }.joined(separator: ",")
+        let early = zip(parts, parts.dropFirst()).map { "\($0.speed.short)x up to \(Int($1.from).formatted()) MB" }
+        meaning = (early + ["\(last.speed.short)x"]).joined(separator: ", then ")
     }
 }
 
@@ -238,8 +275,14 @@ extension AppModel {
         }, onEnd: { [weak self] in
             guard let self else { return }
             self.plan.isLooking = false
-            if self.plan.discsSeen != which, [.burn, .tune].contains(self.tab) { self.lookAtDisc() }
+            if self.plan.discsSeen != which, Tab.burning.contains(self.tab) { self.lookAtDisc() }
         })
+    }
+
+    /// For when a screen opens: a drive that did not answer may only have been busy.
+    func lookAtDiscAgain() {
+        if plan.silence != nil { plan.forgetDisc() }
+        lookAtDisc()
     }
 
     // MARK: burning
@@ -275,7 +318,9 @@ extension AppModel {
                                                        "--out-dir", Core.folder.path]
         if erasing { arguments.append("--erase") }
         if plan.speed == BurnPlan.best { arguments += ["--speed", "best"] }
+        if plan.speed == BurnPlan.own, let recipe = Recipe(habits.recipe) { arguments += ["--speed", recipe.argument] }
         if plan.speed > 0 { arguments += ["--speed", String(plan.speed)] }
+        arguments += plan.warmsUp ? ["--warm-up-minutes", String(plan.warmUpMinutes)] : ["--no-warm-up"]
         if habits.checksItself, plan.target.checks_itself.bool { arguments.append("--careful") }
         let switches = (plan.disc?.info.switches.array ?? []).compactMap { $0.key.string }.filter { plan.switches.contains($0) }
         if !switches.isEmpty { arguments += ["--switches", switches.joined(separator: ",")] }
@@ -331,11 +376,13 @@ extension AppModel {
 
     /// A burn that is stopped cannot be read, so make sure.
     func confirmStoppingBurn() -> Bool {
-        let once = !plan.target.erasable.bool && plan.kind != "DVD+RW", isTest = running == .tune
+        let once = !plan.target.erasable.bool && plan.kind != "DVD+RW", isTest = running != .burn
+        let isEnough = (results[.warmth]?.burned.count ?? 0) > 2 && running == .warmth       // for a result
         let alert = NSAlert()
-        alert.messageText = isTest ? "Stop the test burn?" : "Stop the burn?"
-        alert.informativeText = (isTest ? "Nothing is learned from it if you stop now. " : "")
-            + (once ? "This disc cannot be used any more after that." : "The disc has to be burned again after that.")
+        alert.messageText = isTest ? "Stop the test?" : "Stop the burn?"
+        let kept = isEnough ? "What it has found so far is kept. " : isTest ? "Nothing is learned from it if you stop now. " : ""
+        alert.informativeText = kept + (once ? "This disc cannot be used any more after that."
+                                        : "The disc has to be burned again after that.")
         alert.addButton(withTitle: "Keep Burning")
         alert.addButton(withTitle: "Stop")
         return alert.runModal() == .alertSecondButtonReturn && canStop
@@ -358,7 +405,7 @@ struct BurnView: View {
         let shown = model.results[.burn] ?? Results()
         Bench(about: shown.record.disc.exists ? shown.record : JSON(nil), sideWidth: 280) {
             if let insert = shown.insert {
-                NextDisc(text: insert)
+                NextDisc(text: insert, isCopy: shown.isNextCopy)
             } else if shown.record.test.string == "burn" {
                 graphs(shown)
             } else {
@@ -375,13 +422,10 @@ struct BurnView: View {
             if shown.insert == nil { DiscBox() }
             BurnOptions()
             if shown.record.burn.exists { numbers(shown.record) }
-            ReportButtons(path: shown.report)
+            ReportButtons(path: shown.report, record: shown.record)
         }
         .dropDestination(for: URL.self) { urls, _ in model.dropToBurn(urls) }
-        .onAppear {
-            if model.plan.silence != nil { model.plan.forgetDisc() }        // it may have been busy
-            model.lookAtDisc()
-        }
+        .onAppear { model.lookAtDiscAgain() }
         .onChange(of: model.driveID) { _ in
             model.plan.forgetDisc()
             model.lookAtDisc()
@@ -401,7 +445,7 @@ struct BurnView: View {
     }
 
     @ViewBuilder private func graphs(_ shown: Results) -> some View {
-        SpeedPlot(shown: shown, name: "Write speed")
+        SpeedPlot(shown: shown, name: "Write speed", asked: asked(shown))
         Plot(names: [.init(text: "Drive buffer", colour: Ink.first)], note: bufferNote(shown),
              marks: [.line(shown.buffer, Ink.first)], ceiling: 100, unit: "%", linesUp: true,
              ticks: Plot.sizes(sectors: shown.end)) { column in
@@ -418,6 +462,18 @@ struct BurnView: View {
             }
             .frame(maxHeight: 170)
         }
+    }
+
+    /// The speeds that a recipe asks for. A burn at one speed has none.
+    private func asked(_ shown: Results) -> [Int: Double] {
+        let parts = (shown.record.speed.parts.exists ? shown.record.speed.parts : shown.start.parts).array
+        guard parts.count > 1 else { return [:] }
+        var speeds: [Int: Double] = [:]
+        for column in 0..<Plot.columns {
+            let sector = Double(column) / Double(Plot.columns) * Double(shown.end)
+            speeds[column] = parts.last { ($0[0].double ?? 0) <= sector }?[1].double
+        }
+        return speeds
     }
 
     private func bufferNote(_ shown: Results) -> String {
@@ -446,15 +502,17 @@ struct BurnView: View {
     }
 }
 
-/// Shown between two copies.
+/// Shown when it needs another disc: for the next copy, or to warm the drive up.
 private struct NextDisc: View {
     let text: String
+    let isCopy: Bool
 
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "opticaldisc").font(.system(size: 54, weight: .light)).foregroundColor(Ink.accent)
             Text(text).font(.system(size: 22, weight: .semibold)).multilineTextAlignment(.center)
-            Text("It starts by itself. Press Stop if you do not want any more.").foregroundStyle(.secondary)
+            Text(isCopy ? "It starts by itself. Press Stop if you do not want any more." : "It goes on by itself.")
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -527,13 +585,19 @@ private struct BurnOptions: View {
                 GridRow {
                     Text("Speed").foregroundStyle(.secondary)
                     Picker("Speed", selection: $model.plan.speed) {
-                        if let best = model.plan.disc?.known.best.name.string { Text("Best known: \(best)").tag(BurnPlan.best) }
+                        if let best = known.best.name.string { Text("Best known: \(best)").tag(BurnPlan.best) }
                         Text("Fastest").tag(0.0)
                         ForEach(speeds, id: \.self) { Text("\($0.short)x").tag($0) }
+                        if model.plan.target.checks_itself.bool { Text("My own recipe").tag(BurnPlan.own) }
                     }
                     .labelsHidden()
-                    .help(model.plan.disc?.known.verdict.reason.string.map { "From test burns: \($0)" }
-                        ?? "Slower is not always better. A test burn finds out what suits this kind of disc.")
+                    .help(known.verdict.reason.string ?? "Slower is not always better. A test burn finds out what suits this kind of disc.")
+                }
+                if model.plan.speed == BurnPlan.best || model.plan.speed == BurnPlan.own {
+                    GridRow {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        aboutSpeed
+                    }
                 }
                 GridRow {
                     Text("Copies").foregroundStyle(.secondary)
@@ -548,6 +612,11 @@ private struct BurnOptions: View {
                     .help("Counts the errors on the new disc: in 40 places, or all of them")
                 }
             }
+            Toggle("Warm the drive up first", isOn: warmsUp)
+                .disabled(model.plan.simulates)
+                .help("Keeps the drive busy for \(model.plan.warmUpMinutes.short) minutes before it burns, without writing anything. "
+                    + (model.plan.disc?.warm_up.verdict.reason.string
+                       ?? "Some drives leave fewer errors that way. A warm-up test shows whether yours does."))
             Toggle("Check itself on the way", isOn: $model.plan.habits.checksItself)
                 .disabled(model.plan.target.exists && !model.plan.target.checks_itself.bool)
                 .help("Stops every 400 MB, counts the errors in what it has just burned, and goes on slower if there are too many. "
@@ -558,6 +627,38 @@ private struct BurnOptions: View {
             DisclosureGroup("Advanced", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
         }
         .disabled(model.running != nil)
+    }
+
+    private var known: JSON { model.plan.disc?.known ?? JSON(nil) }
+
+    /// Where the best speed comes from, or a place to write a recipe.
+    @ViewBuilder private var aboutSpeed: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if model.plan.speed == BurnPlan.own {
+                TextField("Recipe", text: $model.plan.habits.recipe, prompt: Text("6, 4@2300"))
+                Text(Recipe(model.plan.habits.recipe)?.meaning ?? "6, 4@2300 is 6x, and 4x from 2,300 MB on.")
+            } else {
+                if let recipe = bestRecipe { Text(recipe) }
+                Text(known.from.string == "others" ? "From test burns that others have shared." : "From your own test burns.")
+            }
+        }
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The best known recipe with sizes in it, such as "6x up to 2.3 GB, then 4x".
+    private var bestRecipe: String? {
+        let parts = known.best.recipe.array
+        guard parts.count > 1, let room = model.plan.target.room.double else { return nil }
+        let speeds = parts.map { "\(($0[1].double ?? 0).short)x" }
+        let ends = parts.dropFirst().map { " up to \(Plot.size(($0[0].double ?? 0) * room))" } + [""]
+        return zip(speeds, ends).map { $0 + $1 }.joined(separator: ", then ")
+    }
+
+    /// Goes by the test of this drive until someone wants it otherwise.
+    private var warmsUp: Binding<Bool> {
+        Binding(get: { model.plan.warmsUp },
+                set: { model.plan.habits.warmsUp = $0 == model.plan.isBetterWarm ? nil : $0 })
     }
 
     /// Whether to burn with this switch of the drive on.

@@ -18,12 +18,17 @@ enum Tab: String, CaseIterable, Identifiable {
     case info = "Disc info"
     case check = "Drive check"
     case tune = "Test burn"
+    case warmth = "Warm-up test"
     case learned = "Best settings"
+    case strategies = "AutoStrategy"
+    case database = "Disc database"
     case saved = "Results"
 
     static let pitBurn: [Tab] = [.burn, .copy, .compare]
     static let pitGlyph: [Tab] = [.quality, .benchmark, .surface, .info, .check]
-    static let pitForge: [Tab] = [.tune, .learned]
+    static let pitForge: [Tab] = [.tune, .warmth, .learned, .strategies, .database]
+    /// Those that want to know what the disc in the drive allows.
+    static let burning: Set<Tab> = [.burn, .tune, .warmth]
 
     var id: Self { self }
 
@@ -39,7 +44,10 @@ enum Tab: String, CaseIterable, Identifiable {
         case .info: return "info"
         case .check: return "check"
         case .tune: return "tune"
+        case .warmth: return "warmth"
         case .learned: return "learned"
+        case .strategies: return "strategies"
+        case .database: return "database"
         case .saved: return "show"
         }
     }
@@ -55,7 +63,10 @@ enum Tab: String, CaseIterable, Identifiable {
         case .info: return "info.circle"
         case .check: return "stethoscope"
         case .tune: return "hammer"
+        case .warmth: return "thermometer.medium"
         case .learned: return "checkmark.seal"
+        case .strategies: return "waveform"
+        case .database: return "globe"
         case .saved: return "clock.arrow.circlepath"
         }
     }
@@ -69,13 +80,17 @@ enum Tab: String, CaseIterable, Identifiable {
 struct Drive: Identifiable, Hashable {
     let id: String
     let name: String
+    let fullName: String                // with its firmware, as in results
     let connection: String
     let disc: String?
     let mountedAt: String?
+    let makesStrategies: Bool           // write strategies of its own
 
     init(_ json: JSON) {
         id = json.selector.string ?? ""
         name = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        fullName = json.name.string ?? name
+        makesStrategies = json.makes_strategies.bool
         connection = json.connection.string ?? ""
         let hasDisc = !(json.bsd.string ?? "").isEmpty
         let type = json.disc_type.string ?? ""
@@ -119,8 +134,11 @@ struct Results {
     var buffer: [Int: Double] = [:]     // how full the drive's own buffer was during a burn
     var tracking: [Int: Double] = [:]   // for a blank disc
     var focus: [Int: Double] = [:]
+    var step = JSON(nil)                // the last event that said what it is doing
     var stripe = JSON(nil)              // of a test burn: the one that is being burned
     var counted: [JSON] = []            // and those that have been looked at
+    var burned: [JSON] = []             // of a warm-up test: the burns so far
+    var strategies = JSON(nil)          // those that a drive has made itself
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
     var checks: [JSON] = []             // [name, whether it works, details]
     var info = JSON(nil)
@@ -128,6 +146,7 @@ struct Results {
     var report: String?
     var made: URL?                      // the image that came out of it
     var insert: String?                 // what to put in the drive before it goes on
+    var isNextCopy = false              // and whether that is for one more copy
     var unsupported: String?
     var problem: String?
     var erased = false
@@ -148,10 +167,12 @@ struct Results {
             share = 0
         case "insert":
             insert = event.message.string
+            isNextCopy = event.copy.exists
         case "stage":
             stage = event.stage.string ?? ""
+            step = event
             insert = nil
-            if ["erase", "prepare"].contains(stage) { share = 0 }
+            if ["erase", "prepare", "warm"].contains(stage), record.test.string != "warmth" { share = 0 }
             if event.transfer.exists { transfer = event.transfer }
         case "progress":
             now = event
@@ -188,6 +209,10 @@ struct Results {
             stripe = event
         case "counted":
             counted.append(event.stripe)
+        case "burned":
+            burned.append(event.result)
+        case "strategies":
+            strategies = event
         case "checked":
             note(event.check)
         case "info":
@@ -243,6 +268,7 @@ struct SavedResult: Identifiable {
     let drive: String
     let verdict: String
     let isQuick: Bool
+    let isWorthSharing: Bool
 
     init?(_ url: URL) {
         guard let data = try? Data(contentsOf: url),
@@ -252,6 +278,7 @@ struct SavedResult: Identifiable {
         id = url.path
         test = kind
         isQuick = record.sampled.exists
+        isWorthSharing = record.isWorthSharing
         date = (record.date.string ?? "").replacingOccurrences(of: "T", with: " ")
         drive = record.drive.string ?? ""
         let type = record.disc.type.string ?? ""
@@ -265,7 +292,7 @@ struct SavedResult: Identifiable {
         isQuick ? "Quick scan" :
             ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark", "burn": "Burn", "blank": "Blank disc",
              "transfer": "Read speed", "seek": "Seek time", "check": "Drive check", "verify": "Comparison", "tune": "Test burn",
-             "copy": "Copy"][test] ?? test
+             "copy": "Copy", "warmth": "Warm-up test"][test] ?? test
     }
 }
 
@@ -307,6 +334,14 @@ final class AppModel: ObservableObject {
     @Published var plan = BurnPlan()
     @Published var testPlan = TestPlan()
     @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
+    @Published var database = JSON(nil)     // and what those of others have
+    @Published var isFetching = false
+    @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
+        didSet {
+            Core.defaults?.set(keepsUpToDate, forKey: "database")
+            if keepsUpToDate { reloadDatabase(.ifOld) }
+        }
+    }
     @Published var ejecting = false
 
     static let quick = -1
@@ -328,6 +363,7 @@ final class AppModel: ObservableObject {
     func begin() {
         refresh()
         reloadSaved()
+        reloadDatabase(keepsUpToDate ? .ifOld : .no)
         watcher = DiscWatcher { [weak self] in
             if self?.running == nil { self?.plan.forgetDisc() }      // it may be another one of the same kind
             self?.refreshSoon()
@@ -364,14 +400,19 @@ final class AppModel: ObservableObject {
             if !self.drives.contains(where: { $0.id == self.driveID }) {
                 self.driveID = self.drives.first?.id ?? ""
             }
-            if [.burn, .tune].contains(self.tab) { self.lookAtDisc() }
+            if self.tab == .strategies, !self.makesStrategies { self.tab = .learned }
+            if Tab.burning.contains(self.tab) { self.lookAtDisc() }
         }
     }
 
-    /// What macOS calls the disc in the chosen drive, such as DVD-RW.
-    var disc: String? { drives.first { $0.id == driveID }?.disc }
+    /// The chosen one.
+    var drive: Drive? { drives.first { $0.id == driveID } }
+    /// What macOS calls the disc in it, such as DVD-RW.
+    var disc: String? { drive?.disc }
     /// The name of the disc, if it is mounted.
-    var discName: String? { drives.first { $0.id == driveID }?.mountedAt.map { ($0 as NSString).lastPathComponent } }
+    var discName: String? { drive?.mountedAt.map { ($0 as NSString).lastPathComponent } }
+    /// The screens to choose from. One is only for some drives.
+    var tabs: [Tab] { Tab.allCases.filter { $0 != .strategies || makesStrategies } }
 
     /// Opens the drive, which takes the disc away from macOS first.
     func eject() {
@@ -393,9 +434,11 @@ final class AppModel: ObservableObject {
     var canStart: Bool {
         guard running == nil, !drives.isEmpty, !ejecting else { return false }
         switch tab {
-        case .saved, .learned: return false
+        case .saved, .learned, .database: return false
         case .burn: return plan.isReady
         case .tune: return canTest && results[.tune]?.record.ways.exists != true
+        case .warmth: return canTestWarmth && results[.warmth]?.record.test.exists != true
+        case .strategies: return makesStrategies
         case .compare: return image != nil
         default: return true
         }
@@ -405,6 +448,8 @@ final class AppModel: ObservableObject {
         guard canStart else { return }
         if tab == .burn { return askToBurn() }
         if tab == .tune { return askToTest() }
+        if tab == .warmth { return askToTestWarmth() }
+        if tab == .strategies { return askForStrategies() }
         if tab == .copy { return askWhereToCopy() }
         var arguments = [tab.command, driveID]
         if tab == .compare, let image { arguments.append(image.path) }
@@ -442,13 +487,13 @@ final class AppModel: ObservableObject {
     /// Nothing stops a drive that is erasing, and stopping while it closes a disc would only spoil it.
     var canStop: Bool {
         guard let running, !stopping else { return false }
-        return ![.burn, .tune].contains(running) || !["erase", "close"].contains(results[running]?.stage ?? "")
+        return !Tab.burning.contains(running) || !["erase", "close"].contains(results[running]?.stage ?? "")
     }
 
     /// Whether a disc is being written right now, and would be lost.
     var isWriting: Bool {
         guard let running, let shown = results[running] else { return false }
-        if running == .tune { return shown.stage == "write" }
+        if running == .tune || running == .warmth { return shown.stage == "write" }
         return running == .burn && shown.record.test.string == "burn" && !shown.record.simulated.bool && shown.insert == nil
     }
 
