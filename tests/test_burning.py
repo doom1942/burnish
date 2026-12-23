@@ -17,6 +17,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import unicodedata
 import unittest
 from unittest import mock
@@ -344,18 +345,30 @@ class TestBurning(WithDisc):
         self.assertEqual(len(self.paths(".json")), 1)
 
     def test_speed_and_buffer_are_measured(self):
-        pace = 10
-        self.put_in("dvd+r", FAKE_PACE=pace, FAKE_BLOCKS=16384)
+        self.put_in("dvd+r", FAKE_PACE=10, FAKE_BLOCKS=16384)
         with open(self.image, "ab") as f:
             f.write(bytes(20_000_000))
+        began = time.monotonic()
         self.assertEqual(self.burn("--after", "none", "--speed", "2")[0], 0)
+        took = time.monotonic() - began
         stats, rows = self.saved(".json")["burn"], self.saved(".csv")
-        self.assertGreater(stats["ready_s"], 20 / pace)         # it takes 20 s to set the laser
-        self.assertTrue(0.4 * pace < stats["average"]["x"] < 2 * pace, stats["average"])
-        self.assertGreater(stats["end"]["x"], stats["start"]["x"])
+        self.assertGreater(stats["ready_s"], 2)                 # it takes 20 s to set the laser, at ten times the pace
+        self.assertGreater(stats["average"]["mb_s"], 0.9 * 23 / (took - 2))         # and that does not count
+        self.assertLess(stats["average"]["x"], 20)
         self.assertEqual(stats["lowest_buffer_pct"], 94)
         self.assertEqual(int(rows[-1]["sector"]) + int(rows[-1]["sectors"]), self.saved(".json")["end"])
         self.assertEqual(rows[0]["drive_buffer_percent"], "93.8")
+
+    def test_speeds_of_a_burn(self):
+        burn = writer.Burn()
+        burn.steps = [[512 * i, 512, 0.4 - 0.002 * i, 90.0] for i in range(100)]        # faster and faster
+        burn.steps[30][2:] = 5, 40.0                                                    # but for one pause
+        burn.written = 51200
+        stats = writer.stats_of(burn, "dvd")
+        self.assertEqual((stats["start"]["x"], stats["end"]["x"]), (1.91, 3.67))
+        self.assertGreater(stats["min"]["x"], 1.85)             # one pause is not how slow it was
+        self.assertAlmostEqual(stats["average"]["mb_s"], 104.86 / (0.3 * 100 + 5), places=1)
+        self.assertEqual(stats["lowest_buffer_pct"], 40)
 
     def test_nothing_starts_without_the_drive(self):
         self.put_in("dvd", FAKE_DRIVE="mounted")
@@ -499,7 +512,6 @@ class TestErasing(WithDisc):
 
 class TestWriteTest(WithDisc):
     def test_it_finds_the_fastest_speed_without_trouble(self):
-        self.put_in("dvd", FAKE_PACE=40)
         session, disc = self.open()
         said = []
         result = burn.write_test(session, disc, said.append, speeds=[2, 4, 16], megabytes=4)
