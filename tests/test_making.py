@@ -546,6 +546,11 @@ class TestChoices(WithDisc):
                                                                         side_effect=drive.DriveError("no other disc")):
             code, _out, err = self.burn("--copies", "2", "--after", "none")
         self.assertEqual((code, err), (1, "error: no other disc, so 1 of 2 copies were burned\n"))
+        os.remove(self.disc)
+        with mock.patch.object(writer, "wait_for_disc", side_effect=KeyboardInterrupt):
+            code, out, err = self.burn("--copies", "2", "--after", "none")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Stopped after 1 of 2 copies.", out)
 
     def test_the_drive_can_be_opened(self):
         self.assertEqual(self.cli("eject"), (0, "", ""))

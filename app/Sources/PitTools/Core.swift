@@ -42,11 +42,10 @@ enum Core {
 
     /// Where results are saved. The self-check keeps its own away from real ones.
     static let folder: URL = {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let folder = tour?.appendingPathComponent("results", isDirectory: true)
-            ?? support.appendingPathComponent("Pit Tools/Results", isDirectory: true)
+        let support = tour ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = support.appendingPathComponent(tour == nil ? "Pit Tools/Results" : "results", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if tour == nil { bring(from: support.appendingPathComponent("PitGlyph/Scans", isDirectory: true), to: folder) }
+        bring(from: support.appendingPathComponent("PitGlyph/Scans", isDirectory: true), to: folder)
         return folder
     }()
 

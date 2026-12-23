@@ -273,7 +273,7 @@ extension AppModel {
         if plan.speed > 0 { arguments += ["--speed", String(plan.speed)] }
         if habits.compares { arguments.append("--compare") }
         if habits.ejects { arguments.append("--eject") }
-        if plan.copies > 1 { arguments += ["--copies", String(plan.copies)] }
+        if plan.copies > 1, !plan.simulates { arguments += ["--copies", String(plan.copies)] }
         if habits.bookType != .drive, plan.target.sets_book_type.bool { arguments += ["--book-type", habits.bookType.rawValue] }
         if !habits.calibrates { arguments.append("--no-calibrate") }
         if !habits.protects { arguments.append("--no-underrun-protection") }
@@ -455,7 +455,7 @@ private struct Afterwards: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(test.title.string ?? "").fontWeight(.medium)
                         Text(test.reason.string ?? "").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if model.results[tab]?.report != nil {
+                        if test.json.exists, model.results[tab]?.report != nil {
                             Button("Show \(tab == .compare ? "comparison" : "scan")") { model.tab = tab }.buttonStyle(.link)
                         }
                     }

@@ -366,6 +366,7 @@ class TestBurning(WithDisc):
         self.assertEqual(code, 0)
         self.assertIn("compared with what was burned instead", out)
         self.assertIn("Identical", out)
+        self.assertEqual([a["title"] for a in self.result("burn")["after"]], ["Not scanned", "Identical"])
 
     def test_only_what_was_burned_is_scanned(self):
         """A DVD+RW is as big as ever, and still has the rest of what was on it."""
@@ -378,8 +379,10 @@ class TestBurning(WithDisc):
         with mock.patch.object(writer, "fits", return_value=False):
             code, out, _err = self.burn()
         self.assertEqual(code, 0)
-        self.assertIn("look at it afresh", out)
+        self.assertIn("look at the disc afresh", out)
         self.assertEqual(len(self.paths(".json")), 1)
+        self.assertEqual([a["title"] for a in self.saved(".json")["after"]], ["Not tested yet"])
+        self.assertIn("Not tested yet", self.saved(".html"))
 
     def test_speed_and_buffer_are_measured(self):
         self.put_in("dvd+r", FAKE_PACE=10, FAKE_BLOCKS=16384)

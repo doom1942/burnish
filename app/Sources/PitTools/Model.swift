@@ -291,6 +291,7 @@ final class AppModel: ObservableObject {
     private var refreshing = false
     private var awake: NSObjectProtocol?
     private var began = Date()
+    private var startedWith = Tab.burn
     private var whenIdle: (() -> Void)?
     private let clock: DateFormatter = {
         let f = DateFormatter()
@@ -395,6 +396,7 @@ final class AppModel: ObservableObject {
         running = test
         stopping = false
         began = Date()
+        startedWith = test
         say(what)
         awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: what)
         do {
@@ -459,6 +461,7 @@ final class AppModel: ObservableObject {
             results[tab, default: Results()].problem = "The test ended unexpectedly: \(reason)"
             say("The test ended unexpectedly: \(errors)")
         }
+        results[tab]?.insert = nil
         run = nil
         running = nil
         stopping = false
@@ -466,6 +469,8 @@ final class AppModel: ObservableObject {
         awake = nil
         if shown.record.test.string != "build" { plan.forgetDisc() }        // it may have something else on it now
         results[.burn]?.reload()
+        // After a burn, this says nothing that the summary of the burn does not say too
+        if startedWith == .burn, self.tab == tab, shown.unsupported != nil { self.tab = .burn }
         if Date().timeIntervalSince(began) > 30 { callBack(urgently: false) }
         reloadSaved()
         refreshSoon()

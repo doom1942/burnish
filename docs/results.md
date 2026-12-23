@@ -67,6 +67,8 @@ Lite-On, Plextor and BenQ drives can say how hard that is.
 - **Tracking errors** show how far the laser strays from the groove.
 - **Focus errors** show how far it is from being sharp.
 
+![The Disc quality screen with a blank disc: graphs of tracking and focus errors](images/blank-disc.png)
+
 A disc that is off-centre, warped or badly made has more of both, and the errors usually
 rise towards the edge. The figures have no unit, and nobody has agreed on a limit. They
 only mean something next to those of another blank in the same drive.

@@ -212,13 +212,16 @@ def cmd_burn(args, out):
             burn.burn_with(args.tool, pick_drive(args.device), what.path, args.speed, out.say, args.unmount,
                            args.cdrecord_dev)
             return 0
+        if args.simulate:
+            args.copies = 1
         drive, session = take(args, out)
         with session, burn.awake():
             out.event("opening", drive=drive.name)
             for copy in range(1, args.copies + 1):
                 if copy > 1:
                     out.event("next", test="burn")
-                    _change_disc(out, session, copy, args.copies)
+                    if not _change_disc(out, session, copy, args.copies):
+                        return 0
                 code = _burn_and_check(args, out, drive, session, what, copy)
                 if code or out.stopped:
                     return code
@@ -238,7 +241,8 @@ def _burn_and_check(args, out, drive, session, what, copy):
 
 
 def _change_disc(out, session, copy, copies):
-    """Open the drive for the next copy, and wait for a blank disc."""
+    """Open the drive for the next copy, and wait for a blank disc. False if nobody wants
+    any more."""
     wrong = ""
     while True:
         text = f"{wrong}Put in {'a blank one as ' if wrong else ''}disc {copy} of {copies}."
@@ -249,20 +253,24 @@ def _change_disc(out, session, copy, copies):
             writer.wait_for_disc(session)
         except DriveError as e:
             raise DriveError(f"{e}, so {copy - 1} of {copies} copies were burned") from e
+        except KeyboardInterrupt:
+            out.say(f"Stopped after {copy - 1} of {copies} copies.")
+            return False
         try:
             if _disc_to_write(session).get("disc_status") == "blank":
-                return
+                return True
             wrong = "That disc has something on it. "
         except DriveError:
             wrong = "The drive cannot use that disc. "
 
 
-def _settings(args, way):
+def _settings(args, way, target):
     """What was chosen for a burn that is not the usual, in words for the report."""
+    book_type = args.book_type if target["sets_book_type"] else None
     return [text for chosen, text in (
         (not way.calibrate, "the laser was not set first"), (not way.protect, "no underrun protection"),
-        (way.layer_break, f"second layer from sector {way.layer_break or 0:,}"),
-        (args.book_type == "rom", "asked to be a DVD-ROM"), (args.book_type == "own", "asked to be what it is"),
+        (way.layer_break and target["two_layers"], f"second layer from sector {way.layer_break or 0:,}"),
+        (book_type == "rom", "asked to be a DVD-ROM"), (book_type == "own", "asked to be what it is"),
     ) if chosen]
 
 
@@ -283,7 +291,7 @@ def _burn(args, out, drive, session, what, copy):
             + (f" at up to {x:g}x" if x else "") + (f", copy {copy} of {args.copies}" if args.copies > 1 else ""))
     out.hint(f"Image: {about['name']}\nCtrl-C stops, but then the disc cannot be read.")
     record = new_record("burn", drive.name, disc, sectors, simulated=args.simulate, erased=target["erases_first"],
-                        image={k: about[k] for k in ("name", "size", "label")}, settings=_settings(args, way))
+                        image={k: about[k] for k in ("name", "size", "label")}, settings=_settings(args, way, target))
     if args.copies > 1:
         record["copy"] = [copy, args.copies]
     one_x = writer.one_x(disc["kind"])
@@ -372,11 +380,14 @@ def _burn_summary(record):
 
 def _afterwards(args, out, drive, session, record, what, sectors, save):
     """Compare and scan the new disc, as far as the burn asked for it."""
+    def remember(test, title, reason, **files):
+        record.setdefault("after", []).append({"test": test, "title": title, "reason": reason, **files})
+        save()
     if not writer.fits(session, sectors):
-        message = ("The disc is burned, but the drive has to look at it afresh before it can be tested. "
-                   "Take it out, put it back, and start the test yourself.")
-        out.event("error", message=message)
-        out.hint(message)
+        message = ("The drive has to look at the disc afresh before it can be tested. Take it out, put it back, and "
+                   "start the test yourself.")
+        out.say(message)
+        remember("verify" if args.compare else "quality", "Not tested yet", message)
         return 0
     disc = readable_disc(info.gather(session))
     disc["blocks"] = min(disc["blocks"], sectors)       # a DVD+RW is always full, with whatever was on it before
@@ -385,10 +396,8 @@ def _afterwards(args, out, drive, session, record, what, sectors, save):
 
     def note(result, paths):
         verdict = result.get("grade") or result["verdict"]
-        record.setdefault("after", []).append(
-            {"test": result["test"], "json": os.path.basename(paths["json"]), "html": os.path.basename(paths["html"]),
-             "title": verdict.get("grade") or verdict["title"], "reason": verdict["reason"]})
-        save()
+        remember(result["test"], verdict.get("grade") or verdict["title"], verdict["reason"],
+                 json=os.path.basename(paths["json"]), html=os.path.basename(paths["html"]))
 
     def compare():
         out.event("next", test="verify")
@@ -401,10 +410,11 @@ def _afterwards(args, out, drive, session, record, what, sectors, save):
         return code
     out.event("next", test="quality")
     out.hint("\nScanning the new disc")
-    code = run_quality(options, out, drive, session, disc, note)
-    if code == 2 and not args.compare:
-        out.say("So the disc is compared with what was burned instead.")
-        return compare()
+    if run_quality(options, out, drive, session, disc, note) == 2:
+        remember("quality", "Not scanned", "This drive does not report error counts.")
+        if not args.compare:
+            out.say("So the disc is compared with what was burned instead.")
+            return compare()
     return 0
 
 

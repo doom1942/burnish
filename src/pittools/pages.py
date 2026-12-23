@@ -480,9 +480,9 @@ def burn_page(record, steps):
     def seconds(value):
         return None if value is None else f"{value / 60:.1f} minutes" if value >= 90 else f"{value:g} seconds"
     paused = f"{stats['pauses']:,} times, {stats['paused_s']:g} seconds in all" if stats["pauses"] else None
-    then = "".join(f'<p><b>{html.escape(a["title"])}.</b> {html.escape(a["reason"])} '
-                   f'<a href="{html.escape(a["html"], quote=True)}">Open the page</a></p>'
-                   for a in record.get("after") or ())
+    then = "".join(f'<p><b>{html.escape(a["title"])}.</b> {html.escape(a["reason"])}'
+                   + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
+                   + "</p>" for a in record.get("after") or ())
     then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
