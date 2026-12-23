@@ -53,7 +53,13 @@ struct WarmthView: View {
         let shown = model.results[.warmth] ?? Results()
         let record = shown.record, isEmpty = record.test.string != "warmth"
         Bench(about: record.disc.exists ? record : JSON(nil), sideWidth: 280) {
-            if isEmpty { WarmthIntroduction() } else { graph(shown) }
+            if isEmpty {
+                WarmthIntroduction()
+            } else {
+                BurnsStrip(order: record.order.array.compactMap(\.string), done: shown.burned.count,
+                           isRunning: model.running == .warmth).frame(height: 78)
+                graph(shown)
+            }
         } side: {
             Headline(tab: .warmth, title: record.verdict.title.string, detail: record.verdict.reason.string,
                      hint: "Finds out whether to warm this drive up before a burn that matters.", doing: progress(shown))
@@ -126,6 +132,31 @@ struct WarmthView: View {
             }
         }
         .monospacedDigit()
+    }
+}
+
+/// The burns in the order in which they are made, with a block for each in the colour of its kind.
+private struct BurnsStrip: View {
+    let order: [String]
+    let done: Int
+    let isRunning: Bool
+
+    var body: some View {
+        Drawing { pen, size in
+            pen.write("Burns", x: 14, y: 17.5, .left, Ink.label, size: 12, weight: .semibold)
+            pen.write("the same disc again and again", x: Double(size.width) - 14, y: 17.5, .right, size: 12)
+            let left = 48.0, each = (Double(size.width) - left - 16) / Double(max(order.count, 1))
+            for (n, id) in order.enumerated() {
+                let block = CGRect(x: left + Double(n) * each, y: 34, width: each - 3, height: Double(size.height) - 48)
+                let strength = done > n ? 1 : done == n && isRunning ? 0.55 : 0.16
+                pen.fill(Path(roundedRect: block, cornerRadius: 3), (Kind.named(id)?.colour ?? Ink.first).opacity(strength))
+            }
+        }
+        .background(Ink.screen)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Burns")
+        .accessibilityValue("\(done) of \(order.count) done")
     }
 }
 

@@ -572,6 +572,9 @@ private struct DiscBox: View {
 private struct BurnOptions: View {
     @EnvironmentObject private var model: AppModel
 
+    /// Of what is next to the names. A menu would only be as wide as the first thing that was in it.
+    private static let width: CGFloat = 198
+
     /// The speeds the drive offers for this disc, or common ones if it has not said.
     private var speeds: [Double] {
         let offered = model.plan.target.speeds_x.array.compactMap(\.double)
@@ -591,12 +594,13 @@ private struct BurnOptions: View {
                         if model.plan.target.checks_itself.bool { Text("My own recipe").tag(BurnPlan.own) }
                     }
                     .labelsHidden()
+                    .frame(width: Self.width)
                     .help(known.verdict.reason.string ?? "Slower is not always better. A test burn finds out what suits this kind of disc.")
                 }
                 if model.plan.speed == BurnPlan.best || model.plan.speed == BurnPlan.own {
                     GridRow {
                         Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        aboutSpeed
+                        aboutSpeed.frame(width: Self.width, alignment: .leading)
                     }
                 }
                 GridRow {
@@ -609,7 +613,8 @@ private struct BurnOptions: View {
                         ForEach(BurnPlan.Scan.allCases) { Text($0.name).tag($0) }
                     }
                     .labelsHidden()
-                    .help("Counts the errors on the new disc: in 40 places, or all of them")
+                    .frame(width: Self.width)
+                    .help("Counts the errors on the new disc: in 360 places, or all of them")
                 }
             }
             Toggle("Warm the drive up first", isOn: warmsUp)
@@ -644,7 +649,6 @@ private struct BurnOptions: View {
         }
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The best known recipe with sizes in it, such as "6x up to 2.3 GB, then 4x".
