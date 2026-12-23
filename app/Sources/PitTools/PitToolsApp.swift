@@ -15,9 +15,9 @@ struct PitToolsApp: App {
             RootView()
                 .environmentObject(model)
                 .tint(Ink.accent)
-                .frame(minWidth: 1120, minHeight: 660)
+                .frame(minWidth: 1100, minHeight: 660)
         }
-        .defaultSize(width: 1180, height: 780)
+        .defaultSize(width: 1280, height: 800)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -34,20 +34,26 @@ struct PitToolsApp: App {
                     .keyboardShortcut("o")
                     .disabled(model.running != nil)
             }
-            CommandMenu("Test") {
-                Button(model.tab == .burn ? "Burn…" : "Start") { model.start() }
+            CommandMenu("Disc") {
+                Button([Tab.burn, .copy].contains(model.tab) ? "\(model.tab.rawValue)…" : "Start") { model.start() }
                     .keyboardShortcut("r")
                     .disabled(!model.canStart)
                 Button("Stop") { model.stop() }
                     .keyboardShortcut(".")
                     .disabled(!model.canStop)
+                Divider()
+                Button("Eject") { model.eject() }
+                    .keyboardShortcut("e")
+                    .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
                 Button("Look for Drives") { model.refresh() }
                     .disabled(model.running != nil)
-                Divider()
+            }
+            CommandGroup(before: .sidebar) {
                 ForEach(Array(Tab.allCases.enumerated()), id: \.element) { i, tab in
                     Button(tab.rawValue) { model.tab = tab }
                         .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
                 }
+                Divider()
             }
         }
     }

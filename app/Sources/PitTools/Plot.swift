@@ -376,6 +376,12 @@ struct BlockMap: View {
             cross.move(to: CGPoint(x: cell.midX + arm, y: cell.midY - arm))
             cross.addLine(to: CGPoint(x: cell.midX - arm, y: cell.midY + arm))
             pen.stroke(cross, Ink.screen, width: 2)
+        case 4:
+            pen.fill(shape, Ink.label)
+            var slash = Path()
+            slash.move(to: CGPoint(x: cell.minX + cell.width * 0.28, y: cell.maxY - cell.height * 0.22))
+            slash.addLine(to: CGPoint(x: cell.maxX - cell.width * 0.28, y: cell.minY + cell.height * 0.22))
+            pen.stroke(slash, Ink.screen, width: 2)
         default: pen.fill(shape, Ink.grid)
         }
     }

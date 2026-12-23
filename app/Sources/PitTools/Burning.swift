@@ -4,32 +4,78 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// What is about to be burned, and on what.
+/// What is about to be burned, on what, and how.
 struct BurnPlan {
-    enum After: String, CaseIterable, Identifiable {
-        case quick, full, compare, none
+    enum Source { case image, files }
+
+    enum Scan: String, CaseIterable, Identifiable, Codable {
+        case quick, full, none
 
         var id: Self { self }
         var name: String {
             switch self {
             case .quick: return "Quick scan"
             case .full: return "Full scan"
-            case .compare: return "Compare with image"
-            case .none: return "Nothing"
+            case .none: return "No scan"
             }
         }
     }
 
+    enum BookType: String, CaseIterable, Identifiable, Codable {
+        case drive, rom, own
+
+        var id: Self { self }
+        var name: String {
+            switch self {
+            case .drive: return "Up to the drive"
+            case .rom: return "DVD-ROM"
+            case .own: return "What it is"
+            }
+        }
+    }
+
+    /// The choices that are the same for most burns, so they are remembered.
+    struct Habits: Codable, Equatable {
+        var compares = true
+        var scan = Scan.quick
+        var ejects = false
+        var bookType = BookType.drive
+        var calibrates = true
+        var protects = true
+
+        static func remembered() -> Habits {
+            Core.defaults?.data(forKey: "burning").flatMap { try? JSONDecoder().decode(Habits.self, from: $0) } ?? Habits()
+        }
+
+        func remember() {
+            Core.defaults?.set(try? JSONEncoder().encode(self), forKey: "burning")
+        }
+    }
+
+    // What
+    var source = Source.image
     var image: URL?
-    var about = JSON(nil)           // what is in the image
+    var files: [URL] = []
+    var name = ""                   // of a disc made of files. Empty means the usual one
+    var about = JSON(nil)           // what would be on the disc
     var problem: String?            // why it cannot be burned
+    var isReading = false           // it is being looked at
+    var version = 0                 // to tell an answer about earlier files from one about these
+
+    // On what
     var disc: JSON?                 // what the disc allows. Nil until the drive has been asked
     var silence: String?            // why the drive does not say
     var isLooking = false
     var discsSeen = 0               // to tell an answer about an earlier disc from one about this one
+
+    // How
+    var habits = Habits.remembered() { didSet { if habits != oldValue { habits.remember() } } }
     var speed = 0.0                 // zero is the fastest there is
-    var after = After.quick
+    var copies = 1
+    var simulates = false
+    var layerBreak = 0              // sectors on the first layer. Zero shares them out
 
     var target: JSON { disc?.target ?? JSON(nil) }
     /// What kind of disc it is, as people say it.
@@ -41,19 +87,43 @@ struct BurnPlan {
         guard let size = about.sectors.int, let room = target.room.int else { return false }
         return size > room
     }
-    var isReady: Bool { about.exists && problem == nil && !isLooking && !target.problem.exists && !isTooBig }
+    /// Why it cannot go through a burn with the laser on low, if that is what was asked for.
+    var noSimulation: String? {
+        guard simulates, target.exists, !target.problem.exists else { return nil }
+        if !target.simulates.bool { return "A \(kind) has no test mode, so it would really be burned." }
+        return target.replaces.bool ? "A test run needs a blank disc. Erase this one first." : nil
+    }
+    var isReady: Bool {
+        about.exists && problem == nil && !isReading && !isLooking && !target.problem.exists && !isTooBig && noSimulation == nil
+    }
     /// Whether to warn that there may be something on the disc that will be lost.
     var mayLose: Bool { !target.exists || target.replaces.bool }
+    /// The name for a disc made of files, if one has been typed in.
+    var ownName: String? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+    /// What it is called: the file, or the name of the disc.
+    var title: String { source == .image ? image?.lastPathComponent ?? "" : ownName ?? about.label.string ?? "" }
 
     mutating func forgetDisc() {
         disc = nil
         silence = nil
         discsSeen += 1
     }
+
+    mutating func forgetContents() {
+        about = JSON(nil)
+        problem = nil
+        isReading = false
+        version += 1
+    }
 }
 
 extension AppModel {
     // MARK: choosing
+
+    private static let imageEndings: Set = ["iso", "cdr", "img", "bin", "cue", "dvd", "dmg", "toast", "udf"]
 
     func chooseBurnImage() {
         let panel = NSOpenPanel()
@@ -61,15 +131,76 @@ extension AppModel {
         if panel.runModal() == .OK, let url = panel.url { useBurnImage(url) }
     }
 
+    func chooseBurnFiles() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose files and folders to burn"
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { addToBurn(panel.urls) }
+    }
+
     func useBurnImage(_ url: URL) {
+        plan.source = .image
         plan.image = url
-        plan.about = JSON(nil)
-        plan.problem = nil
-        quietly(["image", url.path], onEvent: { [weak self] event in
-            guard let self, self.plan.image == url else { return }
+        lookAtContents()
+    }
+
+    func addToBurn(_ urls: [URL]) {
+        plan.source = .files
+        let known = Set(plan.files.map(\.standardizedFileURL))
+        plan.files += urls.filter { !known.contains($0.standardizedFileURL) }
+        lookAtContents()
+    }
+
+    func removeFromBurn(_ urls: Set<URL>) {
+        plan.files.removeAll { urls.contains($0) }
+        lookAtContents()
+    }
+
+    /// Something was dropped on the window: an image, or files for a disc of their own.
+    func dropToBurn(_ urls: [URL]) -> Bool {
+        let urls = urls.filter(\.isFileURL)
+        guard running == nil, !urls.isEmpty else { return false }
+        if plan.source == .image, urls.count == 1, Self.imageEndings.contains(urls[0].pathExtension.lowercased()) {
+            useBurnImage(urls[0])
+        } else {
+            addToBurn(urls)
+        }
+        return true
+    }
+
+    /// Asks the tool what would be on the disc. Going through big folders takes it a moment.
+    func lookAtContents() {
+        results[.burn] = nil
+        plan.forgetContents()
+        guard let arguments = contents() else { return }
+        plan.isReading = true
+        let which = plan.version
+        quietly(["image"] + arguments, onEvent: { [weak self] event in
+            guard let self, self.plan.version == which else { return }
             if event.event.string == "image" { self.plan.about = event.image }
             if event.event.string == "error" { self.plan.problem = event.message.string }
+        }, onEnd: { [weak self] in
+            guard let self, self.plan.version == which else { return }
+            self.plan.isReading = false
         })
+    }
+
+    /// The tool's arguments for what is going to be burned. Nil if nothing has been chosen.
+    private func contents() -> [String]? {
+        if plan.source == .image { return plan.image.map { [$0.path] } }
+        guard !plan.files.isEmpty else { return nil }
+        var arguments = ["--files"] + (plan.ownName.map { ["--name", $0] } ?? [])
+        if plan.files.count < 100 { return plan.files.map(\.path) + arguments }
+        // A command can only be so long, so these go in a file
+        let list = FileManager.default.temporaryDirectory.appendingPathComponent("Pit Tools files to burn")
+        do {
+            try Data(plan.files.map { $0.path + "\0" }.joined().utf8).write(to: list)
+            arguments += ["--paths-from", list.path]
+        } catch {
+            say(error.localizedDescription)
+        }
+        return arguments
     }
 
     /// Asks the drive about the disc in it. This leaves the disc mounted.
@@ -82,6 +213,7 @@ extension AppModel {
             if event.event.string == "info" {
                 self.plan.disc = event
                 self.plan.speed = 0
+                self.plan.layerBreak = 0
             }
             if event.event.string == "error" { self.plan.silence = event.message.string }
         }, onEnd: { [weak self] in
@@ -94,8 +226,8 @@ extension AppModel {
     // MARK: burning
 
     func askToBurn() {
-        guard let image = plan.image else { return }
-        let erases = plan.target.erases_first.bool, replaces = plan.target.replaces.bool, name = image.lastPathComponent
+        let erases = plan.target.erases_first.bool, replaces = plan.target.replaces.bool, name = plan.title
+        if plan.simulates { return burn(erasing: false) }       // nothing can be lost
         let alert = NSAlert()
         alert.messageText = erases ? "Erase this \(plan.kind) and burn “\(name)” on it?" : "Burn “\(name)” on this \(plan.kind)?"
         var advice: [String] = []
@@ -106,6 +238,7 @@ extension AppModel {
         } else if !plan.target.erasable.bool, plan.kind != "DVD+RW" {
             advice.append("This disc can only be burned once.")
         }
+        if plan.copies > 1 { advice.append("After it come \(plan.copies - 1) more, each on a blank disc that you are asked for.") }
         if let note = plan.about.note.string { advice.append(note) }
         alert.informativeText = advice.joined(separator: " ")
         let warned = plan.mayLose
@@ -117,12 +250,36 @@ extension AppModel {
 
     /// Without `erasing`, the tool leaves a disc alone that turns out to have something on it.
     func burn(erasing: Bool) {
-        guard let image = plan.image else { return }
-        var arguments = ["burn", driveID, image.path, "--yes", "--unmount", "--after", plan.after.rawValue,
-                         "--out-dir", Core.folder.path]
+        guard let contents = contents() else { return }
+        let habits = plan.habits
+        var arguments = ["burn", driveID] + contents + ["--yes", "--unmount", "--after", habits.scan.rawValue,
+                                                       "--out-dir", Core.folder.path]
         if erasing { arguments.append("--erase") }
         if plan.speed > 0 { arguments += ["--speed", String(plan.speed)] }
-        launch(.burn, arguments, saying: "Burn started")
+        if habits.compares { arguments.append("--compare") }
+        if habits.ejects { arguments.append("--eject") }
+        if plan.copies > 1 { arguments += ["--copies", String(plan.copies)] }
+        if habits.bookType != .drive, plan.target.sets_book_type.bool { arguments += ["--book-type", habits.bookType.rawValue] }
+        if !habits.calibrates { arguments.append("--no-calibrate") }
+        if !habits.protects { arguments.append("--no-underrun-protection") }
+        if plan.simulates { arguments.append("--simulate") }
+        if plan.layerBreak > 0, plan.target.two_layers.bool { arguments += ["--layer-break", String(plan.layerBreak)] }
+        launch(.burn, arguments, saying: plan.simulates ? "Test run started" : "Burn started")
+    }
+
+    /// Makes an image of the files instead of a disc.
+    func askWhereToSaveImage() {
+        guard let contents = contents() else { return }
+        let panel = NSSavePanel()
+        panel.message = "Where should the image go?"
+        panel.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .data]
+        panel.nameFieldStringValue = plan.title + ".iso"
+        if panel.runModal() == .OK, let url = panel.url { saveImage(of: contents, to: url) }
+    }
+
+    func saveImage(of contents: [String]? = nil, to url: URL) {
+        guard let contents = contents ?? self.contents() else { return }
+        launch(.burn, ["build"] + contents.filter { $0 != "--files" } + ["--out", url.path, "--force"], saying: "Making an image")
     }
 
     func askToErase() {
@@ -162,40 +319,41 @@ extension AppModel {
 
     /// Whether to quit now. Only a burn is worth asking about.
     func mayQuit() -> Bool {
-        guard running == .burn else { return true }
+        guard isWriting else { return true }
         return canStop ? confirmStoppingBurn() : true      // if it is closing the disc, quitting waits for that
     }
 }
 
-/// Burning an image, with how fast it goes and how full the drive's buffer is.
+// MARK: - The screen
+
+/// Burning: what goes on the disc, and then how fast it goes and how full the drive's buffer is.
 struct BurnView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         let shown = model.results[.burn] ?? Results()
-        Bench(about: shown.record) {
-            SpeedPlot(shown: shown, name: "Write speed")
-            Plot(names: [.init(text: "Drive buffer", colour: Ink.first)], note: bufferNote(shown),
-                 marks: [.line(shown.buffer, Ink.first)], ceiling: 100, unit: "%", linesUp: true,
-                 ticks: Plot.sizes(sectors: shown.end)) { column in
-                guard let level = shown.buffer[column] else { return [] }
-                return ["\(level.short)% full", Plot.place(column, sectors: shown.end)]
+        Bench(about: shown.record.disc.exists ? shown.record : JSON(nil), sideWidth: 280) {
+            if let insert = shown.insert {
+                NextDisc(text: insert)
+            } else if shown.record.test.string == "burn" {
+                graphs(shown)
+            } else {
+                Contents()
             }
-            .frame(maxHeight: 200)
         } side: {
-            Headline(tab: .burn, title: title(shown), detail: shown.erased ? "The disc is blank." : shown.record.summary.string,
-                     hint: "Burns a disc image, then scans the disc to see how good it is.")
-            image
-            disc
-            options
+            Headline(tab: .burn, title: title(shown), detail: detail(shown),
+                     hint: "Burns an image, or your own files and folders. Then it checks the disc and shows how good it is.")
+            if shown.record.burn.exists { Afterwards(tests: shown.record.after.array) }
+            if model.running == nil, shown.record.burn.exists || shown.made != nil {
+                if let made = shown.made { MadeImage(url: made) }
+                Button("Burn another disc") { model.results[.burn] = nil }
+            }
+            DiscBox()
+            BurnOptions()
             if shown.record.burn.exists { numbers(shown.record) }
             ReportButtons(path: shown.report)
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard model.running == nil, let url = urls.first(where: \.isFileURL) else { return false }
-            model.useBurnImage(url)
-            return true
-        }
+        .dropDestination(for: URL.self) { urls, _ in model.dropToBurn(urls) }
         .onAppear {
             if model.plan.silence != nil { model.plan.forgetDisc() }        // it may have been busy
             model.lookAtDisc()
@@ -208,94 +366,30 @@ struct BurnView: View {
 
     private func title(_ shown: Results) -> String? {
         if shown.erased { return "Erased" }
+        if shown.made != nil { return "Image made" }
         guard shown.record.burn.exists else { return nil }
-        return shown.record.stopped.exists ? "Not finished" : "Burned"
+        return shown.record.stopped.exists ? "Not finished" : shown.record.simulated.bool ? "Tested" : "Burned"
+    }
+
+    private func detail(_ shown: Results) -> String? {
+        if shown.erased { return "The disc is blank." }
+        return shown.made != nil ? "You can burn it now or later." : shown.record.summary.string
+    }
+
+    @ViewBuilder private func graphs(_ shown: Results) -> some View {
+        SpeedPlot(shown: shown, name: "Write speed")
+        Plot(names: [.init(text: "Drive buffer", colour: Ink.first)], note: bufferNote(shown),
+             marks: [.line(shown.buffer, Ink.first)], ceiling: 100, unit: "%", linesUp: true,
+             ticks: Plot.sizes(sectors: shown.end)) { column in
+            guard let level = shown.buffer[column] else { return [] }
+            return ["\(level.short)% full", Plot.place(column, sectors: shown.end)]
+        }
+        .frame(maxHeight: 200)
     }
 
     private func bufferNote(_ shown: Results) -> String {
         shown.record.burn.lowest_buffer_pct.int.map { "never below \($0)%" } ?? "data waiting in the drive"
     }
-
-    // MARK: what to burn, and on what
-
-    private var image: some View {
-        Rows(title: "Image") {
-            if let url = model.plan.image {
-                Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(url.path)
-                if let problem = model.plan.problem {
-                    Text(problem.sentence).foregroundColor(Ink.bad)
-                } else if model.plan.about.exists {
-                    Text(details(model.plan.about)).foregroundStyle(.secondary)
-                    if let note = model.plan.about.note.string { Text(note).foregroundColor(Ink.bad) }
-                }
-                Button("Change…") { model.chooseBurnImage() }
-            } else {
-                Text("Drop a disc image here, such as an .iso file.").foregroundStyle(.secondary)
-                Button("Choose image…") { model.chooseBurnImage() }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .disabled(model.running != nil)
-    }
-
-    private func details(_ about: JSON) -> String {
-        [about.sectors.double.map(Plot.size), about.label.string.flatMap { $0.isEmpty ? nil : $0 },
-         about.count.int.map { $0 == 1 ? "1 file" : "\($0.formatted()) files" }].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private var disc: some View {
-        let plan = model.plan
-        return Rows(title: "Disc") {
-            if model.disc == nil {
-                Text("Put in a disc to burn.").foregroundStyle(.secondary)
-            } else if plan.disc == nil {
-                Text(plan.isLooking ? "Asking the drive about the disc"
-                     : plan.silence?.sentence ?? "The drive has not said what is in it.")
-                    .foregroundStyle(.secondary)
-            } else if let problem = plan.target.problem.string {
-                Text(problem.sentence).foregroundColor(Ink.bad)
-            } else {
-                Text(plan.target.replaces.bool ? "\(plan.kind) with something on it" : "Blank \(plan.kind)")
-                if let room = plan.target.room.double {
-                    Text(plan.isTooBig ? "The image does not fit. There is room for \(Plot.size(room))." : "Room for \(Plot.size(room))")
-                        .foregroundColor(plan.isTooBig ? Ink.bad : .secondary)
-                }
-                if plan.target.erasable.bool, plan.target.replaces.bool { Button("Erase…") { model.askToErase() } }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .disabled(model.running != nil)
-    }
-
-    /// The speeds the drive offers for this disc, or common ones if it has not said.
-    private var speeds: [Double] {
-        let offered = model.plan.target.speeds_x.array.compactMap(\.double)
-        if !offered.isEmpty { return offered }
-        return (model.disc ?? "").hasPrefix("CD") ? [48, 32, 24, 16, 10, 4] : [16, 12, 8, 6, 4, 2]
-    }
-
-    private var options: some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
-            GridRow {
-                Text("Speed").foregroundStyle(.secondary)
-                Picker("Speed", selection: $model.plan.speed) {
-                    Text("Fastest").tag(0.0)
-                    ForEach(speeds, id: \.self) { Text("\($0.short)x").tag($0) }
-                }
-                .labelsHidden()
-            }
-            GridRow {
-                Text("Afterwards").foregroundStyle(.secondary)
-                Picker("Afterwards", selection: $model.plan.after) {
-                    ForEach(BurnPlan.After.allCases) { Text($0.name).tag($0) }
-                }
-                .labelsHidden()
-            }
-        }
-        .disabled(model.running != nil)
-    }
-
-    // MARK: how it went
 
     private func numbers(_ record: JSON) -> some View {
         let burn = record.burn
@@ -316,5 +410,328 @@ struct BurnView: View {
 
     private func time(_ seconds: JSON) -> String? {
         seconds.double.map { $0 >= 90 ? "\(($0 / 60).formatted(.number.precision(.fractionLength(1)))) min" : "\(Int($0.rounded())) s" }
+    }
+}
+
+/// Shown between two copies.
+private struct NextDisc: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "opticaldisc").font(.system(size: 54, weight: .light)).foregroundColor(Ink.accent)
+            Text(text).font(.system(size: 22, weight: .semibold)).multilineTextAlignment(.center)
+            Text("It starts by itself. Press Stop if you do not want any more.").foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// What the tests after a burn said, with a way to look at each.
+private struct Afterwards: View {
+    @EnvironmentObject private var model: AppModel
+    let tests: [JSON]
+
+    var body: some View {
+        if !tests.isEmpty {
+            Rows(title: "Afterwards") {
+                ForEach(Array(tests.enumerated()), id: \.offset) { _, test in
+                    let tab = Tab(test: test.test.string ?? "")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(test.summary.string ?? "").fixedSize(horizontal: false, vertical: true)
+                        if model.results[tab]?.report != nil {
+                            Button("Show \(tab == .compare ? "comparison" : "scan")") { model.tab = tab }.buttonStyle(.link)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The disc in the drive, and whether it can be burned.
+private struct DiscBox: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let plan = model.plan
+        Rows(title: "Disc") {
+            if model.disc == nil {
+                Text("Put in a disc to burn.").foregroundStyle(.secondary)
+            } else if plan.disc == nil {
+                Text(plan.isLooking ? "Asking the drive about the disc"
+                     : plan.silence?.sentence ?? "The drive has not said what is in it.")
+                    .foregroundStyle(.secondary)
+            } else if let problem = plan.target.problem.string {
+                Text(problem.sentence).foregroundColor(Ink.bad)
+            } else {
+                Text(plan.target.replaces.bool ? "\(plan.kind) with something on it" : "Blank \(plan.kind)")
+                if let code = plan.disc?.info.disc.manufacturer_code.string {
+                    Text("Made as \(code)").foregroundStyle(.secondary).help("The code that the maker put on the disc")
+                }
+                if plan.target.erasable.bool, plan.target.replaces.bool { Button("Erase…") { model.askToErase() } }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .disabled(model.running != nil)
+    }
+}
+
+/// How to burn it, and what to do afterwards.
+private struct BurnOptions: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var isAdvanced = false
+
+    /// The speeds the drive offers for this disc, or common ones if it has not said.
+    private var speeds: [Double] {
+        let offered = model.plan.target.speeds_x.array.compactMap(\.double)
+        if !offered.isEmpty { return offered }
+        return (model.disc ?? "").hasPrefix("CD") ? [48, 32, 24, 16, 10, 4] : [16, 12, 8, 6, 4, 2]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+                GridRow {
+                    Text("Speed").foregroundStyle(.secondary)
+                    Picker("Speed", selection: $model.plan.speed) {
+                        Text("Fastest").tag(0.0)
+                        ForEach(speeds, id: \.self) { Text("\($0.short)x").tag($0) }
+                    }
+                    .labelsHidden()
+                    .help("Slower is not always better. Burn the same kind of disc at two speeds and compare the scans.")
+                }
+                GridRow {
+                    Text("Copies").foregroundStyle(.secondary)
+                    Stepper(value: $model.plan.copies, in: 1...50) { Text("\(model.plan.copies)").monospacedDigit() }
+                }
+                GridRow {
+                    Text("Afterwards").foregroundStyle(.secondary)
+                    Picker("Afterwards", selection: $model.plan.habits.scan) {
+                        ForEach(BurnPlan.Scan.allCases) { Text($0.name).tag($0) }
+                    }
+                    .labelsHidden()
+                    .help("Counts the errors on the new disc: in 40 places, or all of them")
+                }
+            }
+            Toggle("Compare every byte", isOn: $model.plan.habits.compares)
+                .help("Reads the new disc and compares it with what was burned")
+            Toggle("Eject when it is done", isOn: $model.plan.habits.ejects)
+            DisclosureGroup("Advanced", isExpanded: $isAdvanced) { advanced.padding(.top, 8) }
+        }
+        .disabled(model.running != nil)
+    }
+
+    private var advanced: some View {
+        let target = model.plan.target
+        return VStack(alignment: .leading, spacing: 9) {
+            Toggle("Set the laser first", isOn: $model.plan.habits.calibrates)
+                .help("The drive tries out its laser on a spare part of this very disc before it starts. Leave this on, "
+                    + "unless you want to see what difference it makes.")
+            Toggle("Underrun protection", isOn: $model.plan.habits.protects)
+                .help("If the Mac is too slow for a moment, the drive pauses and goes on where it was. Without it, the disc is lost. "
+                    + "A pause can leave a weak spot, so keep an eye on the buffer.")
+            Toggle("Test run, with the laser on low", isOn: $model.plan.simulates)
+                .disabled(target.exists && !target.simulates.bool)
+                .help("Goes through everything without writing. CD-R, CD-RW, DVD-R and DVD-RW can do this.")
+            if let problem = model.plan.noSimulation {
+                Text(problem).foregroundColor(Ink.bad).fixedSize(horizontal: false, vertical: true)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+                GridRow {
+                    Text("Book type").foregroundStyle(.secondary)
+                    Picker("Book type", selection: $model.plan.habits.bookType) {
+                        ForEach(BurnPlan.BookType.allCases) { Text($0.name).tag($0) }
+                    }
+                    .labelsHidden()
+                    .disabled(target.exists && !target.sets_book_type.bool)
+                    .help("What a DVD+R calls itself. Some old players only take a DVD-ROM. Not every drive can be told, "
+                        + "and many do this by themselves. The result says what the disc has become.")
+                }
+                if target.two_layers.bool {
+                    GridRow {
+                        Text("Layer 1").foregroundStyle(.secondary)
+                        TextField("sectors", value: $model.plan.layerBreak, format: .number.grouping(.never))
+                            .frame(width: 90)
+                            .help("How many sectors go on the first layer, as a multiple of 16. With 0 it is half of them.")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - What goes on the disc
+
+/// An image, or a list of files and folders, and whether it fits.
+private struct Contents: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("What to burn", selection: $model.plan.source) {
+                Text("A disc image").tag(BurnPlan.Source.image)
+                Text("Files and folders").tag(BurnPlan.Source.files)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 320)
+            .onChange(of: model.plan.source) { _ in model.lookAtContents() }
+            if model.plan.source == .image { ChosenImage() } else { ChosenFiles() }
+            RoomBar()
+        }
+        .disabled(model.running != nil)
+    }
+}
+
+/// Where something can be dropped.
+private struct DropZone<Inside: View>: View {
+    @ViewBuilder let inside: Inside
+
+    var body: some View {
+        VStack(spacing: 10) { inside }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color.primary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+    }
+}
+
+/// The icon that Finder shows for a file.
+private struct FinderIcon: View {
+    let url: URL
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+private func howMany(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
+
+private struct ChosenImage: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let plan = model.plan
+        DropZone {
+            if let url = plan.image {
+                FinderIcon(url: url, size: 72)
+                Text(url.lastPathComponent).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle).help(url.path)
+                if let problem = plan.problem {
+                    Text(problem.sentence).foregroundColor(Ink.bad).multilineTextAlignment(.center).frame(maxWidth: 460)
+                } else if plan.about.exists {
+                    Text(details(plan.about)).foregroundStyle(.secondary)
+                    if let note = plan.about.note.string {
+                        Text(note).foregroundColor(Ink.bad).multilineTextAlignment(.center).frame(maxWidth: 460)
+                    }
+                } else {
+                    Text("Looking at it").foregroundStyle(.secondary)
+                }
+                Button("Choose another…") { model.chooseBurnImage() }.padding(.top, 4)
+            } else {
+                Image(systemName: "opticaldisc").font(.system(size: 46, weight: .light)).foregroundColor(Ink.accent)
+                Text("Drop a disc image here").font(.title3.weight(.semibold))
+                Text("An .iso, .cdr, .img, .cue or .dmg file").foregroundStyle(.secondary)
+                Button("Choose image…") { model.chooseBurnImage() }.padding(.top, 4)
+            }
+        }
+    }
+
+    private func details(_ about: JSON) -> String {
+        [about.sectors.double.map(Plot.size), about.label.string.flatMap { $0.isEmpty ? nil : $0 },
+         about.count.int.map(howMany), about.video.bool ? "DVD-Video" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+private struct ChosenFiles: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var selected = Set<URL>()
+
+    var body: some View {
+        let plan = model.plan
+        if plan.files.isEmpty {
+            DropZone {
+                Image(systemName: "folder").font(.system(size: 42, weight: .light)).foregroundColor(Ink.accent)
+                Text("Drop files and folders here").font(.title3.weight(.semibold))
+                Text("One folder on its own becomes the disc. A folder with a VIDEO_TS in it becomes a DVD that players can play.")
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                Button("Choose files…") { model.chooseBurnFiles() }.padding(.top, 4)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                list(plan)
+                if let problem = plan.problem { Text(problem.sentence).foregroundColor(Ink.bad) }
+                if let note = plan.about.note.string { Text(note).foregroundColor(Ink.bad) }
+                HStack(spacing: 10) {
+                    Button("Add…") { model.chooseBurnFiles() }
+                    Button("Remove") { remove() }.disabled(selected.isEmpty)
+                    Spacer(minLength: 20)
+                    Text("Name of the disc").foregroundStyle(.secondary)
+                    TextField(plan.about.label.string ?? "", text: $model.plan.name).frame(maxWidth: 200)
+                    Button("Save as image…") { model.askWhereToSaveImage() }
+                        .disabled(!plan.about.exists || plan.isReading)
+                        .help("Makes a disc image of these files instead of a disc")
+                }
+            }
+        }
+    }
+
+    private func list(_ plan: BurnPlan) -> some View {
+        let sizes = Dictionary(plan.about.items.array.map { ($0.path.string ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+        return List(plan.files, id: \.self, selection: $selected) { url in
+            let item = sizes[url.path]
+            HStack(spacing: 8) {
+                FinderIcon(url: url, size: 18)
+                Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(url.path)
+                Spacer(minLength: 12)
+                if let item {
+                    if url.hasDirectoryPath { Text(howMany(item.count.int ?? 0)).foregroundStyle(.secondary) }
+                    Text(Int64(item.size.int ?? 0).formatted(.byteCount(style: .file)))
+                        .monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 70, alignment: .trailing)
+                }
+            }
+        }
+        .listStyle(.bordered(alternatesRowBackgrounds: true))
+        .onDeleteCommand(perform: remove)
+    }
+
+    private func remove() {
+        model.removeFromBurn(selected)
+        selected = []
+    }
+}
+
+/// How much of the disc this takes.
+private struct RoomBar: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let plan = model.plan, size = plan.about.sectors.double, room = plan.target.room.double
+        let share = size.flatMap { size in room.map { size / max($0, 1) } } ?? 0
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { space in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.09))
+                    Capsule().fill(plan.isTooBig ? Ink.bad : Ink.accent)
+                        .frame(width: max(share > 0 ? 8 : 0, space.size.width * min(share, 1)))
+                }
+            }
+            .frame(height: 8)
+            HStack {
+                Text(left(plan, size)).foregroundColor(plan.isTooBig ? Ink.bad : .primary)
+                Spacer()
+                Text(room.map { "Room for \(Plot.size($0))" } ?? "").foregroundStyle(.secondary)
+            }
+            .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func left(_ plan: BurnPlan, _ size: Double?) -> String {
+        if plan.isReading { return "Adding it up" }
+        guard let size else { return "" }
+        return plan.isTooBig ? "\(Plot.size(size)), which does not fit on this disc" : "\(Plot.size(size)) to burn"
     }
 }

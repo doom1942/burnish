@@ -101,7 +101,7 @@ def cmd_build(args, out):
                 image.write(plan.source(sector, count))
             except OSError as e:
                 raise DriveError(f"the image could not be made: {e.strerror}") from e
-            out.progress((sector + count) / plan.sectors, gb(sector + count))
+            out.progress((sector + count) / plan.sectors, gb(sector + count), sector=sector + count)
         out.saving = True
         out.end_progress()
         made = image.finish()

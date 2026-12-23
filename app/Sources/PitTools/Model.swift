@@ -7,39 +7,55 @@ import DiskArbitration
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The screens, in the order of the sidebar.
 enum Tab: String, CaseIterable, Identifiable {
-    case benchmark = "Benchmark"
-    case quality = "Disc quality"
-    case surface = "Surface"
     case burn = "Burn"
+    case copy = "Copy"
+    case compare = "Compare"
+    case quality = "Disc quality"
+    case benchmark = "Benchmark"
+    case surface = "Surface"
     case info = "Disc info"
     case check = "Drive check"
-    case saved = "Saved"
+    case saved = "Results"
+
+    static let pitBurn: [Tab] = [.burn, .copy, .compare]
+    static let pitGlyph: [Tab] = [.quality, .benchmark, .surface, .info, .check]
 
     var id: Self { self }
 
-    /// The tool's name for the test behind this tab.
+    /// The tool's name for what this screen does.
     var command: String {
         switch self {
-        case .benchmark: return "benchmark"
-        case .quality: return "quality"
-        case .surface: return "surface"
         case .burn: return "burn"
+        case .copy: return "copy"
+        case .compare: return "verify"
+        case .quality: return "quality"
+        case .benchmark: return "benchmark"
+        case .surface: return "surface"
         case .info: return "info"
         case .check: return "check"
         case .saved: return "show"
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .burn: return "flame"
+        case .copy: return "arrow.down.doc"
+        case .compare: return "equal.circle"
+        case .quality: return "waveform.path.ecg"
+        case .benchmark: return "speedometer"
+        case .surface: return "square.grid.3x3.fill"
+        case .info: return "info.circle"
+        case .check: return "stethoscope"
+        case .saved: return "clock.arrow.circlepath"
+        }
+    }
+
     /// Where a saved result belongs.
     init(test: String) {
-        switch test {
-        case "quality", "blank": self = .quality
-        case "surface": self = .surface
-        case "burn": self = .burn
-        case "check": self = .check
-        default: self = .benchmark
-        }
+        self = test == "blank" ? .quality : Tab.allCases.first { $0.command == test } ?? .benchmark
     }
 }
 
@@ -48,6 +64,7 @@ struct Drive: Identifiable, Hashable {
     let name: String
     let connection: String
     let disc: String?
+    let mountedAt: String?
 
     init(_ json: JSON) {
         id = json.selector.string ?? ""
@@ -56,6 +73,7 @@ struct Drive: Identifiable, Hashable {
         let hasDisc = !(json.bsd.string ?? "").isEmpty
         let type = json.disc_type.string ?? ""
         disc = hasDisc ? (type.isEmpty ? "disc" : type) : nil
+        mountedAt = json.mounted_at.string
     }
 
     var label: String { "\(name), \(disc ?? "no disc")" }
@@ -98,6 +116,8 @@ struct Results {
     var info = JSON(nil)
     var panel = JSON(nil)
     var report: String?
+    var made: URL?                      // the image that came out of it
+    var insert: String?                 // what to put in the drive before it goes on
     var unsupported: String?
     var problem: String?
     var erased = false
@@ -114,8 +134,12 @@ struct Results {
         case "start":
             start = event
             record = event.record
+            insert = nil
+        case "insert":
+            insert = event.message.string
         case "stage":
             stage = event.stage.string ?? ""
+            insert = nil
             if ["erase", "prepare"].contains(stage) { share = 0 }
             if event.transfer.exists { transfer = event.transfer }
         case "progress":
@@ -158,15 +182,26 @@ struct Results {
             problem = event.message.string
         case "erased":
             erased = true
+        case "built":
+            made = event.path.string.map { URL(fileURLWithPath: $0) }
         case "done":
             record = event.record
             report = event.paths.html.string
+            made = event.paths.image.string.map { URL(fileURLWithPath: $0) }
             if record.transfer.exists { transfer = record.transfer }
             if record.burst.exists { burst = record.burst }
             if record.spin.exists { spin = record.spin }
         default:
             break
         }
+    }
+
+    /// Reads the record again. The tests after a burn are added to it once they are over.
+    mutating func reload() {
+        guard let report, let data = try? Data(contentsOf: URL(fileURLWithPath: report.replacingOccurrences(
+            of: ".html", with: ".json", options: [.anchored, .backwards]))),
+              let value = try? JSONSerialization.jsonObject(with: data) else { return }
+        record = JSON(value)
     }
 
     private static func merge(_ changes: JSON, into columns: inout [Int: Double]) {
@@ -203,7 +238,8 @@ struct SavedResult: Identifiable {
     var testName: String {
         isQuick ? "Quick scan" :
             ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark", "burn": "Burn", "blank": "Blank disc",
-             "transfer": "Read speed", "seek": "Seek time", "check": "Drive check"][test] ?? test
+             "transfer": "Read speed", "seek": "Seek time", "check": "Drive check", "verify": "Comparison",
+             "copy": "Copy"][test] ?? test
     }
 }
 
@@ -224,7 +260,9 @@ struct LogLine: Identifiable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    @Published var tab = Tab.quality
+    @Published var tab = Tab(rawValue: Core.defaults?.string(forKey: "screen") ?? "") ?? .burn {
+        didSet { Core.defaults?.set(tab.rawValue, forKey: "screen") }
+    }
     @Published var drives: [Drive] = []
     @Published var driveID = "" {
         didSet { if driveID != oldValue { scanSpeed = 0 } }
@@ -239,8 +277,9 @@ final class AppModel: ObservableObject {
     // What the next test should do. Zero means the usual.
     @Published var scanSpeed = 0
     @Published var scanMegabytes = 0        // or AppModel.quick
-    @Published var image: URL?
+    @Published var image: URL?              // to compare a disc with
     @Published var plan = BurnPlan()
+    @Published var ejecting = false
 
     static let quick = -1
 
@@ -249,6 +288,7 @@ final class AppModel: ObservableObject {
     private var watcher: DiscWatcher?
     private var refreshing = false
     private var awake: NSObjectProtocol?
+    private var began = Date()
     private var whenIdle: (() -> Void)?
     private let clock: DateFormatter = {
         let f = DateFormatter()
@@ -284,7 +324,8 @@ final class AppModel: ObservableObject {
             if found.isEmpty, self.log.isEmpty || !self.drives.isEmpty {
                 self.say("No drive is connected. Plug one in and it appears here.")
             }
-            for drive in found where !self.drives.contains(drive) { self.say("Found \(drive.label)") }
+            let known = Set(self.drives.map(\.label))
+            for drive in found where !known.contains(drive.label) { self.say("Found \(drive.label)") }
             let before = self.disc
             self.drives = found
             if self.disc != before {                            // the choices were for another disc
@@ -300,24 +341,49 @@ final class AppModel: ObservableObject {
 
     /// What macOS calls the disc in the chosen drive, such as DVD-RW.
     var disc: String? { drives.first { $0.id == driveID }?.disc }
+    /// The name of the disc, if it is mounted.
+    var discName: String? { drives.first { $0.id == driveID }?.mountedAt.map { ($0 as NSString).lastPathComponent } }
+
+    /// Opens the drive, which takes the disc away from macOS first.
+    func eject() {
+        guard running == nil, !ejecting, !driveID.isEmpty else { return }
+        ejecting = true
+        quietly(["eject", driveID, "--unmount"], onEvent: { [weak self] event in
+            if ["error", "log"].contains(event.event.string) {
+                self?.say((event.message.string ?? event.text.string ?? "").sentence)
+            }
+        }, onEnd: { [weak self] in
+            self?.ejecting = false
+            self?.plan.forgetDisc()
+            self?.refreshSoon()
+        })
+    }
 
     // MARK: tests
 
     var canStart: Bool {
-        running == nil && !drives.isEmpty && tab != .saved && (tab != .burn || plan.isReady)
+        guard running == nil, !drives.isEmpty, !ejecting else { return false }
+        switch tab {
+        case .saved: return false
+        case .burn: return plan.isReady
+        case .compare: return image != nil
+        default: return true
+        }
     }
 
     func start() {
         guard canStart else { return }
         if tab == .burn { return askToBurn() }
-        var arguments = [tab.command, driveID, "--unmount"]
+        if tab == .copy { return askWhereToCopy() }
+        var arguments = [tab.command, driveID]
+        if tab == .compare, let image { arguments.append(image.path) }
+        arguments.append("--unmount")
         if tab != .info { arguments += ["--out-dir", Core.folder.path] }
         if tab == .quality {
             if scanSpeed > 0 { arguments += ["--speed", String(scanSpeed)] }
             if scanMegabytes > 0 { arguments += ["--mb", String(scanMegabytes)] }
             if scanMegabytes == Self.quick { arguments += ["--quick"] }
         }
-        if tab == .surface, let image { arguments += ["--iso", image.path] }
         launch(tab, arguments, saying: "\(tab.rawValue) started")
     }
 
@@ -326,6 +392,7 @@ final class AppModel: ObservableObject {
         results[test] = Results()
         running = test
         stopping = false
+        began = Date()
         say(what)
         awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: what)
         do {
@@ -346,14 +413,20 @@ final class AppModel: ObservableObject {
         return running != .burn || !["erase", "close"].contains(results[.burn]?.stage ?? "")
     }
 
+    /// Whether a disc is being written right now, and would be lost.
+    var isWriting: Bool {
+        guard running == .burn, let shown = results[.burn] else { return false }
+        return shown.record.test.string == "burn" && !shown.record.simulated.bool && shown.insert == nil
+    }
+
     func stop() {
-        guard canStop, running != .burn || confirmStoppingBurn() else { return }
+        guard canStop, !isWriting || confirmStoppingBurn() else { return }
         stopping = true
         run?.stop()
     }
 
     private func take(_ event: JSON, in tab: Tab) {
-        if event.event.string == "next" {           // a burn goes on with a scan of the new disc
+        if event.event.string == "next" {           // a burn goes on with a test of the new disc, or with another copy
             let next = Tab(test: event.test.string ?? "")
             results[next] = Results()
             running = next
@@ -369,6 +442,7 @@ final class AppModel: ObservableObject {
         shown.take(event)
         results[tab] = shown
         switch event.event.string {
+        case "insert": callBack(urgently: true)
         case "log": say(event.text.string ?? "")
         case "error": say(event.message.string?.sentence ?? "")
         case "unsupported": say((event.message.string ?? "") + (event.detail.string.map { " (\($0))" } ?? ""))
@@ -389,9 +463,19 @@ final class AppModel: ObservableObject {
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
         plan.forgetDisc()                           // it may have something else on it now
+        results[.burn]?.reload()
+        if Date().timeIntervalSince(began) > 30 { callBack(urgently: false) }
         reloadSaved()
         refreshSoon()
         whenIdle?()
+    }
+
+    /// Burning takes long enough to go and do something else. This says that it is over, or
+    /// that it needs someone.
+    private func callBack(urgently: Bool) {
+        guard Core.tour == nil else { return }
+        NSSound(named: "Glass")?.play()
+        if !NSApp.isActive { NSApp.requestUserAttention(urgently ? .criticalRequest : .informationalRequest) }
     }
 
     /// Stops a running test and calls back once it has saved. False if nothing runs.
@@ -465,8 +549,21 @@ final class AppModel: ObservableObject {
 
     func chooseImage() {
         let panel = NSOpenPanel()
-        panel.message = "Choose the image this disc was burned from"
+        panel.message = "Choose the image that should be on this disc"
         if panel.runModal() == .OK { image = panel.url }
+    }
+
+    func askWhereToCopy() {
+        let panel = NSSavePanel()
+        panel.message = "Where should the image of this disc go?"
+        panel.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .data]
+        panel.nameFieldStringValue = (discName ?? "Disc") + ".iso"
+        if panel.runModal() == .OK, let url = panel.url { copy(to: url) }
+    }
+
+    /// The panel has asked already whether to replace a file.
+    func copy(to url: URL) {
+        launch(.copy, ["copy", driveID, url.path, "--force", "--unmount", "--out-dir", Core.folder.path], saying: "Copy started")
     }
 
     /// The window as a picture, to post or to send to someone.

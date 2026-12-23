@@ -1,0 +1,45 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: pictures of the app while it is being changed. Removed before merging.
+name: trial
+on:
+  push:
+    branches: [pit-tools]
+permissions:
+  contents: read
+concurrency:
+  group: trial
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make && make build/macscsi-fake
+      - run: (make app 2>&1 | tail -200) || true
+      - run: MACSCSI_FAKE=$PWD/build/macscsi-fake python3 -m unittest tests/test_making.py 2>&1 | tail -60 || true
+      - run: |
+          python3 .github/trial-demo.py build/given || true
+          tour() {
+            rm -rf build/tour
+            mkdir -p build/tour/files build/tour/results
+            cp build/given/* build/tour/results/ || true
+            mkfile -n 1g build/tour/disc
+            for n in 1 2 3 4 5 6 7 8; do head -c 50000000 /dev/urandom >"build/tour/files/Film $n.mov"; done
+            hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/tour/holiday.iso build/tour/files
+            (MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_DISC_FILE=$PWD/build/tour/disc \
+              PITTOOLS_TOUR=$PWD/build/tour PITTOOLS_TOUR_IMAGE=$PWD/build/tour/holiday.iso \
+              "build/Pit Tools.app/Contents/MacOS/PitTools" 2>&1 | tail -60) || true
+          }
+          export FAKE_MAKER=plextor
+          tour
+      - run: |
+          show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/tour/*.png; do
+            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            show "$(basename "$f")" picture.jpg
+          done

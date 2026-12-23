@@ -31,13 +31,21 @@ mkfile -n 1g build/tour/disc
 for n in 1 2 3 4 5 6 7 8; do head -c 50000000 /dev/urandom >"build/tour/files/Film $n.mov"; done
 hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o build/tour/holiday.iso build/tour/files
 
-# A Plextor, because the app can show the most with one
-MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC_FILE=$root/build/tour/disc \
-    PITTOOLS_TOUR=$root/build/tour PITTOOLS_TOUR_IMAGE=$root/build/tour/holiday.iso "$app/Contents/MacOS/PitTools"
+# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in
+MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 \
+    FAKE_DISC_FILE=$root/build/tour/disc PITTOOLS_TOUR=$root/build/tour PITTOOLS_TOUR_IMAGE=$root/build/tour/holiday.iso \
+    "$app/Contents/MacOS/PitTools"
 # A full scan, one that was stopped, a quick one, one after the burn, and one that was cut short by quitting
-test "$(find build/tour/scans -name 'pittools-quality-*.json' | wc -l)" -eq 5
-head -c "$(stat -f %z build/tour/holiday.iso)" build/tour/disc | cmp - build/tour/holiday.iso
-rm -rf build/tour/disc build/tour/files build/tour/holiday.iso
+test "$(find build/tour/results -name 'pittools-quality-*.json' | wc -l)" -eq 5
+# The copy is what was burned. Both discs with the files are the same, and hold them
+head -c "$(stat -f %z build/tour/holiday.iso)" build/tour/copy.iso | cmp - build/tour/holiday.iso
+cmp build/tour/disc build/tour/disc.2
+mkdir build/tour/mounted
+hdiutil attach build/tour/made.iso -nobrowse -readonly -mountpoint build/tour/mounted >/dev/null
+diff -r build/tour/files build/tour/mounted/files
+cmp build/tour/copy.iso build/tour/mounted/copy.iso
+hdiutil detach build/tour/mounted >/dev/null
+rm -rf build/tour/disc build/tour/disc.2 build/tour/files build/tour/*.iso build/tour/mounted
 
 # The command line tool inside the app, by its own name and through a link
 command=$app/Contents/Resources/bin/pittools

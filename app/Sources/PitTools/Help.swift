@@ -21,7 +21,7 @@ enum Help {
 
     static func about() {
         let credits = NSMutableAttributedString(
-            string: "Tests optical drives and discs.\n",
+            string: "Burns discs, and tests discs and drives.\n",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
         credits.append(NSAttributedString(
             string: "github.com/doom1942/pitglyph",
