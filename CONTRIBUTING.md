@@ -16,7 +16,7 @@ run from there.
 
 ```sh
 git clone https://github.com/doom1942/pitglyph.git
-cd pittools
+cd pitglyph
 make app
 open "build/Pit Tools.app"
 ```

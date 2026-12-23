@@ -1,15 +1,21 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
 <h1 align="center">Pit Tools</h1>
-<p align="center">Test optical drives and discs on a Mac.</p>
+<p align="center">Burn discs on a Mac, and see how well they were burned.</p>
 <p align="center">
 <a href="https://github.com/doom1942/pitglyph/releases/latest"><img src="https://img.shields.io/github/v/release/doom1942/pitglyph?label=release" alt="Latest release"></a>
 <a href="https://github.com/doom1942/pitglyph/actions/workflows/ci.yml"><img src="https://github.com/doom1942/pitglyph/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/doom1942/pitglyph" alt="Licence: Apache-2.0"></a>
 </p>
 
-Pit Tools burns discs, shows how well a CD, DVD or Blu-ray disc was burned and how
-healthy your drive is, with live graphs. If you used Nero DiscSpeed or KProbe on
-Windows, this is that kind of tool for macOS.
+If you used ImgBurn, Nero DiscSpeed or KProbe on Windows, this is that kind of tool for
+macOS. It has two parts:
+
+- **PitBurn** burns disc images, or your own files and folders. It also copies discs to
+  images, and compares a disc with an image.
+- **PitGlyph** tests discs and drives, with live graphs. It can count the errors on a
+  disc, which shows how well it was burned.
+
+Burn a disc, and Pit Tools goes on to compare every byte and to count the errors by itself.
 
 ![The Disc quality screen: graphs of PI errors, PI failures and read speed, a map of the disc, and a grade](docs/images/disc-quality.png)
 
@@ -31,14 +37,29 @@ You only do this once.
 You can also [build it yourself](CONTRIBUTING.md#building), which avoids the
 question.
 
-> **Pit Tools is new.** One real drive so far is known to report error counts, an ASUS
-> SDRW-08D2S-U, and Pit Tools is tested against what it answered. The tests only read, so
-> they cannot harm a disc. **Burn** is the one part that writes, and it asks first. Nobody
-> has burned a disc with it on a real drive yet, so try a rewritable one first. If you try
-> Pit Tools, please run **Drive check** and say how it went with **Help > Report This
-> Drive**.
+> **Pit Tools is new.** It is tested on a simulated drive, and one real one is known to work
+> for error counts, an ASUS SDRW-08D2S-U. The commands that PitBurn sends have burned a
+> DVD-RW and a DVD+R on that drive, but they were sent by another program. Nobody has
+> reported a disc burned with the app itself yet, so **try a rewritable disc first**. The
+> tests only read, so they cannot harm a disc. If you try Pit Tools, please run **Drive
+> check** and say how it went with **Help > Report This Drive**.
 
 ## What it does
+
+### PitBurn
+
+- **Burn** puts an image, or files and folders, on a CD, DVD-R, DVD+R or rewritable disc,
+  also with two layers. A folder with a `VIDEO_TS` in it becomes a DVD that players can
+  play. You see whether it fits before you start, and the write speed and the drive's buffer
+  as it goes. Then it compares the disc and scans it.
+- **Advanced settings**: speed, number of copies, book type, setting the laser first,
+  underrun protection, a test run with the laser on low, and where the second layer starts.
+- **Copy** makes an image of a data disc, and reads bad places again slowly.
+- **Compare** checks every byte of a disc against an image, and names the files that are
+  not the same.
+- It also erases rewritable discs, and makes a disc image out of files and folders.
+
+### PitGlyph
 
 - **Disc quality** counts the errors your drive corrects while it reads, grades the
   disc, and names the files on its weak spots. A quick scan takes a few minutes. Your
@@ -46,25 +67,23 @@ question.
   jitter. With a blank disc, it shows how well the laser stays on it.
 - **Benchmark** measures read speed across the disc, seek times, burst rate,
   spin-up and CPU load.
-- **Surface** finds slow and unreadable areas, and can check every byte against the
-  image you burned.
-- **Burn** burns a disc image, shows the write speed as it goes, and then scans the disc
-  to see how good it is. It also erases rewritable discs.
+- **Surface** finds slow and unreadable areas.
 - **Disc info** shows what the disc and the drive say about themselves, including
   who made the disc.
 - **Drive check** finds out what works with your drive.
-- **Saved** keeps every result, and puts up to four scans on one graph.
 
-Everything also runs from the [command line](docs/command-line.md).
+**Results** keeps everything, and puts up to four scans on one graph. All of it also runs
+from the [command line](docs/command-line.md).
 
-<img src="docs/images/burn.png" width="49%" alt="The Burn screen: write speed across the disc and how full the drive's buffer was"> <img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked">
+<img src="docs/images/burn-files.png" width="49%" alt="The Burn screen before a burn: a list of files, how much of the disc they take, and the settings"> <img src="docs/images/burn.png" width="49%" alt="The Burn screen after a burn: write speed across the disc, how full the drive's buffer was, and what the tests said">
 
-<img src="docs/images/benchmark.png" width="49%" alt="The Benchmark screen: read speed across the disc and a plot of seek times"> <img src="docs/images/blank-disc.png" width="49%" alt="The Disc quality screen with a blank disc: graphs of tracking and focus errors">
+<img src="docs/images/surface.png" width="49%" alt="The Surface screen: the disc as a grid of blocks, with slow and unreadable ones marked"> <img src="docs/images/benchmark.png" width="49%" alt="The Benchmark screen: read speed across the disc and a plot of seek times">
 
 *The pictures show made-up discs in a simulated drive.*
 
 ## Learn more
 
+- [Burning](docs/burning.md): what each setting does, and how to get a good disc
 - [What the results mean](docs/results.md), and how discs are graded
 - [Drives](docs/drives.md) that should work, and what has been tried
 - [Troubleshooting](docs/troubleshooting.md)
@@ -75,8 +94,7 @@ Everything also runs from the [command line](docs/command-line.md).
 
 A report about your drive is the most useful thing you can send, and takes two
 minutes: run Drive check, then choose **Help > Report This Drive**. Code is welcome
-too. See
-[CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for anything
+too. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for anything
 that should stay private.
 
 ## Licence
@@ -84,5 +102,6 @@ that should stay private.
 [Apache-2.0](LICENSE). The download also contains Python, under
 [its own licences](THIRD_PARTY_NOTICES.md).
 
-Pit Tools is an independent project. It is not affiliated with Nero AG or Lite-On.
-DiscSpeed and KProbe are trademarks of their owners.
+Pit Tools was called PitGlyph until version 0.8.0. It is an independent project, and is not
+affiliated with ImgBurn, Nero AG or Lite-On. DiscSpeed and KProbe are trademarks of their
+owners.

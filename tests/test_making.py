@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 from test_burning import WithDisc  # noqa: E402
 from test_pittools import SRC, connect  # noqa: E402
 
-from pittools import booktype, build, drive, files, images, mmc, writer  # noqa: E402
+from pittools import booktype, build, drive, files, images, mmc, video, writer  # noqa: E402
 
 SECTOR = 2048
 
@@ -261,6 +261,53 @@ class TestMaking(unittest.TestCase):
         self.assertIn("VTS_01_0.IFO describes other files than there are", self.plan().about["note"])
         os.remove(os.path.join(folder, "VTS_02_0.IFO"))
         self.assertIn("VTS_02_0.IFO is missing", self.plan().about["note"])
+
+    def long_film(self, scenes, sectors=524_287):
+        """A film of 5 GB in one title set, with scenes that start at these sectors. The files are
+        mostly empty, so they take no room."""
+        folder = os.path.join(self.top, "VIDEO_TS")
+        self.film()
+        for name in os.listdir(folder):
+            if name.startswith("VTS_01"):
+                os.remove(os.path.join(folder, name))
+        for i in range(1, 6):
+            with open(os.path.join(folder, f"VTS_01_{i}.VOB"), "wb") as f:
+                f.truncate(sectors * SECTOR)
+        info = bytearray(8 * SECTOR)
+        info[:12] = b"DVDVIDEO-VTS"
+        for at, value in ((0x0C, 8 + 5 * sectors + 8 - 1), (0xC4, 8), (0xCC, 1)):
+            info[at:at + 4] = struct.pack(">I", value)
+        chain, cells = SECTOR + 0x40, 0x100
+        info[SECTOR:SECTOR + 2] = struct.pack(">H", 1)
+        info[SECTOR + 12:SECTOR + 16] = struct.pack(">I", 0x40)
+        info[chain + 3] = len(scenes)
+        info[chain + 0xE8:chain + 0xEA] = struct.pack(">H", cells)
+        for i, (at, several_angles) in enumerate(scenes):
+            info[chain + cells + 24 * i] = 0x50 if several_angles else 0
+            info[chain + cells + 24 * i + 8:chain + cells + 24 * i + 12] = struct.pack(">I", at)
+        for ending in ("IFO", "BUP"):
+            write(os.path.join(folder, f"VTS_01_0.{ending}"), bytes(info))
+
+    def test_the_second_layer_starts_with_a_scene(self):
+        self.long_film([(0, False), (1_200_000, False), (1_350_001, True), (1_400_007, False), (1_900_000, False)])
+        plan = self.plan()
+        at, second = self.places(plan), plan.about["layer_break"]
+        self.assertIsNone(plan.about["note"])
+        self.assertEqual(second % 16, 0)
+        self.assertEqual(second, at["VTS_01_0.IFO"] + 8 + 1_400_007)            # the first one that is late enough
+        self.assertGreaterEqual(2 * second, plan.sectors)
+        self.assertEqual([at[f"VTS_01_{i}.VOB"] - at["VTS_01_0.IFO"] for i in range(1, 6)],
+                         [8 + i * 524_287 for i in range(5)])                   # and the files still are where they say
+        self.assertEqual(at["VTS_01_0.BUP"] - at["VTS_01_0.IFO"], 8 + 5 * 524_287)
+        # The same goes for an image of it, where nothing can be moved
+        held = Held(plan)
+        self.assertEqual(video.in_image(files.read_tree(held, plan.sectors), held, plan.sectors), second)
+
+    def test_no_scene_for_the_second_layer(self):
+        self.long_film([(0, False), (1_100_000, False), (1_400_000, True), (2_300_000, False)])
+        about = self.plan().about
+        self.assertIsNone(about["layer_break"])
+        self.assertIn("the second layer cannot start between two scenes", about["note"])
 
     # -- and to others
 

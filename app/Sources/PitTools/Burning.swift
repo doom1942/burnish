@@ -195,7 +195,7 @@ extension AppModel {
         // A command can only be so long, so these go in a file
         let list = FileManager.default.temporaryDirectory.appendingPathComponent("Pit Tools files to burn")
         do {
-            try Data(plan.files.map { $0.path + "\0" }.joined().utf8).write(to: list)
+            try Data(plan.files.map { $0.path + "\0" }.joined(separator: "").utf8).write(to: list)
             arguments += ["--paths-from", list.path]
         } catch {
             say(error.localizedDescription)

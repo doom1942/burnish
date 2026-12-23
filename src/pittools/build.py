@@ -5,8 +5,7 @@
 
 The disc gets three directories that point at the same files: UDF 1.02 (ECMA-167), which
 every current system reads first, ISO 9660 (ECMA-119), and Joliet for its long names. A
-folder with a VIDEO_TS in it becomes a DVD-Video disc. Its files then go where their own
-.IFO files say that they are, because that is where players look.
+folder with a VIDEO_TS in it becomes a DVD-Video disc, and video.py says where its files go.
 
 Everything is worked out beforehand, in Plan. After that, Plan.source() can hand out any
 sector, any number of times, so the same plan burns a disc and checks it afterwards.
@@ -21,12 +20,11 @@ import struct
 import time
 import unicodedata
 
-from . import VERSION, mmc
+from . import VERSION, mmc, video
 from .drive import DriveError
 
 SECTOR = mmc.SECTOR
 PARTITION = 257                 # where UDF starts counting its blocks
-VIDEO = "VIDEO_TS"
 MOST_IN_EXTENT = 0x3FFFF800     # UDF: 30 bits, in whole sectors
 MOST_IN_RECORD = 0xFFFFF800     # ISO 9660: 32 bits, in whole sectors
 TAIL = 150                      # empty sectors at the end, because drives read ahead
@@ -108,7 +106,7 @@ def _gather(paths):
     """The top of the disc. One folder on its own is what the disc will look like inside.
     Several things, or a folder that has to keep its name, go next to each other."""
     paths = [os.path.abspath(p) for p in paths]
-    if len(paths) == 1 and os.path.isdir(paths[0]) and os.path.basename(paths[0]).upper() != VIDEO:
+    if len(paths) == 1 and os.path.isdir(paths[0]) and os.path.basename(paths[0]).upper() != video.FOLDER:
         return _collect(paths[0], "", frozenset())
     top = Node("", children=[])
     for path in paths:
@@ -196,57 +194,6 @@ def _fit(text, tail, most, encode):
 
 
 # --------------------------------------------------------------------------
-# DVD-Video
-
-def _video_folder(top):
-    return next((c for c in top.children if c.is_folder and c.name.upper() == VIDEO), None)
-
-
-def _pointer(node, at):
-    with open(node.path, "rb") as f:
-        f.seek(at)
-        return int.from_bytes(f.read(4), "big")
-
-
-def _arrange_video(folder, start):
-    """Put the files of a DVD-Video where the .IFO files say that they are. Returns the
-    files in order, where the last one ends, and what looks wrong."""
-    files = {c.name: c for c in folder.children if not c.is_folder}
-    ordered, wrong = [], []
-    for name in [VIDEO, *sorted({n[:6] + "_0" for n in files if n.startswith("VTS_") and n[4:6].isdigit()})]:
-        info, menu, backup = (files.get(f"{name}.{ending}") for ending in ("IFO", "VOB", "BUP"))
-        titles = [files[n] for n in sorted(files) if n[:6] == name[:6] and n[7:] in {f"{i}.VOB" for i in range(1, 10)}]
-        if not info:
-            wrong.append(f"{name}.IFO is missing")
-            place = [(n, None) for n in (menu, *titles, backup) if n]
-        else:
-            try:
-                last, menu_at, titles_at = (_pointer(info, at) for at in (0x0C, 0xC0, 0xC4))
-            except OSError as e:
-                raise DriveError(f"{info.name} cannot be read: {e.strerror}") from e
-            place = [(info, 0)]
-            if menu:
-                place.append((menu, menu_at or None))
-            place += [(node, titles_at or None if i == 0 else None) for i, node in enumerate(titles)]
-            if backup:
-                place.append((backup, last + 1 - backup.sectors if last else None))
-        at, off = start, False
-        for node, offset in place:
-            wanted = start + offset if offset is not None else at
-            if wanted < at or wanted > at + 512:        # so the .IFO does not describe these files
-                wanted, off = at, True
-            node.sector, at = wanted, wanted + node.sectors
-            ordered.append(node)
-        if off:
-            wrong.append(f"{name}.IFO describes other files than there are")
-        start = at
-    others = [c for n, c in sorted(files.items()) if c not in ordered]
-    for node in others:
-        node.sector, start = start, start + node.sectors
-    return ordered + others, start, wrong
-
-
-# --------------------------------------------------------------------------
 # pieces of UDF
 
 def _tag(kind, body, where):
@@ -310,8 +257,8 @@ class Plan:
         top = _gather(paths)
         given = [top] if top.path else top.children         # as they were given, so before anything is added
         self.items = [{"path": path, **_total(node)} for path, node in zip(paths, given)]
-        self.video = _video_folder(top)
-        self.notes = []
+        self.video = next((c for c in top.children if c.is_folder and c.name.upper() == video.FOLDER), None)
+        self.notes, self.layer_break = [], None
         if self.video:
             self._prepare_video(top)
         self.top, self.joliet = top, joliet and not self.video
@@ -334,13 +281,13 @@ class Plan:
         path = os.path.abspath(paths[0])
         if len(paths) > 1:
             return time.strftime("%Y-%m-%d", time.localtime(self.made))
-        if os.path.basename(path).upper() == VIDEO:
+        if os.path.basename(path).upper() == video.FOLDER:
             path = os.path.dirname(path)
         return os.path.basename(path if os.path.isdir(path) else os.path.splitext(path)[0])
 
     def _prepare_video(self, top):
         """Players want these names in capitals, and most want an AUDIO_TS, even an empty one."""
-        self.video.name = VIDEO
+        self.video.name = video.FOLDER
         for child in self.video.children:
             child.name = child.name.upper()
         if not any(c.is_folder and c.name.upper() == "AUDIO_TS" for c in top.children):
@@ -351,8 +298,8 @@ class Plan:
     def about(self):
         """The same as images.Image says about an image."""
         return {"name": self.label, "size": self.sectors * SECTOR, "sectors": self.sectors, "label": self.label,
-                "system": "UDF", "count": len(self.files), "video": bool(self.video), "layer_break": None,
-                "items": self.items,
+                "system": "UDF", "count": len(self.files), "video": bool(self.video),
+                "layer_break": self.layer_break, "items": self.items,
                 "note": " ".join(self.notes) or None}
 
     # -- where everything goes
@@ -387,10 +334,11 @@ class Plan:
         self.first_file = at = -(-at // mmc.ECC) * mmc.ECC
         ordered = []
         if self.video:
-            ordered, at, wrong = _arrange_video(self.video, at)
+            inside = {id(c) for c in self.video.children}
+            after = sum(n.sectors for n in self.files if id(n) not in inside) + TAIL + mmc.ECC
+            ordered, at, wrong, self.layer_break = video.arrange(self.video, at, after)
             if wrong:
-                self.notes.append(f"This does not look like a complete DVD-Video folder: {', and '.join(wrong)}. "
-                                  "Players may not play the disc.")
+                self.notes.append(f"Players may have trouble with this DVD-Video: {', and '.join(wrong)}.")
         done = set(map(id, ordered))
         for node in self.files:
             if id(node) not in done:

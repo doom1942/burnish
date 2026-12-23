@@ -85,7 +85,7 @@ struct RootView: View {
                 .disabled(!model.canStop)
                 .help(model.isWriting ? "Stop. The disc cannot be read after that"
                         : model.running == .copy ? "Stop, and leave no image behind" : "Stop, and keep what has been read so far")
-        } else if model.tab != .saved {
+        } else {
             Button { model.start() } label: { Text(startName).frame(minWidth: 52) }
                 .modifier(Prominent())
                 .disabled(!model.canStart)

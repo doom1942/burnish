@@ -13,7 +13,7 @@ import os
 import re
 import shutil
 
-from . import build, files, mmc
+from . import build, files, mmc, video
 from .drive import DriveError
 
 RAW = mmc.CD_SECTOR                         # an image of a CD can have the parts around the data as well
@@ -73,13 +73,19 @@ class Image:
         if not tree and ending in OTHER_KINDS:
             raise DriveError(f"{self.name} is not a plain disc image. Pit Tools burns .iso, .cdr and .img images, "
                              ".bin with .cue, and .dmg images that are not compressed.")
-        known = tree or self._is_apple()
+        note = None
+        if not tree and not self._is_apple():
+            note = ("Pit Tools does not recognise what is in this file. If it is not a disc image, the disc will not "
+                    "be readable.")
+        elif _has_video(tree) and not self.layer_break and self.sectors > video.ONE_LAYER:
+            self.layer_break = video.in_image(tree, self, self.sectors)
+            if not self.layer_break:
+                note = ("Players may have trouble with this DVD-Video: the second layer cannot start between two "
+                        "scenes.")
         self.about = {"name": self.name, "size": self.sectors * mmc.SECTOR if self.stride == RAW else self.size,
                       "sectors": self.sectors, "label": tree.label if tree else "",
                       "system": tree.system if tree else "", "count": len(tree.files) if tree else None,
-                      "video": _has_video(tree), "layer_break": self.layer_break,
-                      "note": None if known else "Pit Tools does not recognise what is in this file. If it is not a "
-                                                 "disc image, the disc will not be readable."}
+                      "video": _has_video(tree), "layer_break": self.layer_break, "note": note}
 
     def _look_at_raw(self):
         """Every sector has its kind behind the sync pattern. Audio has neither."""
@@ -150,7 +156,7 @@ class Image:
 
 
 def _has_video(tree):
-    return bool(tree) and any(f.path.upper().startswith("VIDEO_TS/VIDEO_TS.") for f in tree.files)
+    return bool(tree) and any(f.path.upper().startswith(f"{video.FOLDER}/VIDEO_TS.") for f in tree.files)
 
 
 def opened(paths, as_files=False, label=None):

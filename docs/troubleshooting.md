@@ -18,7 +18,7 @@ with the `.sha256` file next to it, or run
 
 Look for it in System Information, under USB or SATA. If it is not there, try another
 cable or port. Slim USB drives often need more power than a hub gives them. In the
-app, choose Test > Look for Drives.
+app, choose Disc > Look for Drives.
 
 Pit Tools finds drives that can write. macOS does not offer read-only drives to
 programs in the same way.
@@ -41,8 +41,11 @@ so that others know.
   slower speed. If every brand of disc fails, the laser may be worn out.
 - **"The laser could not be set for this disc."** The drive does not get on with this
   brand of disc, or the disc is bad.
-- **The disc is not readable in other drives.** Compare it with the image in Surface. If
-  that matches, the burn is right, and the other drive does not like the disc.
+- **"Not the same" after a burn.** Try another disc and a slower speed. If only a few
+  sectors are wrong each time, and in other places, the cable or the USB port may be bad.
+- **The disc is not readable in other drives.** Compare it with the image. If it is
+  identical, the burn is right, and the other drive does not like the disc. For a DVD+R in
+  an old player, try the book type DVD-ROM under Advanced.
 - **The disc is damaged after a burn that broke off.** A CD-RW or DVD-RW can be erased
   and used again. If a quick erase is not enough, tick **Erase every sector**. A disc
   that can only be written once cannot be saved.
@@ -57,9 +60,14 @@ programs that may be playing it, and try again.
 
 ## macOS asks whether Pit Tools may read a folder
 
-It asks when the disc image you chose is on your desktop, in Documents or in Downloads.
-Pit Tools only reads the image. If you said no, you can change that in System Settings >
-Privacy & Security > Files & Folders.
+It asks when something you want to burn is on your desktop, in Documents or in Downloads,
+or when you save an image there. Pit Tools only touches what you chose. If you said no, you
+can change that in System Settings > Privacy & Security > Files & Folders.
+
+## I still have PitGlyph
+
+Pit Tools is its new name. Your results have moved to Pit Tools, so you can put the old app
+in the Trash.
 
 ## "The drive could not be opened"
 
