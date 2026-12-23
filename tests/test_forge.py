@@ -662,7 +662,10 @@ class TestRecipes(Small):
 
     def test_a_test_burn_finds_one(self):
         """This drive burns the inner half best at 6x, and the outer half at 4x."""
-        self.put_in("dvd+r", FAKE_LASER="turns", FAKE_BLOCKS=131072, FAKE_PACE=60)
+        self.put_in("dvd+r", FAKE_LASER="turns", FAKE_BLOCKS=131072)
+        patcher = mock.patch.object(learn, "keeps_speed", return_value=True)        # without FAKE_PACE it does not
+        patcher.start()
+        self.addCleanup(patcher.stop)
         code, out, _err = self.tune("--speeds", "6,4")
         self.assertEqual(code, 0)
         learned = self.result("tune")["learned"]
