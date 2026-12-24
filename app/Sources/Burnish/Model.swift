@@ -125,7 +125,8 @@ struct Drive: Identifiable, Hashable {
 
     init(_ json: JSON) {
         id = json.selector.string ?? ""
-        name = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        let called = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        name = called.split(separator: " ").joined(separator: " ")
         fullName = json.name.string ?? name
         makesStrategies = json.makes_strategies.bool
         connection = json.connection.string ?? ""

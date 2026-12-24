@@ -24,7 +24,10 @@ stats = scan.statistics_of(scanned)
 record = {"format": 2, "test": "quality", "version": VERSION, "date": "2026-12-22T14:21:44", "drive": name, "disc": disc, "end": end,
           "driver": "Lite-On / MediaTek", "stats": stats, "grade": scan.grade_of(DVD, stats),
           "speed": {"requested_x": 8, "mode": "CAV", "accepted": True, "text": pitglyph._speed_text(8, True, True, stats["speed_x"])}}
-print(record["grade"]); report.save_scan(os.path.join(out, "demo-quality"), record, scanned)
+from burnish import auto
+curve = scan.Curve(DVD, end); curve.add(samples)
+record.update(score=scan.score_of(scanned), curve=curve.scores()); record["advice"] = auto.advice(stats, record["score"])
+print(record["score"], record["advice"]["title"]); report.save_scan(os.path.join(out, "demo-quality"), record, scanned)
 def steps(kind):
     rows = []
     for s in range(0, end, 512):

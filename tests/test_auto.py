@@ -380,7 +380,8 @@ class TestAutoBurns(Discs):
         self.assertTrue(all("next_x" in c and c["score"] > 0 for c in checks))
         record = self.result("burn")
         # it is burned at the speed that was announced
-        self.assertEqual([start["requested_x"], start["parts"][0][1], record["speed"]["requested_x"]], [checks[0]["x"]] * 3)
+        x = checks[0]["x"]
+        self.assertEqual((start["requested_x"], start["parts"][0][1], record["speed"]["requested_x"]), (x, x, x))
         self.assertEqual(events[names.index("verdict")]["record"]["auto"]["verdict"], record["auto"]["verdict"])
         parts = record["speed"]["parts"]
         self.assertGreater(len(parts), 3)
