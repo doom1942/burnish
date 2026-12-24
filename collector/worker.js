@@ -69,7 +69,7 @@ export class Inbox {
     /** Keeps what was sent. Returns what is wrong with it otherwise, as [status, {error}]. */
     async take(request) {
         if (this.isTooOften(request.headers.get("CF-Connecting-IP") ?? "")) return [429, { error: "too many results, try again later" }];
-        const text = await atMost(request, LONGEST);
+        const text = await bodyOf(request, LONGEST);
         if (text === null) return [413, { error: "this is too long" }];
         let data;
         try {
@@ -99,7 +99,7 @@ export class Inbox {
 }
 
 /** The body as text, or null if it is longer than this. */
-async function atMost(request, bytes) {
+async function bodyOf(request, bytes) {
     const reader = request.body?.getReader(), decoder = new TextDecoder();
     let text = "", length = 0;
     while (reader) {
