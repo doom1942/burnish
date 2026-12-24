@@ -55,7 +55,8 @@ Music CDs, and CDs with more than one track, aren't in yet. Nor is Blu-ray.
    tries, buy something else.
 2. **Stick with one kind.** What Burnish learns is about one kind of disc in one drive.
 3. **Go by the errors and not the speed.** Burning as slowly as you can is old advice, and it isn't always
-   right.
+   right. When CDRinfo [tried it](https://cdrinfo.com/d7/content/dvd-burning-speed-vs-quality?page=9), most of
+   the best burns came out at 4x or 8x.
 
 ## Doing it by hand
 
