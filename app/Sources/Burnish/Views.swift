@@ -10,23 +10,14 @@ struct Workbench: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
-        } detail: {
+        HStack(spacing: 0) {
+            Sidebar().frame(width: 206)
+            Divider().ignoresSafeArea()
             VStack(spacing: 0) {
                 screen.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if model.tab != .auto {
                     Divider()
                     LogView().frame(height: 96)
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigation) { drivePicker }
-                ToolbarItem(placement: .navigation) { ejectButton }
-                ToolbarItem(placement: .principal) { choices }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if hasStart { startButton }
-                    ViewSwitch()
                 }
             }
         }
@@ -51,11 +42,95 @@ struct Workbench: View {
         case .saved: SavedView()
         }
     }
+}
 
-    /// The screens of this entry of the sidebar, if there is more than one.
-    @ViewBuilder private var choices: some View {
+/// The parts of the app, with how far a running test is next to its name, and the drive.
+private struct Sidebar: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            List(selection: Binding<Entry?>(get: { Entry(model.tab) }, set: { if let entry = $0 { open(entry) } })) {
+                row(.auto)
+                ForEach(Entry.parts, id: \.name) { part in
+                    Section(part.name) { ForEach(part.entries) { row($0) } }
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            Divider()
+            DriveBox()
+        }
+        .background(Frosted().ignoresSafeArea())
+    }
+
+    /// Goes to the screen that is busy, or to the one that was open there last.
+    private func open(_ entry: Entry) {
+        guard entry != Entry(model.tab) else { return }
+        model.tab = entry.tabs.first { $0 == model.running } ?? model.lastTabs[entry] ?? entry.tabs[0]
+    }
+
+    @ViewBuilder private func row(_ entry: Entry) -> some View {
+        let label = Label(entry.rawValue, systemImage: entry.symbol)
+        if let running = model.running, entry == (model.startedIn == .auto ? .auto : Entry(running)),
+           let share = model.results[running]?.share {
+            label.badge(Text(share, format: .percent.precision(.fractionLength(0))).monospacedDigit()).tag(entry)
+        } else {
+            label.tag(entry)
+        }
+    }
+}
+
+/// The drive that everything is done with, and what is in it.
+private struct DriveBox: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                if model.drives.count > 1 {
+                    Picker("Drive", selection: $model.driveID) { ForEach(model.drives) { Text($0.name).tag($0.id) } }
+                        .labelsHidden()
+                        .disabled(model.running != nil)
+                } else {
+                    Text(model.drive?.name ?? "No drive connected").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                }
+                if let drive = model.drive {
+                    Text(drive.disc.map { Medium.name($0) } ?? "No disc").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            Button { model.eject() } label: { Image(systemName: "eject.fill") }
+                .buttonStyle(.borderless)
+                .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
+                .help("Open the drive")
+                .accessibilityLabel("Eject")
+        }
+        .padding(EdgeInsets(top: 9, leading: 14, bottom: 10, trailing: 12))
+    }
+}
+
+/// What sidebars are made of.
+private struct Frosted: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+// MARK: - The toolbar
+
+/// The screens of the open part of the advanced view, if there is more than one.
+struct Choices: View {
+    @ObservedObject private var model = AppModel.shared
+
+    var body: some View {
         let tabs = Entry(model.tab).tabs.filter { $0 != .strategies || model.makesStrategies }
-        if tabs.count > 1 {
+        if model.isAdvanced, tabs.count > 1 {
             Picker("Screen", selection: $model.tab) { ForEach(tabs) { Text($0.shortName).tag($0) } }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -64,13 +139,46 @@ struct Workbench: View {
             Spacer()                    // so that the buttons are at the far end
         }
     }
+}
 
-    /// Auto has its buttons next to what it says. Only Stop is always here.
-    private var hasStart: Bool {
-        model.running != nil || ![.auto, .learned, .database, .saved].contains(model.tab)
+/// What can be done at the moment: all the discs in the simple view, and Start or Stop in the advanced one. Auto has its
+/// buttons next to what it says, so there is only Stop for it here.
+struct MainButton: View {
+    @ObservedObject private var model = AppModel.shared
+
+    var body: some View {
+        if !model.isAdvanced {
+            let isOpen = model.showsAll && model.old == nil
+            Button { model.turnToAllDiscs(!isOpen) } label: {
+                Label(isOpen ? "Back to the disc" : "All discs", systemImage: isOpen ? "chevron.left" : "clock")
+                    .labelStyle(.titleAndIcon)
+            }
+            .help(isOpen ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
+        } else if model.running != nil || model.tab == .auto {
+            Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
+                .disabled(!model.canStop)
+                .help(model.isWriting ? "Stop. The disc cannot be read after that"
+                        : model.running == .copy ? "Stop, and leave no image behind" : "Stop, and keep what has been read so far")
+        } else {
+            Button { model.start() } label: { Text(name).frame(minWidth: 52) }
+                .modifier(Prominent())
+                .keyboardShortcut(.return)
+                .disabled(!model.canStart)
+                .help(hint)
+        }
     }
 
-    private var startHelp: String {
+    private var name: String {
+        switch model.tab {
+        case .burn: return model.plan.simulates ? "Test" : "Burn"
+        case .copy: return "Copy"
+        case .compare: return "Compare"
+        case .quality: return "Scan"
+        default: return "Start"
+        }
+    }
+
+    private var hint: String {
         if model.drives.isEmpty { return "Connect a drive first" }
         if model.canStart {
             switch model.tab {
@@ -89,55 +197,14 @@ struct Workbench: View {
         default: return ""
         }
     }
-
-    private var startName: String {
-        switch model.tab {
-        case .burn: return model.plan.simulates ? "Test" : "Burn"
-        case .copy: return "Copy"
-        case .compare: return "Compare"
-        case .quality: return "Scan"
-        default: return "Start"
-        }
-    }
-
-    private var drivePicker: some View {
-        Picker("Drive", selection: $model.driveID) {
-            if model.drives.isEmpty { Text("No drive connected").tag("") }
-            ForEach(model.drives) { Text($0.label).tag($0.id) }
-        }
-        .labelsHidden()
-        .frame(maxWidth: 260)
-        .disabled(model.running != nil || model.drives.isEmpty)
-    }
-
-    private var ejectButton: some View {
-        Button { model.eject() } label: { Label("Eject", systemImage: "eject.fill") }
-            .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
-            .help("Open the drive")
-    }
-
-    @ViewBuilder private var startButton: some View {
-        if model.running != nil {
-            Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
-                .disabled(!model.canStop)
-                .help(model.isWriting ? "Stop. The disc cannot be read after that"
-                        : model.running == .copy ? "Stop, and leave no image behind" : "Stop, and keep what has been read so far")
-        } else {
-            Button { model.start() } label: { Text(startName).frame(minWidth: 52) }
-                .modifier(Prominent())
-                .keyboardShortcut(.return)
-                .disabled(!model.canStart)
-                .help(startHelp)
-        }
-    }
 }
 
-/// Between the simple view and the advanced one. It is in the same place in both.
+/// Between the simple view and the advanced one.
 struct ViewSwitch: View {
-    @State private var isAdvanced = AppModel.shared.isAdvanced
+    @ObservedObject private var model = AppModel.shared
 
     var body: some View {
-        Picker("View", selection: Binding(get: { isAdvanced }, set: { AppModel.shared.turn(toAdvanced: $0) })) {
+        Picker("View", selection: Binding(get: { model.isAdvanced }, set: { model.turn(toAdvanced: $0) })) {
             Text("Simple").tag(false)
             Text("Advanced").tag(true)
         }
@@ -145,38 +212,6 @@ struct ViewSwitch: View {
         .labelsHidden()
         .fixedSize()
         .help("The simple view is the disc. The advanced one has live graphs and every tool")
-        .onReceive(AppModel.shared.$isAdvanced) { isAdvanced = $0 }
-    }
-}
-
-/// The parts of the app, with how far a running test is next to its name.
-private struct Sidebar: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        List(selection: Binding<Entry?>(get: { Entry(model.tab) }, set: { if let entry = $0 { open(entry) } })) {
-            row(.auto)
-            ForEach(Entry.parts, id: \.name) { part in
-                Section(part.name) { ForEach(part.entries) { row($0) } }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    /// Goes to the screen that is busy, or to the one that was open there last.
-    private func open(_ entry: Entry) {
-        guard entry != Entry(model.tab) else { return }
-        model.tab = entry.tabs.first { $0 == model.running } ?? model.lastTabs[entry] ?? entry.tabs[0]
-    }
-
-    @ViewBuilder private func row(_ entry: Entry) -> some View {
-        let label = Label(entry.rawValue, systemImage: entry.symbol)
-        if let running = model.running, entry == (model.startedIn == .auto ? .auto : Entry(running)),
-           let share = model.results[running]?.share {
-            label.badge(Text(share, format: .percent.precision(.fractionLength(0))).monospacedDigit()).tag(entry)
-        } else {
-            label.tag(entry)
-        }
     }
 }
 

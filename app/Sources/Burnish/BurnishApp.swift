@@ -93,15 +93,7 @@ struct Menus: Commands {
             }
         }
         CommandGroup(before: .windowList) {
-            Button("All Discs") {
-                onDisc {
-                    model.turn(toAdvanced: false)
-                    model.old = nil
-                    model.showsAll = true
-                    model.reloadDiscs()
-                }
-            }
-            .keyboardShortcut("0")
+            Button("All Discs") { onDisc { model.turnToAllDiscs(true) } }.keyboardShortcut("0")
             tool("Results", .saved)
             Divider()
         }

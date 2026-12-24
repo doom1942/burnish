@@ -10,7 +10,8 @@ enum Windows {
     static weak var main: NSWindow?
 }
 
-/// Everything there is to see: the disc, or the advanced view with a screen for each thing.
+/// Everything there is to see: the disc, or the advanced view with a screen for each thing. They share a toolbar, so that
+/// nothing jumps when one gives way to the other.
 struct MainWindow: View {
     @State private var isAdvanced = AppModel.shared.isAdvanced
 
@@ -18,7 +19,15 @@ struct MainWindow: View {
         Group {
             if isAdvanced { Workbench().environmentObject(AppModel.shared) } else { DiscView() }
         }
-        .frame(minWidth: isAdvanced ? 1100 : 1000, minHeight: 640)
+        .frame(minWidth: 1000, minHeight: 640)
+        .toolbar {
+            ToolbarItem(placement: .principal) { Choices() }
+            ToolbarItemGroup(placement: .primaryAction) {
+                MainButton()
+                ViewSwitch()
+            }
+        }
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .onReceive(AppModel.shared.$isAdvanced) { isAdvanced = $0 }
         .background(InWindow { window in
             window.titleVisibility = .hidden
@@ -51,6 +60,17 @@ struct InWindow: NSViewRepresentable {
     }
 }
 
+/// Moves the window by a place where there is nothing else to click on. The window's own setting for that must not be
+/// changed while it is open: on macOS 26 that can crash the app.
+private struct Handle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Mover() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Mover: NSView {
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    }
+}
+
 /// The simple view: the disc in the drive, and what can be done with it. The window has the colours of the disc.
 struct DiscView: View {
     private let model = AppModel.shared
@@ -78,12 +98,14 @@ struct DiscView: View {
             let places = Places(space.size)
             ZStack(alignment: .topLeading) {
                 look.ground.animation(isCalm ? nil : .easeInOut(duration: 0.3), value: look)
+                Handle()
                 if stage.showsAll {
                     AllDiscs(discs: stage.discs, look: look)
                 } else {
                     disc(page, look)
                         .frame(width: 2 * places.radius, height: 2 * places.radius)
                         .offset(x: places.middle.x - places.radius, y: places.middle.y - places.radius)
+                        .allowsHitTesting(false)
                     ScrollView {
                         Words(page: page, look: look)
                             .padding(.top, places.top)
@@ -100,27 +122,6 @@ struct DiscView: View {
         .ignoresSafeArea()
         .foregroundColor(look.ink)
         .dropDestination(for: URL.self) { urls, _ in model.putOnDisc(urls) } isTargeted: { isTarget = $0 }
-        .toolbar {
-            ToolbarItem(placement: .principal) { Spacer() }             // so that the button is at the far end
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button(action: turn) {
-                    Label(stage.showsAll ? "Back to the disc" : "All discs", systemImage: stage.showsAll ? "chevron.left" : "clock")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help(stage.showsAll ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
-                ViewSwitch()
-            }
-        }
-        .toolbarBackground(.hidden, for: .windowToolbar)
-        .onAppear { Windows.main?.isMovableByWindowBackground = true }
-        .onDisappear { Windows.main?.isMovableByWindowBackground = false }
-    }
-
-    /// Between the disc in the drive and all of them.
-    private func turn() {
-        model.old = nil
-        model.showsAll = !stage.showsAll
-        if model.showsAll { model.reloadDiscs() }
     }
 
     private func disc(_ page: Page, _ look: Look) -> some View {

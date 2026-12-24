@@ -149,8 +149,10 @@ struct DiscPicture: View, Equatable {
             pen.stroke(circle(Place.first), look.rim, width: 1.5, dash: [5, 6])
             return
         }
+        var band = circle(Place.last)
+        band.addPath(circle(Place.first - 0.014))
         pen.fill(circle(1), look.rim)
-        pen.fill(circle(Place.last), look.base)
+        pen.fill(band, look.base, evenOdd: true)
         ring(Place.radius(face.burnedFrom), Place.radius(face.burned), look.burned)
         for part in face.rings {                // each a little wider, so that no line shows between them
             let from = Place.radius(part.from), to = Place.radius(part.to) + 0.4 / radius

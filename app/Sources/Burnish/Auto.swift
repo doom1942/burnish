@@ -164,6 +164,14 @@ extension AppModel {
         isAdvanced = true
     }
 
+    /// Between the disc in the drive and all of them, in the simple view.
+    func turnToAllDiscs(_ all: Bool) {
+        turn(toAdvanced: false)
+        old = nil
+        showsAll = all
+        if all { reloadDiscs() }
+    }
+
     /// Between the two views. What was started in the simple one goes on in Auto.
     func turn(toAdvanced advanced: Bool) {
         if advanced, !isAdvanced, job != nil, startedIn == .auto { tab = .auto }
