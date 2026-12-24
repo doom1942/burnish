@@ -340,14 +340,15 @@ def verdict(ways):
 
 
 def in_brief(way):
-    """The same as in_words(), for a narrow list: "Used 200 times by 40 people: very good, score 47, 198 of 200 right"."""
+    """The same as in_words() in a narrow list: "Used 200 times by 40 people: very good, score 47, 198 of 200 right"."""
     used, checked = way["used"], way["right"] + way["wrong"]
     if not used:
         return f"Nobody has used it yet. Its score should be about {way['score']}"
     text = f"Used {_times(used)}" + (f" by {way['people']:,} people" if way["people"] > 1 else "")
-    right = "" if not checked else ", all right" if not way["wrong"] and used > 1 else ", right" if not way["wrong"] else \
-        f", {way['right']:,} of {checked:,} right"
-    return f"{text}: {results(way['score'])}, score {way['score']}{right}"
+    text += f": {results(way['score'])}, score {way['score']}"
+    if way["wrong"]:
+        return f"{text}, {way['right']:,} of {checked:,} right"
+    return text + ("" if not checked else ", right" if used == 1 else ", all right")
 
 
 def _times(count):
