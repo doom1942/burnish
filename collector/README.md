@@ -23,9 +23,9 @@ no logs, and nothing about who has sent something.
 
 ## Setting it up
 
-1. On Cloudflare, open **Workers & Pages** and create one by importing this repository. Set the root
-   directory to `collector`, and leave everything else as it is. From then on, Cloudflare uses every
-   change on `main` by itself.
+1. On Cloudflare, open **Workers & Pages**, choose **Create application** and import this repository.
+   Set the root directory to `collector`, call it `burnish` as in `wrangler.toml`, and leave everything
+   else as it is. From then on, Cloudflare uses every change on `main` by itself.
 2. Copy its address, such as `https://burnish.example.workers.dev`.
 3. On GitHub, open **Settings > Secrets and variables > Actions > Variables**, and add `COLLECTOR`
    with that address and `/results` after it.

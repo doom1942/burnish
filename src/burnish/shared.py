@@ -589,7 +589,7 @@ def ways(drive_name, disc):
         with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
             if _can(disc, way):
                 out.append({**{k: way[k] for k in ("name", "x", "switches", "used", "score", "more")},
-                            "recipe": way.get("recipe"), "said": rank.in_words(way), "same": found["same"]})
+                            "recipe": way.get("recipe"), "said": rank.in_brief(way), "same": found["same"]})
     return out
 
 

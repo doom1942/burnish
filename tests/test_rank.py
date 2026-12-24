@@ -155,6 +155,15 @@ class TestOrder(unittest.TestCase):
                                        "right")):
             with self.subTest(said):
                 self.assertEqual(rank.in_words({**way, **changes}), said)
+        for changes, said in (
+                ({}, "Used 200 times by 40 people: very good, score 47, 198 of 200 right"),
+                ({"right": 200, "wrong": 0}, "Used 200 times by 40 people: very good, score 47, all right"),
+                ({"right": 0, "wrong": 0, "score": 80}, "Used 200 times by 40 people: good, score 80"),
+                ({**once, "right": 1}, "Used once: very good, score 47, right"),
+                ({**once, "wrong": 1}, "Used once: very good, score 47, 0 of 1 right"),
+                ({**once, "used": 0}, "Nobody has used it yet. Its score should be about 47")):
+            with self.subTest(said):
+                self.assertEqual(rank.in_brief({**way, **changes}), said)
 
 
 class TestQuicker(unittest.TestCase):

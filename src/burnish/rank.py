@@ -339,15 +339,29 @@ def verdict(ways):
     return {"title": f"Burns best at {first['name']}", "reason": text}
 
 
+def in_brief(way):
+    """The same as in_words(), for a narrow list: "Used 200 times by 40 people: very good, score 47, 198 of 200 right"."""
+    used, checked = way["used"], way["right"] + way["wrong"]
+    if not used:
+        return f"Nobody has used it yet. Its score should be about {way['score']}"
+    text = f"Used {_times(used)}" + (f" by {way['people']:,} people" if way["people"] > 1 else "")
+    right = "" if not checked else ", all right" if not way["wrong"] and used > 1 else ", right" if not way["wrong"] else \
+        f", {way['right']:,} of {checked:,} right"
+    return f"{text}: {results(way['score'])}, score {way['score']}{right}"
+
+
+def _times(count):
+    return {1: "once", 2: "twice"}.get(count, f"{count:,} times")
+
+
 def in_words(way):
     """How often a way was used and what came of it: "Used 200 times by 40 people, with very good results: error score
     47, and 198 of 200 discs were right"."""
     used, checked, word = way["used"], way["right"] + way["wrong"], results(way["score"])
     if not used:
         return f"Nobody has used it yet. The error score should be about {way['score']}"
-    text = "Used once, with a " + word + " result" if used == 1 else "Used " + (
-        "twice" if used == 2 else f"{used:,} times") + (f" by {way['people']:,} people" if way["people"] > 1 else "") \
-        + f", with {word} results"
+    text = f"Used {_times(used)}" + (f" by {way['people']:,} people" if way["people"] > 1 else "") + (
+        f", with a {word} result" if used == 1 else f", with {word} results")
     text += f": error score {way['score']}"
     if not checked:
         return text
