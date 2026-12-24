@@ -546,21 +546,35 @@ def update(only_if_old=False):
     return True
 
 
+def _can(disc, way):
+    """Whether the drive offers what this way of burning needs, in a sensible order. A database can say anything."""
+    switches.named(way["switches"])
+    starts = [float(share) for share, _x in way.get("recipe", ())]
+    in_order = starts == sorted(set(starts)) and (not starts or (starts[0] == 0 and starts[-1] < 1))
+    offered = {x for x, _kbps in writer.offered_speeds(disc)}
+    return in_order and {way["x"], *(x for _share, x in way.get("recipe", ()))} <= offered
+
+
 def others(drive_name, disc):
     """What others have found, if this drive can do it."""
     code = (disc or {}).get("manufacturer_code")
     kind = mmc.short_name(disc["type"]) if code else None
     for found in (load() or {}).get("kinds", ()) if code else ():
         with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
-            if (found["drive"], found["disc"], found["code"]) == (drive_name, kind, code):
-                best = found["best"]
-                offered = {x for x, _kbps in writer.offered_speeds(disc)}
-                switches.named(best["switches"])
-                starts = [float(share) for share, _x in best.get("recipe", ())]
-                in_order = starts == sorted(set(starts)) and (not starts or (starts[0] == 0 and starts[-1] < 1))
-                if in_order and {best["x"], *(x for _share, x in best.get("recipe", ()))} <= offered:
-                    return {**found, "from": "others"}
+            if (found["drive"], found["disc"], found["code"]) == (drive_name, kind, code) and _can(disc, found["best"]):
+                return {**found, "from": "others"}
     return None
+
+
+def ways(drive_name, disc):
+    """Every way that others have burned this kind of disc in, the best one first, with what came of it in words."""
+    out = []
+    for way in (others(drive_name, disc) or {}).get("options", ()):
+        with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
+            if _can(disc, way):
+                out.append({**{k: way[k] for k in ("name", "x", "switches", "used", "score", "more")},
+                            "recipe": way.get("recipe"), "said": rank.in_words(way)})
+    return out
 
 
 def best_known(drive_name, disc):

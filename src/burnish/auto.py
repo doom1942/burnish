@@ -464,6 +464,8 @@ class Plan:
         said = []
         if not count:
             said.append(f"This is the first {kind} of its kind in this drive.")
+            if self.others.discs > 1:
+                said.append(f"It starts from what {self.others.discs:,} discs of other people have shown.")
         else:
             said.append(f"This goes by {count} earlier disc{'' if count == 1 else 's'} of the same kind.")
         if self.varies:
@@ -556,7 +558,9 @@ def outlook(drive_name, disc):
     """What Auto can do with the disc in the drive. "does" is "set up", "burn" or None. "full" is how long the
     steps of a burn take if it fills the disc."""
     before = earlier(drive_name, disc)
-    about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else None,
+    theirs = None if before else shared.others(drive_name, disc)
+    about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else
+             theirs and f"From others with the same drive: {theirs['verdict']['title']}. {theirs['verdict']['reason']}",
              "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)]}
     if writer.target(disc)["problem"]:
         return about

@@ -614,7 +614,7 @@ extension AppModel {
     private func rowsAboutResult(_ tab: Tab, _ shown: Results?) -> [Deed] {
         guard let shown, let report = shown.report else { return [] }
         var rows = [Deed("See every graph") { self.show(tab) }]
-        if shown.record.isWorthSharing { rows.append(Deed("Share what it found…") { self.share(report) }) }
+        if shown.record.isWorthSharing, sharesResults != true { rows.append(Deed("Share what it found…") { self.share(report) }) }
         return rows
     }
 

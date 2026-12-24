@@ -369,6 +369,11 @@ class TestTheWorkflow(WithDisc):
         self.assertEqual(code, 0)
         self.assertIn("comes from test burns that others have shared", out)
         self.assertIn("at up to 6x", out)
+        # and it says what others have done, to choose from
+        told = json.loads(self.cli("info", "--shared", "--events")[1].splitlines()[-1])
+        self.assertEqual([w["name"] for w in told["ways"]], ["6x", "4x"])       # this drive offers no 8x
+        self.assertIn("Nobody has used it yet", told["ways"][0]["said"])
+        self.assertIn("From others with the same drive: Burns best at 6x", told["auto"]["lesson"])
         with mock.patch.object(shared, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
             self.assertIsNone(shared.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
 
@@ -553,6 +558,15 @@ class TestSending(WithDisc):
         text = json.dumps(self.box.got)
         for private in (shared.settings()["secret"], self.folder, "131549"):
             self.assertNotIn(private, text)
+
+    def test_one_by_hand(self):
+        path = self.result(1)
+        code, out, _err = self.cli("share", str(path), "--send")
+        self.assertEqual((code, len(self.box.got), shared.waiting()), (0, 1, []))
+        self.assertIn("Thank you", out)
+        self.box.answer = 503
+        self.assertIn("Try again later", self.cli("share", str(self.result(2)), "--send")[2])
+        self.assertIsNone(shared.settings()["on"])
 
     def test_what_nobody_takes(self):
         self.result(1)

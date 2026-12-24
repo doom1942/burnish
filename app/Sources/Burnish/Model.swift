@@ -407,6 +407,8 @@ final class AppModel: ObservableObject {
     @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
     @Published var database = JSON(nil)     // and what those of others have
     @Published var isFetching = false
+    @Published var sharing = JSON(nil)      // whether results are shared by themselves, and whether that is possible
+    var hasAskedAboutSharing = false
     @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
         didSet {
             Core.defaults?.set(keepsUpToDate, forKey: "database")
@@ -644,6 +646,7 @@ final class AppModel: ObservableObject {
         reloadDiscs()
         refreshSoon()
         if let whenIdle { return whenIdle() }
+        shareResults()
         if job == .copyOver, shown.record.verdict.title.string == "Complete", let made = shown.made { goOnWithCopy(made) }
     }
 

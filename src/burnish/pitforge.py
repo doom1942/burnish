@@ -347,7 +347,13 @@ def cmd_learned(args, out):
 # what others have found
 
 def cmd_share(args, out):
-    """A link that shares a saved result, for a person to look over and send."""
+    """Share one saved result, or say what that would be, with a link for doing it by hand."""
+    if args.send:
+        if not shared.send(args.result):
+            raise DriveError("it could not be sent now. Try again later")
+        out.event("shared", result=args.result)
+        out.hint("Thank you. Everyone has it within a day.")
+        return 0
     link, text = shared.link_for(args.result)
     out.event("share", url=link, text=text)
     out.hint(f"This would be shared:\n\n{text}\n\nTo do that, open this link and submit the form there:\n{link}")

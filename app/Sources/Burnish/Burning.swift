@@ -137,6 +137,31 @@ struct BurnPlan {
     /// What it is called: the file, or the name of the disc.
     var title: String { source == .image ? image?.lastPathComponent ?? "" : ownName ?? about.label.string ?? "" }
 
+    /// Sets the speed and the switches to one of the ways that others have burned such a disc.
+    mutating func use(_ way: JSON) {
+        speed = BurnPlan.own
+        switches = Set(way.switches.array.compactMap(\.string))
+        habits.recipe = recipe(of: way)
+        if way.recipe.array.count < 2 { speed = way.x.double ?? 0 }
+    }
+
+    /// Whether these are set to that way.
+    func uses(_ way: JSON) -> Bool {
+        guard switches == Set(way.switches.array.compactMap(\.string)) else { return false }
+        return way.recipe.array.count < 2 ? speed == way.x.double : speed == BurnPlan.own && habits.recipe == recipe(of: way)
+    }
+
+    /// "6, 4@3230", as someone would write it.
+    private func recipe(of way: JSON) -> String {
+        let room = target.room.double ?? 2_295_104
+        var parts: [String] = []
+        for part in way.recipe.array {
+            let speed = String(format: "%g", part[1].double ?? 0), from = Int((part[0].double ?? 0) * room * 2048 / 1e6)
+            parts.append(from > 0 ? "\(speed)@\(from)" : speed)
+        }
+        return parts.joined(separator: ", ")
+    }
+
     mutating func forgetDisc() {
         disc = nil
         silence = nil
@@ -595,6 +620,7 @@ private struct BurnOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
+            WaysToBurn(ways: model.plan.disc?.ways.array ?? [])
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow {
                     Text("Speed").foregroundStyle(.secondary)
@@ -655,7 +681,7 @@ private struct BurnOptions: View {
                 Text(Recipe(model.plan.habits.recipe)?.meaning ?? "6, 4@2300 is 6x, and 4x from 2,300 MB on.")
             } else {
                 if let recipe = bestRecipe { Text(recipe) }
-                Text(known.from.string == "others" ? "From test burns that others have shared." : "From your own test burns.")
+                Text(known.from.string == "others" ? "From what others have shared." : "From your own discs.")
             }
         }
         .foregroundStyle(.secondary)
@@ -726,6 +752,45 @@ private struct BurnOptions: View {
                 }
             }
         }
+    }
+}
+
+/// How others have burned this kind of disc in the same drive, the best way first. A click sets the speed to it.
+private struct WaysToBurn: View {
+    @EnvironmentObject private var model: AppModel
+    let ways: [JSON]
+
+    var body: some View {
+        if !ways.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What has worked for others").font(.headline)
+                ForEach(Array(ways.prefix(5).enumerated()), id: \.offset) { n, way in
+                    Button { model.plan.use(way) } label: { row(way, isBest: n == 0) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func row(_ way: JSON, isBest: Bool) -> some View {
+        let isChosen = model.plan.uses(way), extra = way.more.int ?? 0
+        let note = isBest ? "best" : extra > 0 ? "+\(extra)% errors" : ""
+        return HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: isChosen ? "smallcircle.filled.circle.fill" : "circle")
+                .foregroundColor(isChosen ? Ink.accent : .secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack {
+                    Text(way.name.string ?? "").fontWeight(isBest ? .semibold : .regular)
+                    Spacer(minLength: 4)
+                    Text(note).foregroundColor(isBest ? Ink.good : .secondary)
+                }
+                Text(way.said.string ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

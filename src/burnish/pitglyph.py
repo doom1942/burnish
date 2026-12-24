@@ -116,6 +116,7 @@ def cmd_info(args, out):
                 if disc else details["state"].capitalize())
         out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None,
                   test_burn=forge.outlook(disc) if disc else None, known=known, warm_up=shared.warm_up(drive.name),
+                  ways=shared.ways(drive.name, disc) if disc else [],
                   warmth=warmth.outlook(disc) if disc else None, auto=auto.outlook(drive.name, disc) if disc else None)
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
