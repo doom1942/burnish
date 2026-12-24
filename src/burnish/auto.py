@@ -98,10 +98,10 @@ def last_burn(drive_name, where=None):
 
 class Choice:
     """Chooses the speed for each stretch of a burn, or for all of it, and the switches. `tests` are
-    the earlier burns of this kind of disc."""
+    the earlier burns of this kind of disc. `counts` is whether the drive is known to count errors."""
 
-    def __init__(self, disc, tests, others=()):
-        self.tests, self.room = list(tests)[-MOST:], disc.get("room") or 0
+    def __init__(self, disc, tests, others=(), counts=True):
+        self.tests, self.room, self.counts = list(tests)[-MOST:], disc.get("room") or 0, counts
         broke = learn.broke_down(tests)
         offered = writer.offered_speeds(disc)[:forge.MOST_SPEEDS]
         self.speeds = [s for s in offered if s[0] not in broke] or offered[-1:]
@@ -111,6 +111,7 @@ class Choice:
         self.no_good = {}               # speeds that were tried on this one and did badly, and where
         self.luck = random.Random(len(self.tests))      # always the same for the same disc, so that it can be explained
         self.tries = SHARES[min(len(self.tests), len(SHARES) - 1)]
+        self._first = None
 
     # -- switches
 
@@ -160,6 +161,13 @@ class Choice:
             may_try and at - self.no_good.get(entry[0], -1) >= NOT_FOR))
         return x, dict(self.speeds)[x], not is_best
 
+    def first(self, sectors):
+        """The same for the first stretch. It is announced before it is burned, so it is only chosen once.
+        If the drive may not count errors at all, nothing would come of trying another speed."""
+        if self._first is None:
+            self._first = self.next(0, sectors, may_try=self.counts)
+        return self._first
+
     def one(self, sectors, bits=0):
         """The same for a disc that is burned in one go. It would take many of those to tell two speeds
         apart, so it only tries another one if the last disc came out badly."""
@@ -202,15 +210,13 @@ class Explorer:
     """What happens at each stop of a burn whose parts have speeds of their own. It has what
     careful.Check has, so that the two can be shown and saved in the same way."""
 
-    def __init__(self, session, disc, maker, choice, sectors, on_check=lambda what: None, say=lambda text: None,
-                 counts=True):
-        """`counts` is whether the drive is known to count errors on discs that are finished."""
-        self.choice, self.on_check, self.say, self.counts = choice, on_check, say, counts
+    def __init__(self, session, disc, maker, choice, sectors, on_check=lambda what: None, say=lambda text: None):
+        self.choice, self.on_check, self.say = choice, on_check, say
         self.counter = forge.Counter(session, maker)
         self.stops, self.sectors = stripes_for(disc, sectors), sectors
         self.found, self.notes, self.working = [], [], True
         self.left = round(choice.tries * (len(self.stops) + 1))         # stretches that can go to something new
-        x, kbps, new = choice.next(0, self._until(0))
+        x, kbps, new = choice.first(self._until(0))
         self.left -= new
         self.parts = [(0, kbps, x)]
         self.now, self.new = x, new
@@ -231,7 +237,7 @@ class Explorer:
             except DriveError as e:
                 self.working = False
                 self.note(f"The drive cannot count errors on a disc that is not finished ({e}), so " + (
-                    "this one only shows at the end which speeds were best." if self.counts else
+                    "this one only shows at the end which speeds were best." if self.choice.counts else
                     "the rest is burned at the speed that is most likely to be good."))
         self.found.append(what)
         self.choice.note(start, at - start, self.now, what.get("score"))
@@ -240,7 +246,7 @@ class Explorer:
             self.note(f"After {mmc.size_text(at)}: the Mac could not keep up at {self.now:g}x, so it goes on slower.")
         # If the drive may not count errors at all, there would be nothing to learn from other speeds
         x, kbps, self.new = self.choice.next(at, self._until(at), self.now,
-                                             self.left > 0 and (self.working or self.counts))
+                                             self.left > 0 and (self.working or self.choice.counts))
         self.left -= self.new
         if x != self.now:
             self.parts.append((at, kbps, x))
@@ -411,6 +417,7 @@ class Plan:
 
     def __init__(self, drive_name, disc, sectors, available=0):
         self.before, self.sectors = earlier(drive_name, disc), sectors
+        self.counts = learn.reports_errors(drive_name)
         self.others = [] if self.before else _from_others(drive_name, disc)
         self.look_at(disc)
         self.bits, self.new_switch = self.choice.switches(available)
@@ -419,14 +426,14 @@ class Plan:
         """Go by what the drive says about the disc now. That can change once it is erased, or with a
         switch on."""
         self.disc, self.varies = disc, can_vary(disc, self.sectors)
-        self.choice = Choice(disc, self.before, self.others)
+        self.choice = Choice(disc, self.before, self.others, self.counts)
 
     def parts(self):
         """The speed to start with, laid out as for any other burn."""
         if not self.choice.speeds:
             return [(0, 0xFFFF, None)]
         first = [*stripes_for(self.disc, self.sectors), self.sectors][0] if self.varies else self.sectors
-        x, kbps, _new = self.choice.next(0, first) if self.varies else self.choice.one(self.sectors, self.bits)
+        x, kbps, _new = self.choice.first(first) if self.varies else self.choice.one(self.sectors, self.bits)
         return [(0, kbps, x)]
 
     def in_words(self):

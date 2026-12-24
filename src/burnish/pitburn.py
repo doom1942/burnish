@@ -535,8 +535,7 @@ def _write(args, out, drive, session, what, disc, sectors, parts, way, plan):
             out.hint(f"  {gb(found['until'])}: error score {found['score']:.0f}, burned at {found['x']:g}x")
     check = None
     if plan and plan.varies:
-        check = auto.Explorer(session, disc, drive.vendor, plan.choice, sectors, checked, out.say,
-                              learn.reports_errors(drive.name))
+        check = auto.Explorer(session, disc, drive.vendor, plan.choice, sectors, checked, out.say)
         checks = check.stops
     elif args.careful:
         check = careful.Check(session, disc, drive.vendor, parts, checked, out.say)

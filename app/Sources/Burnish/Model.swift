@@ -71,7 +71,7 @@ enum Tab: String, CaseIterable, Identifiable {
 /// The sidebar of the advanced view. An entry can have a few screens, to choose from at the top.
 enum Entry: String, CaseIterable, Identifiable {
     case auto = "Auto"
-    case burn = "Burn"
+    case burn = "Burn by hand"
     case copy = "Copy and compare"
     case disc = "Test a disc"
     case drive = "Test the drive"

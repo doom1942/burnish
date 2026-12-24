@@ -13,6 +13,10 @@ should be, and counts the errors. Then it says how good the disc is, and what it
 it. The next disc of the same kind goes by that, whatever you burn on it. [Tuning](tuning.md#auto)
 says how that works, and what to expect.
 
+Would you rather see it all happen? Switch to **Advanced** at the top of the window. It shows the same
+burn with live graphs of the speed, the errors and the drive's buffer, and why Burnish burns it this
+way.
+
 You do not need the DVD-RW. Then the first disc has to teach it everything, and is still a
 proper disc with your files on it.
 
@@ -58,7 +62,7 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 
 ## Burn by hand
 
-**Disc > Burn by Hand** opens a screen where you choose everything yourself.
+**Burn by hand** in the advanced view lets you choose everything yourself.
 
 | Setting | |
 |---|---|
@@ -70,7 +74,7 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 | Compare every byte | Reads the disc and compares it with what was burned |
 | Eject when it is done | Opens the drive when everything is over |
 
-### Advanced
+### More settings
 
 | Setting | |
 |---|---|

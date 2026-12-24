@@ -98,10 +98,12 @@ Python files inside it, runs a command with `--events` for each task, and draws
 what comes back. A saved result is opened the same way, with `show`, so it looks
 exactly as it did live. Stop sends SIGINT.
 
-It has two windows. The one with the disc says what is in the drive, what can be done with it,
-and what came of it. `Page.swift` works that out from what the tool has said, `Window.swift` lays
-it out, and `Disc.swift` draws the disc. The other one is for the tools in the menu bar. They
-share it, and `Views.swift` and the files next to it have a screen for each.
+Its window has two views. The simple one says what is in the drive, what can be done with it, and
+what came of it. `Page.swift` works that out from what the tool has said, `Window.swift` lays it
+out, and `Disc.swift` draws the disc. The advanced one has a screen for every tool, in `Views.swift`
+and the files next to it. Its first screen is Auto, in `AutoView.swift`. That says the same as the
+simple view, because both show the same `Page`. So you can switch at any time, and nothing has to be
+kept in step. The toolbar belongs to both.
 
 The downloaded app carries its own Python. One built with `make app` uses the Python 3
 that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
@@ -112,9 +114,9 @@ PitGlyph and Pit Tools, as the app was called before, are moved there when it st
 on the simulated drive, stops one halfway, erases, burns, compares and copies a disc, makes a
 test burn and a warm-up test, warms up, burns files on two more discs, and opens a saved result.
 Afterwards macOS mounts an image that it made, to see that all files are in it. The second time,
-it goes through the window with the disc: it gets to know the drive with a DVD-RW, burns three
-DVD+Rs with Auto, and presses the buttons that a person would. It takes a picture of everything,
-and fails if anything went wrong.
+it goes through the simple view: it gets to know the drive with a DVD-RW, burns two DVD+Rs with
+Auto, and presses the buttons that a person would. Again and again it goes over to the advanced view
+and back. It takes a picture of everything, and fails if anything went wrong.
 
 ## Error counts
 

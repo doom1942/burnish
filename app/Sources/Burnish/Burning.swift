@@ -640,7 +640,7 @@ private struct BurnOptions: View {
             Toggle("Compare every byte", isOn: $model.plan.habits.compares)
                 .help("Reads the new disc and compares it with what was burned")
             Toggle("Eject when it is done", isOn: $model.plan.habits.ejects)
-            DisclosureGroup("Advanced", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
+            DisclosureGroup("More settings", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
         }
         .disabled(model.running != nil)
     }

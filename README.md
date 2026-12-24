@@ -31,6 +31,15 @@ Put in a disc that is already burned, and Burnish counts its errors and says whe
 
 <img src="docs/images/copy-soon.png" width="75%" alt="An old DVD+R with orange rings where it has too many errors. Next to it, it says Copy this one soon">
 
+## Simple or advanced
+
+What you see first is the **simple** view: the disc, what is happening to it, and one or two buttons.
+The **advanced** view shows the same burn with live graphs of the speed, the errors and the drive's
+buffer, and has every tool in a sidebar. Switch between them at the top of the window whenever you
+like, also while a disc is being burned.
+
+![The advanced view during a burn. Three graphs show the write speed, the errors next to those of the last disc, and the drive's buffer. Next to them are the plan and the reasons for it](docs/images/advanced.png)
+
 ## Download
 
 **[Download Burnish](https://github.com/doom1942/pitglyph/releases/latest/download/Burnish.dmg)**
@@ -58,11 +67,11 @@ question.
 
 ## The tools
 
-If you used ImgBurn, Nero DiscSpeed or KProbe on Windows, everything that they do is in the menu
-bar, under **Disc** and **Drive**. The tools are in three parts, and all of them also run from the
+If you used ImgBurn, Nero DiscSpeed or KProbe on Windows, everything that they do is in the advanced
+view. The tools are in three parts, and all of them also run from the
 [command line](docs/command-line.md).
 
-<img src="docs/images/disc-quality.png" width="49%" alt="The Disc quality screen: graphs of PI errors, PI failures and read speed, a map of the disc, and a grade"> <img src="docs/images/test-burn.png" width="49%" alt="The Test burn screen: stripes on the disc at four speeds, a graph of the error score of each, and the recipe that comes of it">
+<img src="docs/images/disc-quality.png" width="49%" alt="The Disc quality screen: graphs of PI errors, PI failures and read speed, the disc, and a grade"> <img src="docs/images/test-burn.png" width="49%" alt="The Test burn screen: stripes on the disc at four speeds, a graph of the error score of each, and the recipe that comes of it">
 
 ### PitBurn
 
@@ -95,7 +104,7 @@ bar, under **Disc** and **Drive**. The tools are in three parts, and all of them
 - **Disc database** shows [what everyone has found](docs/database.md) about discs and drives.
 - **AutoStrategy** is for three Plextor drives that work out write strategies of their own.
 
-**Results** in the Window menu keeps everything, and puts up to four scans on one graph.
+**Results** keeps everything, and puts up to four scans on one graph.
 
 *The pictures show made-up discs in a simulated drive.*
 

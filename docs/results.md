@@ -7,7 +7,7 @@ have to cope with.** It puts PI errors and PI failures together: 100 is PI error
 of 280 on average, or one PI failure in every block. It is Burnish's own, and it goes by averages,
 so it says nothing about a scratch.
 
-The window with the disc draws it from the hub to the edge, so you see which part of the disc is
+The simple view draws it on the disc, from the hub to the edge, so you see which part of the disc is
 worst. The line of the disc before it is there too. Burnish says this about a disc:
 
 | | |
@@ -26,7 +26,7 @@ Two discs are compared where both of them have something, because the edge of a 
 worst part.
 
 Scores from different drives cannot be compared. The rest of this page is about the tools in the
-menu bar.
+advanced view.
 
 ## Disc quality
 

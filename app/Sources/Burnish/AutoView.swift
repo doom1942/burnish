@@ -109,12 +109,13 @@ private struct BurnGraphs: View {
 
     /// Where on the disc each speed starts, as far as that is known.
     private var parts: [(from: Double, x: Double)] {
-        let record = shown.record, isOver = record.speed.exists
+        let speed = shown.record.speed                          // only there once it is over
         var parts: [(from: Double, x: Double)] = []
-        for part in (record.speed.parts.exists ? record.speed.parts : shown.start.parts).array {
+        for part in (speed.exists ? speed.parts : shown.start.parts).array {
             if let from = part[0].double, let x = part[1].double { parts.append((from: from, x: x)) }
         }
-        for stretch in isOver ? [] : shown.stretches {          // it chooses on the way
+        if parts.isEmpty, let x = speed.requested_x.double { parts = [(from: 0, x: x)] }
+        for stretch in speed.exists ? [] : shown.stretches {    // it chooses on the way
             if let until = stretch.until.double, let x = stretch.next_x.double, x != parts.last?.x {
                 parts.append((from: until, x: x))
             }

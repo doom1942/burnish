@@ -6,12 +6,12 @@ kind of disc. So there is a database that everyone fills together. It is
 
 ## What Burnish does with it
 
-- **Auto** starts from it with the first disc of a kind that you burn, and **Burn by Hand** offers
+- **Auto** starts from it with the first disc of a kind that you burn, and **Burn by hand** offers
   it. After that, your own discs always come first.
 - **Warm the drive up first** is on by itself if a test of the same drive showed that it
   helps. Here too, a test of your own comes first.
 - **Disc database** shows all of it: the best way to burn each kind of disc, how burns came
-  out, and what works with which drive. It is in the **Drive** menu.
+  out, and what works with which drive. It is in the advanced view.
 
 The app fetches it once a day while it is open. Nothing about you is sent for that. To stop
 it, turn off **Keep it up to date** on that screen.

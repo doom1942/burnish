@@ -277,11 +277,16 @@ struct DiscReading: View, Equatable {
             for curve in curves {
                 for (one, next) in zip(curve, curve.dropFirst()) {
                     let wide = Double(next.x - one.x), high = Double(next.y - one.y)
-                    for n in 0...10 {
-                        let t = Double(n) / 10, rise = t * t * (3 - 2 * t)
+                    let count = max(4, Int(hypot(wide, high) / 3))
+                    for n in 0...count {
+                        let t = Double(n) / Double(count), rise = t * t * (3 - 2 * t)
                         inked.append(CGPoint(x: Double(one.x) + t * wide, y: Double(one.y) + rise * high))
                     }
                 }
+            }
+            if reading.sectors > 0 {
+                let from = x0 + Place.radius(0) * radius, to = x0 + Place.radius(1) * radius
+                for x in stride(from: from, through: to, by: 6) { inked.append(CGPoint(x: x, y: y0)) }
             }
             if let mark = reading.mark {            // and the line that goes up to what the mark says
                 let x = x0 + Place.radius(mark.place) * radius, tall = 160 * radius / 470
@@ -297,7 +302,7 @@ struct DiscReading: View, Equatable {
 
         func draw() {
             var written: [CGRect] = []
-            if reading.sectors > 0 { axis() }
+            if reading.sectors > 0 { axis(&written) }
             if curves.contains(where: { !$0.isEmpty }) { limit(&written) }
             for (line, curve) in zip(reading.lines, curves) where !line.isMain { trace(curve, Color(hex: 0xB9ACF7), 2) }
             for (line, curve) in zip(reading.lines, curves) where line.isMain { trace(curve, .white, 3) }
@@ -307,16 +312,26 @@ struct DiscReading: View, Equatable {
 
         private func across(_ place: Double) -> Double { x0 + Place.radius(place) * radius }
 
-        private func axis() {
-            var line = Path()
+        /// A small disc has less room for words.
+        private var isSmall: Bool { radius < 280 }
+
+        /// How much fits up to where. From the edge inwards, because a number that has no room is left out, and the
+        /// last one says in what.
+        private func axis(_ written: inout [CGRect]) {
+            var line = Path(), ticks = Path(), free = Place.last * radius + x0 - 4
             line.move(to: CGPoint(x: across(0), y: y0))
             line.addLine(to: CGPoint(x: across(1), y: y0))
             pen.stroke(line, .white.opacity(0.55), width: 1)
-            var ticks = Path()
-            for tick in Plot.sizes(sectors: reading.sectors) {
-                ticks.move(to: CGPoint(x: across(tick.share), y: y0))
-                ticks.addLine(to: CGPoint(x: across(tick.share), y: y0 + 7))
-                pen.write(tick.text, x: across(tick.share), y: y0 + 19, .middle, .white, size: 12.5, weight: .medium)
+            for tick in Plot.sizes(sectors: reading.sectors).reversed() {
+                let x = across(tick.share), size: CGFloat = isSmall ? 11 : 12.5
+                let width = pen.width(of: tick.text, size: size, weight: .medium)
+                ticks.move(to: CGPoint(x: x, y: y0))
+                ticks.addLine(to: CGPoint(x: x, y: y0 + 7))
+                let left = max(across(0), (written.isEmpty ? min(x + width / 2, free) : x + width / 2) - width)
+                if left + width > free { continue }
+                pen.write(tick.text, x: left, y: y0 + 19, .left, .white, size: size, weight: .medium)
+                written.append(CGRect(x: left, y: y0 + 10, width: width, height: 18))
+                free = left - 7
             }
             pen.stroke(ticks, .white.opacity(0.7), width: 1)
         }
@@ -329,9 +344,10 @@ struct DiscReading: View, Equatable {
             line.move(to: CGPoint(x: across(0), y: y0 - height))
             line.addLine(to: CGPoint(x: end, y: y0 - height))
             pen.stroke(line, .white.opacity(0.65), width: 1, dash: [4, 5])
-            write("100, about the limit", [(end - 14, y0 - height - 12, .right), (end - 14, y0 - height + 12, .right),
-                                           (across(0) + 8, y0 - height - 12, .left), (across(0) + 8, y0 - height + 12, .left)],
-                  size: 12.5, weight: .medium, .white, &written)
+            write(isSmall ? "limit" : "100, about the limit",
+                  [(end - 14, y0 - height - 12, .right), (end - 14, y0 - height + 12, .right),
+                   (across(0) + 8, y0 - height - 12, .left), (across(0) + 8, y0 - height + 12, .left)],
+                  size: isSmall ? 11 : 12.5, weight: .medium, .white, &written)
         }
 
         /// A line through these points.
@@ -383,14 +399,15 @@ struct DiscReading: View, Equatable {
                     spots.append((Double(curve[near].x), y, .middle))
                 }
             }
-            write(line.name, spots, size: 13, weight: .semibold, line.isMain ? .white : Color(hex: 0xD3CAFF), &written)
+            write(line.name, spots, size: isSmall ? 11.5 : 13, weight: .semibold, line.isMain ? .white : Color(hex: 0xD3CAFF),
+                  &written)
         }
 
         private func point(at mark: DiscMark, _ written: inout [CGRect]) {
             let x = across(mark.place), isRight = mark.place < 0.25
             let side: Pen.Side = isRight ? .left : .right, start = isRight ? x + 10 : x - 10
             let spots = [74.0, 112, 150, 188, 226, 264].map { (start, y0 - $0 * radius / 470, side) }
-            let y = write(mark.text, spots, size: 13, weight: .semibold, .white, &written)
+            let y = write(mark.text, spots, size: isSmall ? 11.5 : 13, weight: .semibold, .white, &written)
             var line = Path()
             line.move(to: CGPoint(x: x, y: y0))
             line.addLine(to: CGPoint(x: x, y: y - 8))

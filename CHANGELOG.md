@@ -16,9 +16,11 @@ burn the next one better.
 - **Get to know your drive** once with a DVD-RW or DVD+RW, in about 50 minutes. It finds out whether
   the drive burns better once it is warm, and compares the speeds. The disc is empty again
   afterwards.
-- **A new window that is the disc.** It has its colours, and shows its errors from the hub to the edge.
-  It only offers what can be done with the disc in the drive. All the tools are now in the menu bar,
-  and have a second window: Disc quality, Surface, Burn by hand, Test burn and the others.
+- **Two views, with a switch at the top.** The simple one is the disc. It has its colours, shows its
+  errors from the hub to the edge, and only offers what can be done with it. The advanced one shows
+  the same with live graphs of the write speed, the errors next to those of the last disc, and the
+  drive's buffer. It has every tool in a sidebar. You can switch in the middle of a burn, and Burnish
+  remembers which one you like.
 - **Discs that are already burned.** Count the errors, and Burnish says whether a disc is fine or
   should be copied soon. It can copy it to a new disc in one go.
 - **All discs** shows every disc that you have burned or checked, at the height of its errors.
@@ -28,6 +30,7 @@ burn the next one better.
   in parts can be shared like a test burn.
 - A burn reads up to 128 MB ahead, so that a busy Mac does not make the drive pause.
 - The disc database says so if there is no clear winner among the speeds.
+- The disc on the quality screen now shows how many errors each ring has.
 - Fixed: the app went on saying that it counts errors after a burn had checked itself for the first
   time.
 - On the command line, `burnish auto` does the same, and `burnish discs` lists every disc.

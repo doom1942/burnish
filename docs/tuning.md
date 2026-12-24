@@ -8,7 +8,7 @@ drive, with what every program may ask of it. It does not touch the drive's firm
 - [Test burns](#test-burns) do it all at once, with a disc that you can spare.
 - The [warm-up test](#warming-up) shows whether your drive burns better once it is warm.
 
-The last two are in the **Drive** menu.
+The last two are under **Tune** in the advanced view.
 
 ## Auto
 
@@ -63,10 +63,10 @@ middle to the edge. Then the drive counts the errors in every stripe, and Burnis
 which speed suits this kind of disc.
 
 1. Put in a disc of the kind that you want to know about, one that you can spare.
-2. Choose **Drive > Test Burn** and the speeds to compare, and press Start. It takes 20 to 40
+2. Choose **Tune > Test burn** and the speeds to compare, and press Start. It takes 20 to 40
    minutes.
-3. From then on, Auto starts from there, and **Burn by Hand** offers "Best known" as the speed.
-   **Best Settings** lists what is known so far.
+3. From then on, Auto starts from there, and **Burn by hand** offers "Best known" as the speed.
+   **Best settings** lists what is known so far.
 
 | Disc | |
 |---|---|
@@ -106,14 +106,14 @@ differ as well. With stripes, every speed gets its share of every part of the sa
 
 Sometimes one speed is best near the middle of a disc, and another one further out. A test
 burn then comes to a **recipe**: which speed to burn each part at, such as 8x up to 2.3 GB
-and 6x after that. Auto does that by itself. Burn by Hand follows it when Speed is set to the
+and 6x after that. Auto does that by itself. Burn by hand follows it when Speed is set to the
 best known one, and its graph shows what the recipe asked for next to what the drive did.
 
 - DVD+R and DVD+RW discs can follow a recipe, because the drive can go on exactly where it
   paused. Every other disc has to keep to one speed.
 - A recipe has to leave at least 5% fewer errors than the best single speed, and that must
   not be a coincidence. It changes the speed three times at most.
-- **You can write your own.** Choose **My own recipe** as the speed in Burn by Hand. `8, 6@2300`
+- **You can write your own.** Choose **My own recipe** as the speed in Burn by hand. `8, 6@2300`
   is 8x, and 6x from 2,300 MB on.
 
 ## Warming up
@@ -123,10 +123,10 @@ cold then, that may no longer fit a few minutes later. On an ASUS SDRW-08D2S-U, 
 burn after 40 minutes of rest left over 60% more errors than the ten after it. That was one
 burn, so it proves nothing yet.
 
-Auto and **Warm the drive up first** in Burn by Hand keep the drive busy for ten minutes before
+Auto and **Warm the drive up first** in Burn by hand keep the drive busy for ten minutes before
 it burns. Nothing is written. Depending on the disc and the drive, the laser follows the groove of the
 blank disc, goes through a burn on low, or reads what is on the disc. If nothing works with
-the disc that is in it, Burn by Hand asks for another one first, and then for yours again. Auto
+the disc that is in it, Burn by hand asks for another one first, and then for yours again. Auto
 never asks for another disc, and starts right away.
 
 The **warm-up test** finds out whether that does your drive any good. It burns the same
@@ -138,7 +138,7 @@ burns.
 
 ## Burns that check themselves
 
-Turn on **Check itself on the way** in Burn by Hand. Every 400 MB, the drive finishes what it is
+Turn on **Check itself on the way** in Burn by hand. Every 400 MB, the drive finishes what it is
 writing and counts the errors in the last stretch. If there are too many, or if the Mac did
 not keep up, the burn goes on at the next slower speed. It never goes below half of the speed
 that it started with. The result shows the error score of each stretch.
@@ -151,7 +151,7 @@ in any case.
 ## The drive's own switches
 
 Some drives have settings for burning that their maker does not document. Burnish finds
-them by asking the drive, and shows them under **Advanced** in Burn by Hand if there are any. It puts
+them by asking the drive, and shows them in Burn by hand if there are any. It puts
 them back after the burn, and they are gone in any case when the drive loses power.
 
 | Switch | |
