@@ -5,8 +5,9 @@
 
 import contextlib
 import json
+import os
 
-from . import explore, info, learn, makers, mmc, report, signs, switches
+from . import explore, info, learn, makers, mmc, report, shared, signs, switches
 from .drive import DriveError, Session, pick_drive
 from .output import disc_line, finish, new_record, take
 
@@ -50,6 +51,38 @@ def tell_apart(out, drive, session, disc, out_dir=None):
 # --------------------------------------------------------------------------
 # everything about the drive
 
+def so_far(drive_name, available):
+    """What Burnish has found out about this drive until now, and what is still open, for people. As [{"key",
+    "title", "text", "done"}], in the order in which it finds that out by itself."""
+    found = {kind: learn.work_out(tests) for kind, tests in learn.all_tests().items() if kind[0] == drive_name}
+    learned = {f"{disc} {code or ''}".strip(): about for (_drive, disc, code), about in found.items() if about}
+    out = [_step("speeds", "How fast it burns best",
+                 " ".join(f"{disc}: {about['verdict']['title']}." for disc, about in list(learned.items())[-3:]),
+                 "This takes a DVD-RW or a DVD+RW, about 50 minutes, and the disc can be used again.")]
+    warm = shared.warm_up(drive_name)
+    out.append(_step("warm", "Whether it has to be warm first",
+                     "{title}. {reason}".format(**warm["verdict"]) if warm else "", "The same disc shows that too."))
+    if available & switches.UNNAMED:
+        names = signs.names(drive_name)
+        sure = switches.FEATURES[signs.LASER].name in names.values()
+        out.append(_step("switches", "Which of its hidden switches is HyperTuning",
+                         f"This drive has {learn.listed(sorted(set(names.values())))}." if sure else "",
+                         "This takes a blank DVD+R or DVD-R and about five minutes. Nothing is burned, so the disc "
+                         "stays blank."))
+        key = switches.keys(signs.tuner(drive_name, available))
+        effects = [(disc, e["text"].partition(": ")[2]) for disc, about in learned.items() for e in about["switches"]
+                   if [e["key"]] == key]
+        clear = [f"{disc}: {text}" for disc, text in effects if not text.startswith("no clear")]
+        out.append(_step("helps", "Whether HyperTuning makes your discs better", " ".join(clear[-3:]),
+                         "Not clear yet. Auto goes on burning some discs with it and some without." if effects else
+                         "Auto burns the second disc of each kind with it, and compares that with the first one."))
+    return out
+
+
+def _step(key, title, found, todo):
+    return {"key": key, "title": title, "text": found or todo, "done": bool(found)}
+
+
 def _wanted(text):
     key, _is, value = text.partition("=")
     if not value:
@@ -80,9 +113,15 @@ def cmd_settings(args, out):
                 out.event("start", record={"test": "settings", "drive": drive.name, "disc": disc})
                 record, paths = tell_apart(out, drive, session, disc, args.out_dir)
             about = explore.look(session, drive)
-            about["region"] = region_of(session)
+            about["region"], about["regions"] = region_of(session), [[n, REGIONS[n]] for n in REGIONS]
             about["settings"] = [s.describe() for s in makers.settings(session, drive.vendor)]
-    explore.keep(about)
+    about["file"] = os.path.abspath(explore.keep(about))
+    if about.get("region"):
+        about["region"]["text"] = region_in_words(about["region"])
+    out.names = signs.names(drive.name)
+    about["so_far"] = so_far(drive.name, sum(s.bit for s in switches.SWITCHES
+                                             if s.key in [there["key"] for there in about["switches"]]))
+    about["not_known"] = [{**s, "text": explore.in_words(s)} for s in about["not_known"]]
     out.event("settings", about=about)
     if args.identify:
         finish(out, record, paths)
@@ -118,7 +157,9 @@ def as_text(about):
                       "set those."]
     if about["not_known"]:
         lines += ["", "Settings that nobody knows the meaning of"]
-        lines += [f"  {explore.in_words(s)}" for s in about["not_known"]]
+        lines += [f"  {s['text']}" for s in about["not_known"]]
+    lines += ["", "What Burnish has found out about it so far"]
+    lines += [f"  {'yes' if step['done'] else 'no':4}{step['title']}. {step['text']}" for step in about["so_far"]]
     return "\n".join(lines)
 
 

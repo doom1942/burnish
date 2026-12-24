@@ -567,15 +567,18 @@ def cost_of_a_cold_start(cold, warm):
 # --------------------------------------------------------------------------
 # what Auto would do, before anyone starts it
 
-def outlook(drive_name, disc):
+def outlook(drive_name, disc, available=0):
     """What Auto can do with the disc in the drive. "does" is "set up", "burn" or None. "full" is how long the
-    steps of a burn take if it fills the disc."""
+    steps of a burn take if it fills the disc. "tells_apart" is whether this disc will do for finding out which hidden
+    switch is which, and "will_tell_apart" whether the next burn does that by itself."""
     before = earlier(drive_name, disc)
     theirs = None if before else shared.others(drive_name, disc)
     about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else
              theirs and f"What others have found {shared.with_what(theirs)}: {theirs['verdict']['title']}. "
                         f"{theirs['verdict']['reason']}",
-             "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)]}
+             "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)],
+             "tells_apart": bool(available & switches.UNNAMED) and signs.problem_with(disc) is None,
+             "will_tell_apart": signs.to_find_out(drive_name, disc, available)}
     if writer.target(disc)["problem"]:
         return about
     speeds, room = writer.offered_speeds(disc), disc.get("room") or USUAL_ROOM

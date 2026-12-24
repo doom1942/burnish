@@ -93,8 +93,7 @@ def cmd_info(args, out):
     out.names = signs.names(drive.name)
     if args.shared:
         with Session(drive.selector, shared=True) as session:
-            details = info.gather(session)
-            details["switches"] = switches.Switches(session).describe(signs.known(drive.name))
+            details, theirs = info.gather(session), switches.Switches(session)
     else:
         try:
             session = open_drive(drive, args.unmount, out.say)
@@ -107,11 +106,10 @@ def cmd_info(args, out):
                   f"These details come from {details['source']} instead.\n\n{details['text']}")
             return 0
         with session:
-            details = info.gather(session)
-            details["switches"] = switches.Switches(session).describe(signs.known(drive.name))
+            details, theirs = info.gather(session), switches.Switches(session)
             if args.timing and details["disc"]:
                 details["spindle"] = bench.spin_test(session)
-    disc = details["disc"]
+    disc, details["switches"] = details["disc"], theirs.describe(signs.known(drive.name))
     known = shared.best_known(drive.name, disc) if disc else None
     if args.events:
         out.say(", ".join(filter(None, (disc["type"], disc["manufacturer_code"], gb(disc.get("blocks") or 0))))
@@ -119,7 +117,8 @@ def cmd_info(args, out):
         out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None,
                   test_burn=forge.outlook(disc) if disc else None, known=known, warm_up=shared.warm_up(drive.name),
                   ways=shared.ways(drive.name, disc) if disc else [],
-                  warmth=warmth.outlook(disc) if disc else None, auto=auto.outlook(drive.name, disc) if disc else None)
+                  warmth=warmth.outlook(disc) if disc else None,
+                  auto=auto.outlook(drive.name, disc, theirs.available) if disc else None)
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
         if known and not args.json:

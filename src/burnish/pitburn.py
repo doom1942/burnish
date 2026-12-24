@@ -260,7 +260,8 @@ def cmd_sector_of(args, out):
         size, where = len(data) // count, None
         if args.files:
             where = _file_at(b, args.sector)
-    out.event("sectors", first=args.sector, count=count, size=size, last=last, hex=data.hex(), file=where)
+    out.event("sectors", first=args.sector, count=count, size=size, last=last, file=where,
+              lines=list(images.dump(data[:size])))
     if args.out:
         try:
             with open(args.out, "wb") as f:

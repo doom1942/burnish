@@ -231,8 +231,8 @@ class TestTellingApart(test_forge.Small):
         self.assertIn("takes a blank disc", self.cli("settings", "--identify")[2])
 
     def test_a_test_burn_finds_the_one_that_stops(self):
-        """The drive counts for itself how often it does. The other two are left out here, so that nothing is by "
-          "elimination."""
+        """The drive counts for itself how often it does. The other two do nothing here, so that it is not the last
+        one that is left."""
         self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_SIGNS="-o-", FAKE_PACE=1000)
         code, out, _err = self.tune("--try-switches", "--speeds", "4", "--out-dir", self.folder)
         self.assertEqual(code, 0)
@@ -276,6 +276,59 @@ class TestTellingApart(test_forge.Small):
                     if e["event"] == "plan")
         self.assertEqual([s["key"] for s in plan["steps"]], ["write", "verify", "quality"])
         self.assertNotIn("switch", plan["text"])
+
+
+class TestSoFar(test_forge.Small):
+    """What Burnish has found out about a drive until now."""
+
+    def about(self):
+        code, events = self.events("settings")
+        self.assertEqual(code, 0)
+        return next(e for e in events if e["event"] == "settings")["about"]
+
+    def test_everything_that_there_is_to_find_out(self):
+        self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_SIGNS="hos", FAKE_LASER="a", FAKE_PACE=1000, FAKE_DRIVE="secret")
+        about = self.about()
+        self.assertEqual([(step["key"], step["done"]) for step in about["so_far"]],
+                         [("speeds", False), ("warm", False), ("switches", False), ("helps", False)])
+        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][2]["text"])
+        self.assertEqual(about["not_known"][0]["text"], "page 2Bh, byte 3, bits 5 and 4")
+        self.assertEqual((about["region"]["text"], about["regions"][1][0]),
+                         ("No DVD region set yet, which can still be changed 5 times", 2))
+        self.assertEqual(about["file"], signs.files()[0])
+        with mock.patch.multiple(signs, LEAST=0.005, DOES_NOTHING=0.002):
+            self.assertEqual(self.tune("--try-switches", "--speeds", "4", "--out-dir", self.folder)[0], 0)
+        steps = {step["key"]: step for step in self.about()["so_far"]}
+        self.assertEqual([key for key, step in steps.items() if step["done"]], ["speeds", "switches", "helps"])
+        self.assertEqual(steps["switches"]["text"], "This drive has HyperTuning, Online HyperTuning and OverSpeed.")
+        self.assertRegex(steps["helps"]["text"], r"^DVD\+R FAKEDISC-R01-001: \d+% fewer errors\.$")
+        self.assertIn("Burns best with HyperTuning on", steps["speeds"]["text"])
+        self.assertIn("yes Which of its hidden switches", self.cli("settings")[1])
+
+    def test_a_drive_without_hidden_switches(self):
+        self.use(FAKE_MAKER="lg")
+        self.assertEqual([step["key"] for step in self.about()["so_far"]], ["speeds", "warm"])
+
+    def test_what_the_disc_in_the_drive_is_good_for(self):
+        def outlook(kind, **env):
+            self.put_in(kind, **env)
+            told = next(e for e in self.events("info")[1] if e["event"] == "info")["auto"]
+            return told["tells_apart"], told["will_tell_apart"]
+        self.assertEqual([outlook(kind) for kind in ("dvd+r", "dvd-r", "dvd", "dvd+rw")],
+                         [(True, True), (True, True), (False, False), (False, False)])
+        self.assertEqual(outlook("dvd+r", FAKE_MAKER="lg"), (False, False))
+        signs.remember(DRIVE, {"a": {"is": None, "why": "Nothing gave it away."}})
+        self.assertEqual(outlook("dvd+r", FAKE_MAKER=""), (True, False), "once is enough")
+
+    def test_what_it_is_not(self):
+        """If another switch is HyperTuning, the one that was thought to be it no longer is."""
+        with connect() as session:
+            told = switches.Switches(session).describe({"b": {"is": "hypertuning", "why": "It took longer."}})
+        self.assertEqual([(s["name"], s["is"], s["sure"]) for s in told],
+                         [("SmartBurn off", None, True), ("Switch A", None, False),
+                          ("HyperTuning", "hypertuning", True), ("Switch C, probably OverSpeed", "overspeed", False)])
+        self.assertIn("It is not HyperTuning", told[1]["text"])
+        self.assertEqual([s["turns_off"] for s in told], ["SmartBurn", None, None, None])
 
 
 class TestOtherMakers(WithDisc):
@@ -396,6 +449,13 @@ class TestSectors(WithDisc):
         self.assertIsNone(files.at(tree, 0))
         out = self.cli("sector", str(sector), "--files")[1]
         self.assertIn(f"Sector {sector:,}, {file.path} from byte 2,048", out)
+
+    def test_what_the_app_gets(self):
+        code, out, _err = self.cli("sector", "16", "--files", "--count", "2", "--events")
+        told = json.loads(out.splitlines()[-1])
+        self.assertEqual((code, told["event"], told["first"], told["count"], told["size"]), (0, "sectors", 16, 2, 2048))
+        self.assertEqual((len(told["lines"]), told["file"]), (128, None))
+        self.assertIn("CD001", told["lines"][0])
 
     def test_in_a_file(self):
         path = os.path.join(self.folder, "sectors.bin")

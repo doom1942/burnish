@@ -59,18 +59,19 @@ class Switch(NamedTuple):
     text: str
     phrase: str         # for the middle of a sentence, when it is not as usual
     maybe: str = ""     # which feature it probably is. Only signs.py can tell for certain
+    turns_off: str = ""         # what goes off when it is on
 
 
 SWITCHES = (
     Switch("smartburn-off", 0x20, "SmartBurn off",
            "SmartBurn has the drive slow down by itself when it runs into trouble. It is on unless you turn it off.",
-           "SmartBurn off"),
+           "SmartBurn off", turns_off="SmartBurn"),
     Switch("a", 0x02, "Switch A", "", "switch A on", "hypertuning"),
     Switch("b", 0x04, "Switch B", "", "switch B on", "online-hypertuning"),
     Switch("c", 0x08, "Switch C", "", "switch C on", "overspeed"),
     Switch("own-strategies-off", OWN_OFF, "Its own strategies off",
            "This drive can make write strategies of its own. With this, it only uses those in its firmware.",
-           "its own strategies off"),
+           "its own strategies off", turns_off="Its own strategies"),
 )
 KNOWN = sum(s.bit for s in SWITCHES) - OWN_OFF
 UNNAMED = sum(s.bit for s in SWITCHES if s.maybe)
@@ -110,19 +111,24 @@ def translate(text, names):
     return re.sub(r"\b[Ss]witch ([ABC])\b", lambda m: names.get(m.group(1).lower(), m.group(0)), text)
 
 
-def about(switch, sign=None):
-    """What to show people about one switch: {"name", "text", ...}. `sign` is what signs.known() has about it."""
+def about(switch, sign=None, taken=()):
+    """What to show people about one switch: {"name", "text", ...}. `sign` is what signs.known() has about it, and
+    `taken` are the features that other switches have turned out to be."""
     sign = sign or {}
-    sure, maybe = FEATURES.get(sign.get("is")), FEATURES.get(switch.maybe)
+    sure, maybe = FEATURES.get(sign.get("is")), FEATURES.get(switch.maybe if switch.maybe not in taken else None)
     if sure:
         name, text = sure.name, f"{sure.text} {sign['why']}"
     elif maybe:
         name = f"{switch.name}, probably {maybe.name}"
         text = f"{maybe.text} {sign.get('why') or 'Nobody has checked on this drive yet whether it really is that.'}"
+    elif switch.maybe:
+        name = switch.name
+        text = f"It is not {FEATURES[switch.maybe].name}, as it was thought to be, because another switch is that."
     else:
         name, text = switch.name, switch.text
-    return {"key": switch.key, "name": name, "text": text, "is": sign.get("is") if sure else switch.maybe or None,
-            "sure": bool(sure) or not maybe}
+    return {"key": switch.key, "name": name, "text": text,
+            "is": sign.get("is") if sure else switch.maybe if maybe else None,
+            "sure": bool(sure) or not switch.maybe, "turns_off": switch.turns_off or None}
 
 
 class Switches:
@@ -157,8 +163,9 @@ class Switches:
 
     def describe(self, signs=None):
         """What to show people about each of them. `signs` is what signs.known() says about this drive."""
-        return [{**about(s, (signs or {}).get(s.key)), "on": bool(self.now & s.bit)}
-                for s in SWITCHES if s.bit & self.available]
+        found = {key: sign for key, sign in (signs or {}).items() if sign["is"]}
+        return [{**about(s, (signs or {}).get(s.key), {sign["is"] for sign in found.values()}),
+                 "on": bool(self.now & s.bit)} for s in SWITCHES if s.bit & self.available]
 
     def need(self, bits):
         """Make sure that the drive has these."""

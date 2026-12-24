@@ -127,7 +127,7 @@ def keep(about, where=None):
     if before and not about["buffer_kb"]:           # macOS has no way to ask for that on behalf of others
         about = {**about, "buffer_kb": before["buffer_kb"]}
     # How everything is set is not a part of it
-    kept = {key: value for key, value in about.items() if key not in ("switches", "settings", "region")}
+    kept = {key: value for key, value in about.items() if key not in ("switches", "settings", "region", "regions")}
     kept["has"] = [s["key"] for s in about["switches"]]
     if {**before, "date": ""} != {**kept, "date": ""}:
         return signs.keep(about["drive"], where, about=kept)
