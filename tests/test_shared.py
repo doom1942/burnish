@@ -566,7 +566,7 @@ class TestSending(WithDisc):
         self.assertIn("Nothing is shared by itself", self.cli("sharing", "now")[1])
         self.assertEqual(self.box.got, [])
         out = self.cli("sharing", "on")[1]
-        self.assertIn("Every result is shared, so that", out)
+        self.assertIn("Every result is shared, and which settings your drive has, so that", out)
         self.assertIn("Shared 1 result.", out)
         self.assertEqual(len(self.box.got), 1)
         self.result(2)
