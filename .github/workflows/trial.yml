@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -35,8 +35,7 @@ jobs:
             BURNISH_TOUR_IMAGE="$PWD/$film" BURNISH_DATABASE=file://$PWD/tests/replies/database.json build/Burnish.app/Contents/MacOS/Burnish
       - if: always()
         run: |
-          ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null || true
-          for f in ~/Library/Logs/DiagnosticReports/Burnish*; do [ -e "$f" ] && head -c 6000 "$f"; done
+          sleep 25; python3 .github/trial-crash.py || true
           show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
           for f in build/tour-disc/*.png; do
             sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
