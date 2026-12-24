@@ -5,43 +5,44 @@
 import AppKit
 import SwiftUI
 
-struct RootView: View {
+/// One of the tools in the menu bar, with what happens below it. They share this window.
+struct ToolWindow: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 240)
-        } detail: {
-            VStack(spacing: 0) {
-                Group {
-                    switch model.tab {
-                    case .burn: BurnView()
-                    case .copy: CopyView()
-                    case .compare: CompareView()
-                    case .quality: QualityView()
-                    case .benchmark: BenchmarkView()
-                    case .surface: SurfaceView()
-                    case .info: InfoView()
-                    case .check: CheckView()
-                    case .tune: TestBurnView()
-                    case .warmth: WarmthView()
-                    case .learned: LearnedView()
-                    case .strategies: StrategiesView()
-                    case .database: DatabaseView()
-                    case .saved: SavedView()
-                    }
+        VStack(spacing: 0) {
+            Group {
+                switch model.tab {
+                case .burn: BurnView()
+                case .copy: CopyView()
+                case .compare: CompareView()
+                case .quality: QualityView()
+                case .benchmark: BenchmarkView()
+                case .surface: SurfaceView()
+                case .info: InfoView()
+                case .check: CheckView()
+                case .tune: TestBurnView()
+                case .warmth: WarmthView()
+                case .learned: LearnedView()
+                case .strategies: StrategiesView()
+                case .database: DatabaseView()
+                case .saved: SavedView()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
-                LogView().frame(height: 96)
             }
-            .toolbar {
-                ToolbarItem(placement: .navigation) { drivePicker }
-                ToolbarItem(placement: .navigation) { ejectButton }
-                ToolbarItem(placement: .principal) { Spacer() }         // so that the button is at the far end
-                ToolbarItem(placement: .primaryAction) { startButton }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            LogView().frame(height: 96)
+        }
+        .navigationTitle(model.tab.rawValue)
+        .navigationSubtitle(model.tab.part)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                drivePicker
+                ejectButton
+                if ![.learned, .database, .saved].contains(model.tab) { startButton }
             }
         }
+        .background(InWindow { Windows.tools = $0 })
     }
 
     private var startHelp: String {
@@ -98,32 +99,9 @@ struct RootView: View {
         } else {
             Button { model.start() } label: { Text(startName).frame(minWidth: 52) }
                 .modifier(Prominent())
+                .keyboardShortcut(.return)
                 .disabled(!model.canStart)
                 .help(startHelp)
-        }
-    }
-}
-
-/// The parts of the app, with how far a running test is next to its name.
-private struct Sidebar: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        List(selection: Binding<Tab?>(get: { model.tab }, set: { if let tab = $0 { model.tab = tab } })) {
-            Section("PitBurn") { ForEach(Tab.pitBurn) { row($0) } }
-            Section("PitGlyph") { ForEach(Tab.pitGlyph) { row($0) } }
-            Section("PitForge") { ForEach(Tab.pitForge.filter { model.tabs.contains($0) }) { row($0) } }
-            Section("Saved") { row(.saved) }
-        }
-        .listStyle(.sidebar)
-    }
-
-    @ViewBuilder private func row(_ tab: Tab) -> some View {
-        let label = Label(tab.rawValue, systemImage: tab.symbol).tag(tab)
-        if model.running == tab, let share = model.results[tab]?.share {
-            label.badge(Text(share, format: .percent.precision(.fractionLength(0))).monospacedDigit())
-        } else {
-            label
         }
     }
 }

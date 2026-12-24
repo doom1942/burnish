@@ -1,0 +1,40 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: pictures of the app while it is being changed. Removed before merging.
+name: trial
+on:
+  push:
+    branches: [auto]
+permissions:
+  contents: read
+concurrency:
+  group: trial
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make && make build/macscsi-fake
+      - run: set -o pipefail; make app 2>&1 | tail -200
+      - name: The window with the disc
+        run: |
+          mkdir -p build/tour-disc/files
+          film="build/tour-disc/Holiday film.iso"
+          for n in 1 2 3 4; do head -c 210000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
+          hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
+          MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns \
+            FAKE_DISC_FILE=$PWD/build/tour-disc/disc BURNISH_TOUR=$PWD/build/tour-disc BURNISH_TOUR_OF=disc \
+            BURNISH_TOUR_IMAGE="$PWD/$film" BURNISH_DATABASE=file://$PWD/tests/replies/database.json \
+            "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -40
+      - if: always()
+        run: |
+          show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/tour-disc/*.png; do
+            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            show "$(basename "$f")" picture.jpg
+          done

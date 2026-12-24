@@ -64,6 +64,12 @@ struct Pen {
 
     enum Side { case left, middle, right }
 
+    /// How wide a text would be.
+    func width(of text: String, size: CGFloat, weight: NSFont.Weight) -> Double {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        return Double(NSAttributedString(string: text, attributes: [.font: font]).size().width)
+    }
+
     /// Writes with its left, middle or right at x, and centred on y. Returns the width.
     @discardableResult
     func write(_ text: String, x: Double, y: Double, _ side: Side = .left, _ colour: Color = Ink.tick,

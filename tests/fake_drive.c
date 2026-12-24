@@ -49,7 +49,9 @@
  * in order, and be told that it is over. Until then a file ending in .open is next to it.
  * A blank disc also has focus and tracking errors, for the makers whose drives can say so.
  * After the drive has opened, FAKE_NEXT says that somebody puts in another disc. What is on
- * that is in a file with .2 at the end of its name, and then .3 and so on.
+ * that is in a file with .2 at the end of its name, and then .3 and so on. With 1 it is of the same
+ * kind, and only for the program that opened the drive. Otherwise it is the kind of all later ones,
+ * as in FAKE_DISC. Which one is in the drive is then kept in a file ending in .number.
  * FAKE_LASER makes the errors on a burned disc depend on how it was burned: at 6x they climb
  * towards the edge, at 2x there are more everywhere, and 4x is best. Set to a, burn switch A
  * also halves them. Set to turns, 6x is much better than 4x up to halfway and worse after that.
@@ -79,12 +81,30 @@
 
 enum { DRIVE = 3, ITERATOR = 99 };
 
-static int disc_number = 1;
+static const char *next_disc(void) {                      /* if the next ones are of another kind */
+    const char *next = getenv("FAKE_NEXT");
+    return next && strcmp(next, "1") && getenv("FAKE_DISC_FILE") ? next : NULL;
+}
+static FILE *number_file(const char *mode) {
+    static char path[1024];
+    if (!next_disc()) return NULL;
+    snprintf(path, sizeof path, "%s.number", getenv("FAKE_DISC_FILE"));
+    return fopen(path, mode);
+}
+static int disc_number;         /* the first one is 1 */
+static int which_number(void) {
+    if (!disc_number) {
+        FILE *f = number_file("rb");
+        if (!f || fscanf(f, "%d", &disc_number) != 1) disc_number = 1;
+        if (f) fclose(f);
+    }
+    return disc_number;
+}
 static const char *disc_file(void) {
     static char path[1000];
     const char *file = getenv("FAKE_DISC_FILE");
-    if (!file || disc_number == 1) return file;
-    snprintf(path, sizeof path, "%s.%d", file, disc_number);
+    if (!file || which_number() == 1) return file;
+    snprintf(path, sizeof path, "%s.%d", file, which_number());
     return path;
 }
 static int fault(const char *name) {
@@ -115,7 +135,10 @@ static const char *drive_name(void) {
            made_by("pioneer") ? "PIONEER DVD-RW  DVR-112 FAKE" : made_by("older") ? "PLDS    DVD-RW DS8A5SH  FAKE" :
            made_by("lg") ? "HL-DT-STBD-RE BU40N     FAKE" : "ASUS    SDRW-08D2S-U    FAKE";
 }
-static const char *disc(void) { const char *s = getenv("FAKE_DISC"); return s ? s : "dvd"; }
+static const char *disc(void) {
+    const char *s = which_number() > 1 && next_disc() ? next_disc() : getenv("FAKE_DISC");
+    return s ? s : "dvd";
+}
 static int disc_is(const char *kind) { return !strncmp(disc(), kind, strlen(kind)); }   /* cdrw is also a cd */
 static const struct { const char *name, *type; uint8_t profile, rewritable; } discs[] = {
     { "dvd", "DVD-RW", 0x14, 1 }, { "dvd-r", "DVD-R", 0x11, 0 }, { "dvd-rdl", "DVD-R DL", 0x15, 0 },
@@ -588,10 +611,15 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     int shorter = (made_by("plextor") && (c[0] == 0xF3 || c[0] == 0xF5)) || (made_by("lg") && (c[0] == 0xFA || c[0] == 0xFC));
     if (cdb_len != (shorter ? 10 : length_by_group[c[0] >> 5])) return check_condition(sense, 5, 0x24, 0);
     if (opened && c[0] == 0x00 && ++opened > 3 && getenv("FAKE_NEXT")) {   /* somebody has put in another one */
-        opened = 0; attention = 1; disc_number++;
+        opened = 0; attention = 1; disc_number = which_number() + 1;
         memset(&burn, 0, sizeof burn);
     }
-    if (c[0] == 0x1B && (c[4] & 3) == 2 && !fault("stays")) { opened = 1; return 0; }
+    if (c[0] == 0x1B && (c[4] & 3) == 2 && !fault("stays")) {
+        FILE *f = number_file("wb");
+        if (f) { fprintf(f, "%d", which_number() + 1); fclose(f); }
+        opened = 1;
+        return 0;
+    }
     if ((opened || fault("empty")) && c[0] != 0x12 && c[0] != 0x1E) return check_condition(sense, 2, 0x3A, 0);
     if (attention && c[0] != 0x12) { attention = 0; return check_condition(sense, 6, 0x28, 0); }
     if (c[0] != 0x12 && now() < busy_until) {             /* and it says how far it is */

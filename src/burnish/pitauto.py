@@ -92,7 +92,7 @@ def _set_up(args, out, drive, session, disc):
 def _burn_once(out, drive, session, disc, size, source, kbps, name):
     """Burn this much and count the errors in it. Returns the error score, and the disc as it is then."""
     def show(running, _new):
-        out.progress(0.8 * running.written / size, f"{name}, {gb(running.written)}")
+        out.progress(0.8 * running.written / size, f"{name}, {gb(running.written)}", sector=running.written)
     out.event("stage", stage="write")
     out.burning = True
     result = writer.run(session, disc, size, source, kbps, on_batch=show)
@@ -109,7 +109,7 @@ def _burn_once(out, drive, session, disc, size, source, kbps, name):
         places = warmth.count(session, drive.vendor, size)
     except drivers.NotSupported as e:
         raise DriveError(NO_COUNTS) from e
-    out.progress(1.0, f"{name}, errors counted")
+    out.progress(1.0, f"{name}, errors counted", sector=size)
     out.end_progress()
     return round(statistics.fmean(p["score"] for p in places), 1), disc_to_write(session)
 

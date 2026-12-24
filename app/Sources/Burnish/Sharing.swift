@@ -89,7 +89,7 @@ extension AppModel {
     private func goByDatabase() {
         guard running == nil, plan.disc != nil, [0, BurnPlan.best].contains(plan.speed) else { return }
         plan.forgetDisc()
-        if [.burn, .tune, .warmth].contains(tab) { lookAtDisc() }
+        lookAtDisc()
     }
 }
 

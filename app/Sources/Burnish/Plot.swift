@@ -6,24 +6,26 @@ import SwiftUI
 
 /// Colours. The graphs stay dark in both appearances, like an instrument's screen.
 enum Ink {
-    static let accent = colour(0x6A4CE2)
-    static let screen = colour(0x15131D)
-    static let grid = colour(0x2B2838)
-    static let tick = colour(0x918CA3)
-    static let label = colour(0xEBE8F5)
+    static let accent = Color(hex: 0x6A4CE2)
+    static let screen = Color(hex: 0x15131D)
+    static let grid = Color(hex: 0x2B2838)
+    static let tick = Color(hex: 0x918CA3)
+    static let label = Color(hex: 0xEBE8F5)
     // One colour for each kind of measurement
-    static let first = colour(0x9887EF)
-    static let second = colour(0xE76624)
-    static let speed = colour(0x00A888)
-    static let jitter = colour(0xC03A94)
+    static let first = Color(hex: 0x9887EF)
+    static let second = Color(hex: 0xE76624)
+    static let speed = Color(hex: 0x00A888)
+    static let jitter = Color(hex: 0xC03A94)
     // The disc map, in the order of the tool's classes: three grades, poor, unreadable
-    static let rings = [colour(0x41376F), colour(0x7A68CF), colour(0xC9BFFA), colour(0xEB6263), colour(0xEFEFEF)]
-    static let good = colour(0x0C8F75)
-    static let slow = colour(0xD9A927)
-    static let bad = colour(0xF0525F)
+    static let rings = [Color(hex: 0x41376F), Color(hex: 0x7A68CF), Color(hex: 0xC9BFFA), Color(hex: 0xEB6263), Color(hex: 0xEFEFEF)]
+    static let good = Color(hex: 0x0C8F75)
+    static let slow = Color(hex: 0xD9A927)
+    static let bad = Color(hex: 0xF0525F)
+}
 
-    private static func colour(_ hex: UInt32) -> Color {
-        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 

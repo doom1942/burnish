@@ -55,6 +55,18 @@ cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
 
+# The window with the disc: a DVD-RW to get to know the drive with, and then one blank DVD+R after the other
+rm -rf build/tour-disc
+mkdir -p build/tour-disc/files
+film="build/tour-disc/Holiday film.iso"
+for n in 1 2 3 4; do head -c 210000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
+hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
+MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns \
+    FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
+    BURNISH_TOUR_IMAGE="$root/$film" BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
+for n in 2 3 4; do head -c "$(stat -f %z "$film")" "build/tour-disc/disc.$n" | cmp - "$film"; done
+rm -rf build/tour-disc/disc* build/tour-disc/files "$film"
+
 # The command line tool inside the app, by its own name and through a link
 ln -sf "$(cd "$(dirname "$command")" && pwd)/burnish" build/burnish-link
 MACSCSI=$root/build/macscsi-fake build/burnish-link list | grep SDRW-08D2S-U
