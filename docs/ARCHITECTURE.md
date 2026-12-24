@@ -381,6 +381,18 @@ is 100 made-up drives with four speeds and discs that differ by about 30%:
 In the first row, burning every disc at full speed came to 29% more. If the switch helps, the first
 disc is worse than this, because it does not have it on.
 
+**What others have found** about a kind of disc is a first guess, as the curve of each speed in
+[burnish.json](#what-is-in-it). The model then only has to find out how this drive differs from that.
+It expects 15% or so, and 30% if theirs have another firmware. If at least four discs stand behind it,
+the first disc only gets as many tries as a second one would. Here 12 other people had burned four
+discs each, in drives that differ from this one by about 8%. Each row is 50 made-up drives:
+
+| | 1st disc | 2nd | 3rd | 4th | 5th | 6th |
+|---|---|---|---|---|---|---|
+| Speeds differ a little, in any way | 3% more | 2% | 2% | 1% | 1% | 1% |
+| Fast ones get much worse towards the edge | 3% more | 2% | 3% | 1% | 1% | 1% |
+| Another speed is far better from some place on | 3% more | 2% | 3% | 2% | 1% | 1% |
+
 **A scan afterwards** counts errors all over the disc, so it says more than the 16 MB at each stop.
 `learn.of_burn()` cuts it into the parts that had a speed of their own, or into pieces of 256 MB,
 and keeps them with the result, laid out like the stripes of a test burn. So everything that goes by

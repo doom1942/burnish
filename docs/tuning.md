@@ -34,8 +34,9 @@ A [test burn](#test-burns) tells you more about these.
 | After that | There is less and less left to gain. A disc can still come out worse than the last one, because discs differ |
 
 On made-up discs, the first one mostly had about 15% more errors than the best possible one, the
-second 5%, and the fourth 2 to 3%. [How it works](ARCHITECTURE.md#auto) has more numbers. **Nobody has
-tried this on a real drive yet.**
+second 5%, and the fourth 2 to 3%. With what others had found to start from, the first one had 3%
+more. [How it works](ARCHITECTURE.md#auto) has more numbers. **Nobody has tried this on a real drive
+yet.**
 
 If the drive has [a hidden switch](#the-drives-own-switches) that is probably HyperTuning, Auto
 tries it on the second disc, and keeps it if it helps. It also warms the drive up first, unless

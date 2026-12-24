@@ -18,7 +18,7 @@ still change.
   same kind of disc, the best one first. One click sets it. From the simple view, **Choose how to burn
   it** takes you there.
 - **Auto starts from what others have found**, so your first disc of a kind is already a good one. On
-  made-up discs it had about 4% more errors than the best possible one, instead of 15%.
+  made-up discs it had about 3% more errors than the best possible one, instead of 15%.
 - If nobody has a drive with the same firmware, Burnish goes by the same model with another one, and
   says so.
 - On the command line, `burnish sharing` turns this on and off, and `burnish share --send` sends one
