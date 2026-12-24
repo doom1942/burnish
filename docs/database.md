@@ -15,6 +15,10 @@ disc. So there is a database that everyone fills together. It is
   helps. Here too, a test of your own comes first.
 - **Disc database** shows all of it. It is in the advanced view.
 
+![Burn by hand. Under "What has worked for others" are three ways to burn this DVD+R. The first one, 6x and then 4x from 3.23 GB, was used 178 times by 43 people](images/burn-by-hand.png)
+
+*The people and discs in this picture are made up.*
+
 If nobody has a drive with the same firmware, Burnish goes by the same model with another one,
 and says so.
 

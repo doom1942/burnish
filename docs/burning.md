@@ -66,7 +66,7 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 same kind of disc in the same drive, it lists [what has worked for them](database.md) first, with how
 often it was used and how good those discs are. Click on one of them to burn like that.
 
-![Burn by hand: the files and folders that go on the disc, how much room they take, and every setting next to them](images/burn-by-hand.png)
+![Burn by hand: the files and folders that go on the disc and how much room they take. Next to them is a list of ways that have worked for others, and every setting](images/burn-by-hand.png)
 
 | Setting | |
 |---|---|
