@@ -248,13 +248,17 @@ struct DiscReading: View, Equatable {
             let curves = reading.lines.map { line in
                 line.points.map { CGPoint(x: x0 + Place.radius($0.place) * radius, y: y0 - $0.score * unit) }
             }
-            inked = curves.flatMap { curve in
-                zip(curve, curve.dropFirst()).flatMap { one, next in
-                    stride(from: 0.0, through: 1.0, by: 0.1).map { t in
-                        CGPoint(x: Double(one.x) + t * Double(next.x - one.x), y: Double(one.y) + t * t * (3 - 2 * t) * Double(next.y - one.y))
+            var inked: [CGPoint] = []
+            for curve in curves {
+                for (one, next) in zip(curve, curve.dropFirst()) {
+                    let wide = Double(next.x - one.x), high = Double(next.y - one.y)
+                    for n in 0...10 {
+                        let t = Double(n) / 10, rise = t * t * (3 - 2 * t)
+                        inked.append(CGPoint(x: Double(one.x) + t * wide, y: Double(one.y) + rise * high))
                     }
                 }
             }
+            self.inked = inked
             self.curves = curves
             self.radius = radius
             self.x0 = x0

@@ -470,15 +470,18 @@ extension AppModel {
             page.face.rings.append(DiscFace.Ring(from: Double(n) * share, to: Double(n + 1) * share, shade: .score(score)))
         }
         // As a line it is a little smoother than it was measured. With little on the disc, all of it would be a scribble
-        let step = min(8, max(1, Int((0.6 / max(share * Double(parts.count), 0.01)).rounded(.up))))
-        let means = stride(from: 0, to: parts.count, by: step).compactMap { start -> (place: Double, score: Double)? in
+        let whole = max(share * Double(parts.count), 0.01), step = min(8, max(1, Int((0.6 / whole).rounded(.up))))
+        var means: [DiscLine.Point] = []
+        for start in stride(from: 0, to: parts.count, by: step) {
             let found = parts[start..<min(start + step, parts.count)].compactMap { $0 }
-            guard !found.isEmpty else { return nil }
-            return (place: (Double(start) + Double(step) / 2) * share, score: found.reduce(0, +) / Double(found.count))
+            if found.isEmpty { continue }
+            let middle = Double(start) + Double(step) / 2, sum = found.reduce(0, +)
+            means.append(DiscLine.Point(place: middle * share, score: sum / Double(found.count)))
         }
-        let points = means.enumerated().map { n, mean -> DiscLine.Point in
-            let around = means[max(0, n - 1)...min(means.count - 1, n + 1)].map(\.score)
-            return DiscLine.Point(place: mean.place, score: (mean.score + around.reduce(0, +)) / Double(around.count + 1))
+        var points: [DiscLine.Point] = []
+        for (n, mean) in means.enumerated() {
+            let around = means[max(0, n - 1)...min(means.count - 1, n + 1)].map(\.score), sum = around.reduce(mean.score, +)
+            points.append(DiscLine.Point(place: mean.place, score: sum / Double(around.count + 1)))
         }
         if !points.isEmpty { page.lines.append(DiscLine(name: name, points: points)) }
     }
