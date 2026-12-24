@@ -2,6 +2,7 @@
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
 """Checks that the repository agrees with itself: links, versions and headers."""
+import argparse
 import json
 import re
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from burnish import VERSION  # noqa: E402
+from burnish import VERSION, cli  # noqa: E402
 
 FILES = [ROOT / name for name in subprocess.run(
     ["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT, stdout=subprocess.PIPE,
@@ -76,6 +77,16 @@ class TestRepository(unittest.TestCase):
             with self.subTest(form):
                 self.assertTrue(sent)
                 self.assertLessEqual(sent, set(re.findall(r"^    id: (\w+)$", page, re.M)))
+
+    def test_every_command_and_file_is_described(self):
+        page = (ROOT / "docs/command-line.md").read_text(encoding="utf-8")
+        parser = cli.build_parser()
+        commands = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices
+        self.assertGreater(len(commands), 20)
+        self.assertEqual([name for name in commands if not re.search(rf"burnish {name}\b|`{name}`", page)], [])
+        page = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
+        files = [f.name for f in (ROOT / "src/burnish").glob("*.py") if not f.name.startswith("__")]
+        self.assertEqual([name for name in files if f"`src/burnish/{name}`" not in page], [])
 
     def test_the_bundled_python_is_pinned(self):
         lock = json.loads((ROOT / "app/python.json").read_text())

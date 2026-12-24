@@ -49,9 +49,9 @@ extension AppModel {
         let alert = NSAlert()
         alert.messageText = "Share your results automatically?"
         alert.informativeText = "After each disc, Burnish then sends which drive and which kind of disc it was, how it was burned, "
-            + "and how many errors it has. It also sends the results that you have already. So the next person with a drive like "
-            + "yours gets a good disc at the first try, and so do you.\n\nWhat you burned, your name and the drive’s serial "
-            + "number are never sent. You can change this in the Burnish menu."
+            + "and how many errors it has. It also sends the results that you have already, and which settings your drive has. So "
+            + "the next person with a drive like yours gets a good disc at the first try, and so do you.\n\nWhat you burned, your "
+            + "name and the drive’s serial number are never sent. You can change this in the Burnish menu."
         alert.addButton(withTitle: "Share Automatically")
         alert.addButton(withTitle: "Don’t Share")
         alert.window.preventsApplicationTerminationWhenModal = false
@@ -188,7 +188,8 @@ struct DatabaseView: View {
                 if model.sharing.possible.bool {
                     Toggle("Share my results", isOn: Binding(get: { model.sharesResults ?? false }, set: { model.shareResults($0) }))
                         .help("Sends every result by itself: which drive and kind of disc, how it was burned, and how many errors it "
-                              + "has. What you burned, your name and the drive’s serial number are never in it.")
+                              + "has. It also sends which settings the drive has. What you burned, your name and the drive’s "
+                              + "serial number are never in it.")
                 }
                 Toggle("Keep it up to date", isOn: $model.keepsUpToDate)
                     .help("Fetches the latest from GitHub once a day while Burnish is open.")
