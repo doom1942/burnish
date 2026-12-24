@@ -16,7 +16,9 @@ enum Tab: String, CaseIterable, Identifiable {
     case quality = "Disc quality"
     case benchmark = "Benchmark"
     case surface = "Surface"
+    case sectors = "Sectors"
     case info = "Disc info"
+    case drive = "Your drive"
     case check = "Drive check"
     case tune = "Test burn"
     case warmth = "Warm-up test"
@@ -27,6 +29,8 @@ enum Tab: String, CaseIterable, Identifiable {
 
     /// Those that write on a disc.
     static let burning: Set<Tab> = [.burn, .tune, .warmth]
+    /// Those with buttons of their own, or with nothing to start.
+    static let withoutStart: Set<Tab> = [.auto, .drive, .sectors, .learned, .database, .saved]
 
     var id: Self { self }
 
@@ -36,6 +40,8 @@ enum Tab: String, CaseIterable, Identifiable {
         case .quality: return "Quality"
         case .benchmark: return "Speed"
         case .info: return "Info"
+        case .drive: return "Settings"
+        case .check: return "Check"
         case .warmth: return "Warm-up"
         default: return rawValue
         }
@@ -51,7 +57,9 @@ enum Tab: String, CaseIterable, Identifiable {
         case .quality: return "quality"
         case .benchmark: return "benchmark"
         case .surface: return "surface"
+        case .sectors: return "sector"
         case .info: return "info"
+        case .drive: return "settings"
         case .check: return "check"
         case .tune: return "tune"
         case .warmth: return "warmth"
@@ -71,16 +79,17 @@ enum Tab: String, CaseIterable, Identifiable {
 /// The sidebar of the advanced view. An entry can have a few screens, to choose from at the top.
 enum Entry: String, CaseIterable, Identifiable {
     case auto = "Auto"
+    case drive = "Your drive"
     case burn = "Burn by hand"
     case copy = "Copy and compare"
     case disc = "Test a disc"
-    case drive = "Test the drive"
     case tune = "Tune"
     case database = "Disc database"
     case saved = "Results"
 
+    /// Those below Auto and the drive.
     static let parts: [(name: String, entries: [Entry])] = [
-        ("PitBurn", [.burn, .copy]), ("PitGlyph", [.disc, .drive]), ("PitForge", [.tune, .database]), ("Saved", [.saved])]
+        ("PitBurn", [.burn, .copy]), ("PitGlyph", [.disc]), ("PitForge", [.tune, .database]), ("Saved", [.saved])]
 
     var id: Self { self }
 
@@ -89,8 +98,8 @@ enum Entry: String, CaseIterable, Identifiable {
         case .auto: return [.auto]
         case .burn: return [.burn]
         case .copy: return [.copy, .compare]
-        case .disc: return [.quality, .surface, .benchmark, .info]
-        case .drive: return [.check]
+        case .disc: return [.quality, .surface, .benchmark, .sectors, .info]
+        case .drive: return [.drive, .check]
         case .tune: return [.tune, .warmth, .learned, .strategies]
         case .database: return [.database]
         case .saved: return [.saved]
@@ -178,6 +187,8 @@ struct Results {
     var stripe = JSON(nil)              // of a test burn: the one that is being burned
     var counted: [JSON] = []            // and those that have been looked at
     var burned: [JSON] = []             // of a warm-up test: the burns so far
+    var tries: [JSON] = []              // what the drive did with each of its hidden switches on
+    var signs = JSON(nil)               // and what came of that, if it was only the first step of something else
     var strategies = JSON(nil)          // those that a drive has made itself
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
     var stretches: [JSON] = []          // the same, as the tool said it
@@ -196,6 +207,7 @@ struct Results {
     var unsupported: String?
     var problem: String?
     var erased = false
+    var closed = false
 
     /// Whether these are the focus and tracking errors of a blank disc.
     var isBlankCheck: Bool { record.test.string == "blank" }
@@ -258,6 +270,10 @@ struct Results {
             counted.append(event.stripe)
         case "burned":
             burned.append(event.result)
+        case "try":
+            tries.append(event.made)
+        case "signs":
+            signs = event.record
         case "strategies":
             strategies = event
         case "checked":
@@ -283,6 +299,8 @@ struct Results {
             problem = event.message.string
         case "erased":
             erased = true
+        case "closed":
+            closed = true
         case "built":
             made = event.path.string.map { URL(fileURLWithPath: $0) }
         case "done":
@@ -351,7 +369,7 @@ struct SavedResult: Identifiable {
         isQuick ? "Quick scan" :
             ["quality": "Disc quality", "surface": "Surface", "benchmark": "Benchmark", "burn": "Burn", "blank": "Blank disc",
              "transfer": "Read speed", "seek": "Seek time", "check": "Drive check", "verify": "Comparison", "tune": "Test burn",
-             "copy": "Copy", "warmth": "Warm-up test"][test] ?? test
+             "copy": "Copy", "warmth": "Warm-up test", "settings": "Hidden switches"][test] ?? test
     }
 }
 
@@ -405,6 +423,20 @@ final class AppModel: ObservableObject {
     @Published var image: URL?              // to compare a disc with
     @Published var plan = BurnPlan()
     @Published var testPlan = TestPlan()
+    @Published var sector = 16              // to look at. The first one that says what is on the disc
+    @Published var sectors = JSON(nil)      // what was in it
+    @Published var isReadingSector = false
+    @Published var sectorProblem: String?
+
+    @Published var about = JSON(nil)        // everything that the drive says about itself and its settings
+    @Published var wholeDrive = JSON(nil)   // the same from when there was no disc in it, which is when it tells more
+    @Published var isAskingDrive = false
+    @Published var driveProblem: String?    // why it did not answer
+    /// The switches of a drive that someone wants always on or never on, by the names of both.
+    @Published var wishes = Core.defaults?.dictionary(forKey: "switches") as? [String: Bool] ?? [:] {
+        didSet { Core.defaults?.set(wishes, forKey: "switches") }
+    }
+
     @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
     @Published var database = JSON(nil)     // and what those of others have
     @Published var isFetching = false
@@ -474,6 +506,8 @@ final class AppModel: ObservableObject {
             self.drives = found
             if self.disc != before {                            // the choices were for another disc
                 self.scanSpeed = 0
+                self.sectors = JSON(nil)
+                self.sectorProblem = nil
                 self.plan.forgetDisc()
             }
             if !self.drives.contains(where: { $0.id == self.driveID }) {
@@ -482,6 +516,7 @@ final class AppModel: ObservableObject {
             if self.tab == .strategies, !self.makesStrategies { self.tab = .learned }
             self.noticeAnotherDisc()
             self.lookAtDisc()
+            if self.about.drive.string != self.drive?.fullName { self.lookAtDrive() }
         }
     }
 
@@ -517,9 +552,8 @@ final class AppModel: ObservableObject {
     // MARK: tests
 
     var canStart: Bool {
-        guard running == nil, !drives.isEmpty, !ejecting else { return false }
+        guard running == nil, !drives.isEmpty, !ejecting, !Tab.withoutStart.contains(tab) else { return false }
         switch tab {
-        case .auto, .saved, .learned, .database: return false
         case .burn: return plan.isReady
         case .tune: return canTest && results[.tune]?.record.ways.exists != true
         case .warmth: return canTestWarmth && results[.warmth]?.record.test.exists != true
@@ -616,6 +650,7 @@ final class AppModel: ObservableObject {
         results[tab] = shown
         switch event.event.string {
         case "insert": callBack(urgently: true)
+        case "settings": note(event.about)
         case "log": say(event.text.string ?? "")
         case "error": say(event.message.string?.sentence ?? "")
         case "unsupported": say((event.message.string ?? "") + (event.detail.string.map { " (\($0))" } ?? ""))

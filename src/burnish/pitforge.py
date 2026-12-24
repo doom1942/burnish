@@ -159,6 +159,7 @@ def tune(args, out, drive, session, disc, bits, more=None, tried=()):
     if bits & switches.UNNAMED:
         found = signs.judge([*tried, *signs.of_test_burn(record)], switches.keys(bits & switches.UNNAMED))
         record["signs"] = signs.remember(drive.name, found)
+        record["signs_verdict"] = signs.verdict(record["signs"])
         record["names"] = out.names = signs.names(drive.name)
     earlier = learn.all_tests(args.out_dir).get(learn.kind_of(drive.name, disc)) if disc["manufacturer_code"] else None
     if earlier:
@@ -167,7 +168,7 @@ def tune(args, out, drive, session, disc, bits, more=None, tried=()):
     paths = report.save_tune(base, record)
     _say_learned(out, record["learned"], record.get("together"))
     if record.get("signs"):
-        out.say("{title}. {reason}".format(**signs.verdict(record["signs"])))
+        out.say("{title}. {reason}".format(**record["signs_verdict"]))
     finish(out, record, paths)
     return record
 

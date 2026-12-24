@@ -100,7 +100,14 @@ struct TestBurnView: View {
         let shown = model.results[.tune] ?? Results()
         let record = shown.record, ways = Way.all(record)
         Bench(about: record.disc.exists ? record : JSON(nil), sideWidth: 280) {
-            if ways.isEmpty { Introduction() } else { TestBurnGraphs(shown: shown) }
+            if !ways.isEmpty {
+                TestBurnGraphs(shown: shown)
+            } else if shown.tries.isEmpty {
+                Introduction()
+            } else {
+                TriesPlot(tries: shown.tries, names: model.switchNames)
+                Spacer(minLength: 0)
+            }
         } side: {
             Headline(tab: .tune, title: record.verdict.title.string, detail: record.verdict.reason.string,
                      hint: "Finds out how your drive burns one kind of disc best.", doing: progress(shown, ways))
@@ -112,6 +119,11 @@ struct TestBurnView: View {
                 }
             }
             if record.learned.exists { figures(record, ways) }
+            if let found = record.signs_verdict.title.string {
+                Rows(title: found) {
+                    Text(record.signs_verdict.reason.string ?? "").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if model.running == nil {
                 if ways.isEmpty { TestOptions() } else { Button("Test another disc") { model.results[.tune] = nil } }
             }
@@ -125,7 +137,10 @@ struct TestBurnView: View {
     }
 
     private func progress(_ shown: Results, _ ways: [Way]) -> String? {
-        guard !ways.isEmpty else { return shown.stage == "erase" ? "Erasing all of the disc" : "Getting ready" }
+        guard !ways.isEmpty else {
+            if shown.stage == "switches" { return "Finding out what the hidden switches do, before anything is burned" }
+            return shown.stage == "erase" ? "Erasing all of the disc" : "Getting ready"
+        }
         var parts: [String] = []
         if shown.stage == "count" {
             parts.append("Counting the errors in each stripe")
@@ -292,8 +307,9 @@ private struct TestOptions: View {
                     ForEach(offered, id: \.x) { speed in Toggle("\(speed.x.short)x", isOn: compares(speed.x)) }
                 }
                 if model.hasSwitches {
-                    Toggle("The drive’s own switches too", isOn: $model.testPlan.triesSwitches)
-                        .help("This drive has burn switches that its maker does not document. The test then shows what each of them does.")
+                    Toggle("With HyperTuning and the like", isOn: $model.testPlan.triesSwitches)
+                        .help("Burns some of the stripes with each of the drive’s burn switches on, to see which of them help. "
+                              + "Your drive has a list of them.")
                 }
             }
             Text(model.canTest ? "Takes about \(max(model.minutesToTest, 5)) minutes"

@@ -122,6 +122,7 @@ def cmd_settings(args, out):
     about["so_far"] = so_far(drive.name, sum(s.bit for s in switches.SWITCHES
                                              if s.key in [there["key"] for there in about["switches"]]))
     about["not_known"] = [{**s, "text": explore.in_words(s)} for s in about["not_known"]]
+    about["keeps_some"] = makers.has_some(drive.vendor)
     out.event("settings", about=about)
     if args.identify:
         finish(out, record, paths)

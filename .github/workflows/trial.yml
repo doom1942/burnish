@@ -1,0 +1,30 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: pictures of the app while it is being changed. Removed before merging.
+name: trial
+on:
+  push:
+    branches: [sharing]
+permissions:
+  contents: read
+concurrency:
+  group: trial-sharing
+  cancel-in-progress: true
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sw_vers; set -o pipefail; time make app-test 2>&1 | tail -150
+      - if: always()
+        run: |
+          show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/tour/0* build/tour/7h1* build/tour/8a* build/tour/8j* build/tour/8l* \
+              build/tour-disc/4* build/tour-disc/5* build/tour-disc/6* build/tour-disc/9* build/tour-disc/a[5-9]* build/tour-disc/c\ *; do
+            sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
+            show "macos-26-$(basename "$(dirname "$f")")-$(basename "$f")" picture.jpg
+          done

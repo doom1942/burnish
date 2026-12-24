@@ -258,6 +258,17 @@ class TestTellingApart(test_forge.Small):
         self.assertEqual(signs.known(DRIVE), {"a": {"is": "hypertuning", "why": "Yes."},
                                               "b": {"is": None, "why": "Still none."}})
 
+    def test_no_two_can_be_the_same(self):
+        self.use(BURNISH_RESULTS=self.folder)
+        sure, none = {"is": "hypertuning", "why": "It took longer."}, {"is": None, "why": "Nothing."}
+        signs.remember(DRIVE, {"a": sure, "b": none, "c": none})
+        signs.remember(DRIVE, {"a": none, "b": sure, "c": none})            # the later one counts
+        self.assertEqual({key: sign["is"] for key, sign in signs.known(DRIVE).items()},
+                         {"a": None, "b": "hypertuning", "c": None})
+        theirs = {"a": sure, "c": {"is": "overspeed", "why": "Yes."}}
+        with mock.patch.object(signs, "_from_others", return_value=theirs):
+            self.assertEqual(signs.names(DRIVE), {"b": "HyperTuning", "c": "OverSpeed"})
+
     def test_auto_finds_out_with_the_first_blank_disc(self):
         self.put_in("dvd+r")
         with mock.patch.multiple(auto, SHORTEST=4096):
@@ -455,7 +466,7 @@ class TestSectors(WithDisc):
         told = json.loads(out.splitlines()[-1])
         self.assertEqual((code, told["event"], told["first"], told["count"], told["size"]), (0, "sectors", 16, 2, 2048))
         self.assertEqual((len(told["lines"]), told["file"]), (128, None))
-        self.assertIn("CD001", told["lines"][0])
+        self.assertIn("BEA01", told["lines"][0])
 
     def test_in_a_file(self):
         path = os.path.join(self.folder, "sectors.bin")

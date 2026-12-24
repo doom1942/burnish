@@ -43,6 +43,7 @@ enum Tour {
         guard await wait(seconds: 20, until: { window?.isVisible ?? false }) else { return ["there is no window"] }
         model.show(.burn)
         await picture("0 at first", folder)
+        failures += await aboutDrive(folder)
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
@@ -105,9 +106,11 @@ enum Tour {
         if let image {
             failures += await burning(image, folder)
             failures += await copying(image, folder)
+            failures += await sector(folder)
             failures += await testBurn(folder)
             failures += await warmthTest(folder)
             failures += await strategies(folder)
+            failures += await closing(folder)
             failures += await burningFiles(folder)
         }
         failures += await sharing(folder)
@@ -155,6 +158,54 @@ enum Tour {
         if await wait(seconds: 180, until: { AppModel.shared.running == nil }) { return [] }
         AppModel.shared.stop()
         return ["\(what) did not finish"]
+    }
+
+    /// What the drive says about itself. This one is a Plextor, which also keeps settings of its own.
+    private static func aboutDrive(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .drive
+        guard await wait(seconds: 30, until: { model.about.exists && !model.isAskingDrive }) else {
+            return ["the drive said nothing about itself: \(model.driveProblem ?? "no reason")"]
+        }
+        await picture("0a your drive", folder)
+        var failures = model.about.made_by.string == "Plextor" ? [] : ["it does not know who made the drive"]
+        model.change("powerec", to: "off")
+        let isChanged = await wait(seconds: 30) {
+            let kept = model.aboutWhenFree.settings.array.first { $0.key.string == "powerec" }
+            return kept?.now.string == "off" && !model.isAskingDrive
+        }
+        if !isChanged { failures.append("PoweRec was not turned off") }
+        await picture("0b your drive, PoweRec off", folder)
+        return failures
+    }
+
+    /// Looks into one of the sectors that were burned.
+    private static func sector(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .sectors
+        _ = await wait(seconds: 30) { model.sectors.exists && !model.isReadingSector }
+        model.readSector(100_000)
+        _ = await wait(seconds: 30) { model.sectors.first.int == 100_000 }
+        await picture("7h1 a sector", folder)
+        let told = model.sectors
+        if told.lines.array.count == 128, told.file.path.exists { return [] }
+        return ["a sector could not be looked at: \(model.sectorProblem ?? "it says too little")"]
+    }
+
+    /// Closes a disc that was left open. The simulated drive takes it for one if there is a file with this name.
+    private static func closing(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("disc.open").path, contents: nil)
+        model.tab = .burn
+        model.results[.burn] = nil
+        model.plan.forgetDisc()
+        model.lookAtDisc()
+        guard await wait(seconds: 30, until: { model.plan.target.is_open.bool }) else { return ["the disc does not seem to be open"] }
+        await picture("8j1 a disc that was left open", folder)
+        model.closeDisc()
+        let failures = await finish("closing the disc")
+        await picture("8j2 closed", folder)
+        return model.results[.burn]?.closed == true ? failures : failures + ["the disc was not closed"]
     }
 
     /// Erases the disc, checks it, burns an image on it, and lets it be compared and scanned.

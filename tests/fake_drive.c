@@ -64,7 +64,7 @@
  * What was burned how is kept in a file ending in .how.
  * FAKE_SIGNS says what burn switches A, B and C do, with a letter for each: h is HyperTuning, which takes the
  * laser longer to set, o is Online HyperTuning, which stops a burn now and then, and s is OverSpeed, which offers
- * a faster speed. Any other letter is a switch that does nothing.
+ * a faster speed. Any other letter is a switch that does nothing. FAKE_LASER_PACE is like FAKE_PACE, only for that.
  * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_KEPT names a file where a drive keeps its region, and a Plextor or a Pioneer its own settings.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
@@ -191,14 +191,15 @@ static int never_answers(uint32_t lba) {
     return fault("slow") && lba >= start && lba < start + 32;
 }
 
-/* Sleeps for as long as a real drive would take, divided by FAKE_PACE. */
-static void take_time(double seconds) {
+/* Sleeps for as long as a real drive would take, divided by FAKE_PACE or whatever else the pace is. */
+static void take_time_at(const char *pace, double seconds) {
     static double owed;
-    const char *pace = getenv("FAKE_PACE");
     if (!pace) return;
     owed += seconds / atof(pace);
     if (owed > 0.0005) { usleep((useconds_t)(owed * 1e6)); owed = 0; }
 }
+
+static void take_time(double seconds) { take_time_at(getenv("FAKE_PACE"), seconds); }
 
 /* What it does by itself after saying yes, such as erasing. */
 static double busy_from, busy_until;
@@ -393,6 +394,8 @@ static int settings_command(const uint8_t *c, const uint8_t *d, size_t cap, uint
         else put16(r, (uint32_t)*len - 2);
         return 0;
     }
+    case 0x5C: put16(r, 10); put32(r + 4, 1048576); put32(r + 8, 1048576);
+        *len = 12; *asked = c[7] << 8 | c[8]; return 0;
     case 0x15: case 0x55: {                               /* MODE SELECT */
         size_t head = c[0] == 0x15 ? 4 : 8;
         if (cap == head + 16 && d[head] == 0x30 && made_by("")) {
@@ -425,7 +428,8 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         return 0;
     case 0x1E: return 0;                                  /* lock */
     case 0x54:                                            /* set the laser. A real one takes 12 to 30 seconds */
-        if (getenv("FAKE_SIGNS")) take_time(does('h') ? 31 : 12);
+        if (getenv("FAKE_SIGNS"))
+            take_time_at(getenv(getenv("FAKE_LASER_PACE") ? "FAKE_LASER_PACE" : "FAKE_PACE"), does('h') ? 31 : 12);
         return 0;
     case 0x35:                                            /* flush. Written in one go, that also finishes the disc */
         if (!plus_r && profile() != 0x1A && burn.reserved && burn.next >= burn.reserved) {

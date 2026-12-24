@@ -298,11 +298,18 @@ def keep(drive_name, where=None, **more):
 
 def remember(drive_name, found, where=None):
     """Keep what a test has found about the switches. What was certain before stays, unless this is certain too."""
-    before = notes(drive_name, where).get("signs") or {}
-    merged = {**before, **{key: sign for key, sign in found.items()
-                           if sign["is"] or not (before.get(key) or {}).get("is")}}
+    merged = _together(notes(drive_name, where).get("signs") or {}, found)
     keep(drive_name, where, signs=merged)
     return merged
+
+
+def _together(before, found):
+    """What two of these say. If both are certain, `found` counts, and no two switches can be the same thing."""
+    sure = {key: sign for key, sign in found.items() if sign["is"]}
+    taken = {sign["is"] for sign in sure.values()}
+    before = {key: sign for key, sign in before.items() if sign["is"] not in taken}
+    return {**before, **{key: sign for key, sign in found.items()
+                         if key in sure or not (before.get(key) or {}).get("is")}}
 
 
 def saw_it_blink(drive_name, key, where=None):
@@ -315,8 +322,7 @@ def saw_it_blink(drive_name, key, where=None):
 def known(drive_name, where=None):
     """What is known about the switches of this drive: {key: {"is", "why"}}. What it has shown itself comes first,
     and then what the same model has shown others."""
-    theirs, mine = _from_others(drive_name), notes(drive_name, where).get("signs") or {}
-    return {**theirs, **{key: sign for key, sign in mine.items() if sign["is"] or key not in theirs}}
+    return _together(_from_others(drive_name), notes(drive_name, where).get("signs") or {})
 
 
 def _from_others(drive_name):

@@ -245,11 +245,26 @@ struct DatabaseView: View {
             return disc + [speed, score, number(row["burns"])]
         case .drives:
             let warm = row.warm_up.exists ? (row.warm_up.helps.bool ? "helps" : "does not help") : "not tested"
-            return [drive, row["counts"].string ?? "no known command", works(row.works["Jitter"]), warm, number(row.checks)]
+            return [drive, row["counts"].string ?? "no known command", works(row.works["Jitter"]), warm, switches(row),
+                    number(row.checks)]
         }
     }
 
+    /// What the hidden switches of a drive have turned out to be: "HyperTuning and OverSpeed".
+    private func switches(_ row: JSON) -> String {
+        let keys = ["a", "b", "c"], has = row.switches.array.compactMap(\.string)
+        let names = ["hypertuning": "HyperTuning", "online-hypertuning": "Online HyperTuning", "overspeed": "OverSpeed"]
+        let found = keys.compactMap { names[row.signs[$0]["is"].string ?? ""] }
+        if !found.isEmpty { return found.listed }
+        return !row.asked.exists ? "not known" : has.contains(where: keys.contains) ? "not named yet" : "none"
+    }
+
     private func help(_ row: JSON) -> String {
+        if page == .drives {
+            let maker = row.made_by.string.map { "Made by \($0)" }, unknown = row.not_known.array.compactMap(\.string)
+            let left = unknown.isEmpty ? nil : "Settings that nobody can explain: \(unknown.joined(separator: "; "))"
+            return [maker, left].compactMap { $0 }.joined(separator: "\n")
+        }
         let more = row.options.array.dropFirst().compactMap { way -> String? in
             guard let name = way.name.string, let extra = way.more.int else { return nil }
             return extra > 0 ? "\(name): \(extra)% more errors to expect" : "\(name): about as many errors"
@@ -273,11 +288,12 @@ struct DatabaseView: View {
     @ViewBuilder private func table(_ lines: [Line]) -> some View {
         if page == .drives {
             Table(lines) {
-                TableColumn("Drive") { cell($0, 0) }.width(min: 180, ideal: 260)
-                TableColumn("Error counts by") { cell($0, 1) }.width(min: 100, ideal: 160)
-                TableColumn("Jitter") { cell($0, 2) }.width(min: 80, ideal: 120)
-                TableColumn("Warming up") { cell($0, 3) }.width(min: 80, ideal: 120)
-                TableColumn("Checks") { cell($0, 4) }.width(60)
+                TableColumn("Drive") { cell($0, 0) }.width(min: 180, ideal: 240)
+                TableColumn("Error counts by") { cell($0, 1) }.width(min: 100, ideal: 130)
+                TableColumn("Jitter") { cell($0, 2) }.width(min: 70, ideal: 90)
+                TableColumn("Warming up") { cell($0, 3) }.width(min: 80, ideal: 100)
+                TableColumn("Hidden switches") { cell($0, 4) }.width(min: 110, ideal: 240)
+                TableColumn("Checks") { cell($0, 5) }.width(50)
             }
         } else {
             Table(lines) {

@@ -9,6 +9,7 @@ import Combine
 enum Job: Equatable {
     case setUp, burn, count, compare, copy
     case copyOver               // to an image that goes on another disc
+    case switches               // finding out what the hidden ones of the drive do
     case tool(Tab)              // something with a window of its own
 }
 
@@ -170,6 +171,7 @@ extension AppModel {
             page.note = "A blank disc to burn something on it will do as well, and so will any other one, to see how good it is."
         }
         page.others = [Deed("Open the drive", isOn: !ejecting) { self.eject() }]
+        page.rows = [Deed("See what Burnish knows about your drive") { self.show(.drive) }]
         return page
     }
 
@@ -207,6 +209,7 @@ extension AppModel {
             page.note = "Burnish does not know this drive yet, so the first disc also shows it how the drive burns. Setting it up "
                 + "with a DVD-RW first makes that one better."
         }
+        if auto.tells_apart.bool { page.rows.append(Deed("Find out what its hidden switches do") { self.tellApart() }) }
         if auto.does.string == "set up" {
             page.rows.append(Deed("Get to know the drive again") { self.askToSetUp() })
         }
@@ -234,8 +237,10 @@ extension AppModel {
             if let count = about["count"].int { parts.append(count == 1 ? "1 file" : "\(count.formatted()) files") }
             if about.video.bool { parts.append("DVD-Video") }
             let said = parts.joined(separator: ", "), warm: Double = auto.warm_up.double ?? 0
-            let first = warm > 0 ? "warms the drive up, burns it" : "burns it", minutes = minutesToBurn(size, auto)
-            page.text = "\(said). Burnish \(first), compares every byte and counts the errors. That takes about \(minutes) minutes."
+            var does = auto.will_tell_apart.bool ? ["finds out what the hidden switches of your drive do"] : []
+            if warm > 0 { does.append("warms the drive up") }
+            does += ["burns it", "compares every byte", "counts the errors"]
+            page.text = "\(said). Burnish \(does.listed). That takes about \(minutesToBurn(size, auto)) minutes."
             page.warning = replaces ? "What is on the disc now will be lost." : ""
             if plan.isTooBig {
                 page.warning = "There is only room for \(Plot.size(Double(page.sectors))) on this disc."
@@ -290,10 +295,11 @@ extension AppModel {
 
     /// What can be done with any disc that has something on it.
     private var rowsForFullDisc: [Deed] {
-        [Deed("Count the errors") { self.countErrors() },
-         Deed("Compare with an image…") { self.chooseToCompare() },
-         Deed("Copy to an image on your Mac…") { self.askWhereToCopy() },
-         Deed("Copy to a new disc") { self.copyToAnotherDisc() }]
+        let closing = Deed("Close it, so that other players can read it…") { self.askToClose() }
+        return [Deed("Count the errors") { self.countErrors() },
+                Deed("Compare with an image…") { self.chooseToCompare() },
+                Deed("Copy to an image on your Mac…") { self.askWhereToCopy() },
+                Deed("Copy to a new disc") { self.copyToAnotherDisc() }] + (plan.target.is_open.bool ? [closing] : [])
     }
 
     private var takingOut: Deed { Deed("Eject", isOn: !ejecting) { self.takeOut() } }
@@ -315,7 +321,8 @@ extension AppModel {
         let share = size / Double(max(roomOnDisc, 1)), full = auto.full
         let warm: Double = auto.warm_up.double ?? 0, write: Double = full.write.double ?? 15
         let compare: Double = full.verify.double ?? 10, count: Double = full.quality.double ?? 4
-        let all = warm + share * (write + compare) + count
+        let before: Double = auto.will_tell_apart.bool ? 5 : 0
+        let all = before + warm + share * (write + compare) + count
         return max(5, Int((all / 5).rounded()) * 5)
     }
 
@@ -337,9 +344,14 @@ extension AppModel {
         switch job {
         case .setUp?: progressOfSetUp(&page, shown)
         case .burn?: progressOfBurn(&page, running, shown)
+        case .switches?:
+            page.title = "Finding out what the switches do"
+            page.text = "Burnish turns each of them on and off, and watches how the drive gets ready to burn. Nothing is burned, so "
+                + "the disc stays blank. \(timeLeft(5 * (1 - shown.share)))"
+            page.face.burned = 0
         case .tool(let tab)?:
-            let isErasing = shown.stage == "erase" && !shown.record.exists
-            page.title = isErasing ? "Erasing the disc" : running.rawValue
+            let names = ["erase": "Erasing the disc", "close": "Closing the disc"]
+            page.title = (shown.record.exists ? nil : names[shown.stage]) ?? running.rawValue
             page.text = shown.share > 0 ? "\(percent(shown.share)) done." : "Getting ready."
             page.rows = [Deed("Show it") { self.show(self.running ?? tab) }]
             if running == .tune { rings(&page, shown) } else { progressOnDisc(&page, running, shown) }
@@ -358,7 +370,8 @@ extension AppModel {
         "cold": "Burn it with the drive cold", "warm": "Burn it again with the drive warm", "erase": "Erase all of it",
         "count": "Count the errors in every ring", "clear": "Erase it again, ready to use"]
     private static let burnNames = [
-        "warm": "Warm the drive up", "write": "Burn it", "verify": "Compare every byte", "quality": "Count the errors"]
+        "switches": "Find out what the hidden switches do", "warm": "Warm the drive up", "write": "Burn it",
+        "verify": "Compare every byte", "quality": "Count the errors"]
 
     /// The steps that the tool has announced, with the one that it is at.
     private func steps(_ shown: Results, at now: String, share: Double, _ names: [String: String]) -> [Page.Step] {
@@ -388,10 +401,11 @@ extension AppModel {
 
     private func progressOfBurn(_ page: inout Page, _ running: Tab, _ shown: Results) {
         let burn = results[.burn] ?? Results()
-        let now = running == .compare ? "verify" : running == .quality ? "quality" : shown.stage == "warm" ? "warm" : "write"
+        let isBefore = ["switches", "warm"].contains(shown.stage)
+        let now = running == .compare ? "verify" : running == .quality ? "quality" : isBefore ? shown.stage : "write"
         page.about = "\(whatToBurn) on a \(plan.kind)"
-        page.title = ["warm": "Warming the drive up", "write": "Burning", "verify": "Comparing every byte",
-                      "quality": "Counting the errors"][now] ?? ""
+        page.title = ["switches": "Finding out what the switches do", "warm": "Warming the drive up", "write": "Burning",
+                      "verify": "Comparing every byte", "quality": "Counting the errors"][now] ?? ""
         guard burn.plan.exists else {
             page.title = "Getting ready"
             page.text = "The disc is taken from macOS first."
@@ -544,6 +558,7 @@ extension AppModel {
         case .count: return pageAfterCount()
         case .compare: return pageAfterReading(.compare)
         case .copy, .copyOver: return pageAfterReading(.copy)
+        case .switches: return pageAfterTellingApart()
         case .tool: return nil
         }
     }
@@ -599,7 +614,8 @@ extension AppModel {
             let before = shown.plan.before.array.compactMap(\.double)
             if !before.isEmpty { page.scores = Array((before + [score]).suffix(6)) }
         }
-        if let lesson = record.auto.lesson.string { page.lesson = (title: "What this disc taught it", text: lesson) }
+        let lessons = [record.auto.lesson.string, shown.signs.verdict.title.string?.sentence].compactMap { $0 }
+        if !lessons.isEmpty { page.lesson = (title: "What this disc taught it", text: lessons.joined(separator: " ")) }
         page.main = Deed("Burn another copy") { self.burnAnother() }
         page.rows = rowsAboutResult(.quality, results[.quality]?.report == nil ? nil : shown)
 
@@ -630,12 +646,29 @@ extension AppModel {
         page.lesson = (title: "What this disc taught it",
                        text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")")
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
+        if hasUnnamedSwitches {
+            page.note += " That disc also shows which of the drive’s hidden switches is HyperTuning, before anything is burned on it."
+        }
         page.main = takingOut
         page.others = [Deed("Use this disc") { self.forgetJob() }]
         page.rows = rowsAboutResult(.tune, shown)
         page.sectors = max(shown.end, 1)            // the test fills the disc
         page.face.burned = 0
         rings(&page, shown)
+        return page
+    }
+
+    private func pageAfterTellingApart() -> Page? {
+        guard let shown = results[.drive] else { return nil }
+        let verdict = shown.record.verdict
+        guard verdict.exists else { return shown.problem.map { failure($0, shown) } }
+        var page = pageAfter(shown)
+        page.face.burned = 0
+        page.about = "Blank \(Medium.name(shown.record.disc.type.string ?? "disc")) in your \(drive?.name ?? "drive")"
+        page.title = verdict.title.string ?? ""
+        page.text = verdict.reason.string ?? ""
+        page.main = Deed("Use this disc") { self.forgetJob() }
+        page.rows = [Deed("See what the drive did") { self.show(.drive) }]
         return page
     }
 

@@ -49,7 +49,17 @@ struct AutoView: View {
             default: ReadingGraphs(shown: shown)
             }
         } else {
+            if !tries.isEmpty { TriesPlot(tries: tries, names: model.switchNames) }
             disc(page)
+        }
+    }
+
+    /// What the drive did with each of its hidden switches on, for a job that has nothing else to show yet.
+    private var tries: [JSON] {
+        switch model.job {
+        case .burn: return model.results[.burn]?.tries ?? []
+        case .switches: return model.results[.drive]?.tries ?? []
+        default: return []
         }
     }
 

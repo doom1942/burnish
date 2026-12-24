@@ -44,7 +44,7 @@ inbox=$!
 # A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
 # have shared comes from a file
 MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
-    FAKE_DISC_FILE=$root/build/tour/disc BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
+    FAKE_DISC_FILE=$root/build/tour/disc FAKE_KEPT=$root/build/tour/kept BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
     BURNISH_DATABASE=file://$root/tests/replies/database.json BURNISH_COLLECTOR=http://127.0.0.1:8425/results \
     "$app/Contents/MacOS/Burnish"
 # The one of PitGlyph, a full scan, one that was stopped, a quick one, one after the burn, and one that was cut
@@ -60,18 +60,20 @@ diff -r build/tour/files build/tour/mounted/files
 cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
-# The drive check, the test burn and the burn that was scanned were shared. Nothing else says anything to others
+# The drive check, the test burn, the burn that was scanned and what the drive says about itself were shared. Nothing
+# else says anything to others
 grep -ho '"test": "[a-z]*"' build/tour/sent/*.json
-test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 3
+test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 4
 
-# Auto: a DVD-RW to get to know the drive with, and then one blank DVD+R after the other
+# Auto: a DVD-RW to get to know the drive with, and then one blank DVD+R after the other. The hidden switches of this
+# drive do what a Lite-On calls HyperTuning, Online HyperTuning and OverSpeed, in that order
 rm -rf build/tour-disc
 mkdir -p build/tour-disc/files
 film="build/tour-disc/Holiday film.iso"
 for n in 1 2 3 4; do head -c 155000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
 hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
 MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns \
-    FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
+    FAKE_SIGNS=hos FAKE_LASER_PACE=8 FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
     BURNISH_TOUR_IMAGE="$root/$film" BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
 for n in 2 3; do head -c "$(stat -f %z "$film")" "build/tour-disc/disc.$n" | cmp - "$film"; done
 rm -rf build/tour-disc/disc* build/tour-disc/files "$film"

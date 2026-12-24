@@ -526,6 +526,8 @@ def _what_it_is(said):
         name = statistics.mode(names)
         if 2 * names.count(name) > len(names):          # and not when it is anyone's guess
             agreed[key] = {"is": name, "drives": names.count(name)}
+    agreed = {key: sign for key, sign in agreed.items() if all(             # no two of them can be the same thing
+        sign["drives"] > other["drives"] for at, other in agreed.items() if at != key and other["is"] == sign["is"])}
     has = [key for key in newest["switches"].split(",") if key]
     pages = {number: (bytes(size), bytes.fromhex(mask).ljust(size, b"\0")) for number, size, mask in newest["pages"]}
     return {**{k: newest[k] for k in ("made_by", "buffer_kb", "burns", "features", "pages")},

@@ -32,7 +32,9 @@ struct Workbench: View {
         case .quality: QualityView()
         case .benchmark: BenchmarkView()
         case .surface: SurfaceView()
+        case .sectors: SectorsView()
         case .info: InfoView()
+        case .drive: DriveView()
         case .check: CheckView()
         case .tune: TestBurnView()
         case .warmth: WarmthView()
@@ -52,6 +54,7 @@ private struct Sidebar: View {
         VStack(spacing: 0) {
             List(selection: Binding<Entry?>(get: { Entry(model.tab) }, set: { if let entry = $0 { open(entry) } })) {
                 row(.auto)
+                row(.drive)
                 ForEach(Entry.parts, id: \.name) { part in
                     Section(part.name) { ForEach(part.entries) { row($0) } }
                 }
@@ -142,8 +145,8 @@ struct Choices: View {
     }
 }
 
-/// What can be done at the moment: all the discs in the simple view, and Start or Stop in the advanced one. Some of its
-/// screens have nothing to start, and Auto has its buttons next to what it says, so there is only Stop for them.
+/// What can be done at the moment: all the discs in the simple view, and Start or Stop in the advanced one. For screens
+/// that have their own buttons there is only Stop.
 struct MainButton: View {
     @ObservedObject private var model = AppModel.shared
 
@@ -155,7 +158,7 @@ struct MainButton: View {
                     .labelStyle(.titleAndIcon)
             }
             .help(isOpen ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
-        } else if model.running != nil || [.auto, .learned, .database, .saved].contains(model.tab) {
+        } else if model.running != nil || Tab.withoutStart.contains(model.tab) {
             Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
                 .disabled(!model.canStop)
                 .help(model.isWriting ? "Stop. The disc cannot be read after that"
@@ -359,7 +362,8 @@ struct Headline: View {
         if let doing { return doing }
         let stages = ["seek": "Seeking", "jitter": "Measuring jitter", "files": "Finding the files on the bad spots",
                       "erase": "Erasing", "prepare": "Getting the laser ready", "close": "Closing the disc",
-                      "count": "Counting the errors so far", "warm": "Warming the drive up"]
+                      "count": "Counting the errors so far", "warm": "Warming the drive up",
+                      "switches": "Finding out what the hidden switches do"]
         let left = shown.now.remaining_s.double.map { $0 >= 90 ? "\(Int(($0 / 60).rounded())) min left" : "\(Int($0)) s left" }
         guard let sector = shown.now.sector.double, stages[shown.stage] == nil else {
             let doing = stages[shown.stage] ?? "Getting ready"

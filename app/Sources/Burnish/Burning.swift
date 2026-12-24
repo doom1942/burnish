@@ -288,7 +288,7 @@ extension AppModel {
 
     /// Asks the drive about the disc in it. This leaves the disc mounted.
     func lookAtDisc() {
-        guard running == nil, disc != nil, plan.disc == nil, plan.silence == nil, !plan.isLooking else { return }
+        guard running == nil, disc != nil, plan.disc == nil, plan.silence == nil, !plan.isLooking, !isAskingDrive else { return }
         plan.isLooking = true
         let which = plan.discsSeen
         quietly(["info", driveID, "--shared"], onEvent: { [weak self] event in
@@ -296,6 +296,7 @@ extension AppModel {
             if event.event.string == "info" {
                 self.plan.disc = event
                 self.plan.speed = event.known.exists ? BurnPlan.best : 0
+                self.plan.switches = self.switchesAlwaysOn
                 self.plan.layerBreak = 0
                 self.noticeBlankDisc()
             }
@@ -303,7 +304,8 @@ extension AppModel {
         }, onEnd: { [weak self] in
             guard let self else { return }
             self.plan.isLooking = false
-            if self.plan.discsSeen != which { self.lookAtDisc() }
+            if self.plan.discsSeen != which { return self.lookAtDisc() }
+            if self.about.drive.string != self.drive?.fullName { self.lookAtDrive() }
         })
     }
 
@@ -402,6 +404,22 @@ extension AppModel {
         launch(.burn, ["erase", driveID, "--yes", "--unmount", "--type", whole ? "full" : "quick"], saying: "Erase started")
     }
 
+    /// For a disc that some program burned something on and never finished.
+    func askToClose() {
+        let alert = NSAlert()
+        alert.messageText = "Close this \(plan.kind)?"
+        alert.informativeText = "Some program burned something on it and left it open, so other drives and players may not read it. "
+            + "Closing takes a few minutes. Nothing can be added to the disc after that."
+        alert.addButton(withTitle: "Close the Disc")
+        alert.addButton(withTitle: "Cancel")
+        makeDeliberate(alert.buttons[0])
+        if alert.runModal() == .alertFirstButtonReturn { closeDisc() }
+    }
+
+    func closeDisc() {
+        launch(.burn, ["close", driveID, "--yes", "--unmount"], saying: "Closing the disc")
+    }
+
     /// For what cannot be undone, pressing Return is not enough.
     func makeDeliberate(_ button: NSButton) {
         button.hasDestructiveAction = true
@@ -470,6 +488,7 @@ struct BurnView: View {
 
     private func title(_ shown: Results) -> String? {
         if shown.erased { return "Erased" }
+        if shown.closed { return "Closed" }
         if shown.made != nil { return "Image made" }
         guard shown.record.burn.exists else { return nil }
         return shown.record.stopped.exists ? "Not finished" : shown.record.simulated.bool ? "Tested" : "Burned"
@@ -477,6 +496,7 @@ struct BurnView: View {
 
     private func detail(_ shown: Results) -> String? {
         if shown.erased { return "The disc is blank." }
+        if shown.closed { return "Other drives and players can read it now." }
         return shown.made != nil ? "You can burn it now or later." : shown.record.summary.string
     }
 
@@ -597,6 +617,10 @@ private struct DiscBox: View {
                         .help("Shows who really made the disc, which can be another company than the one on the box")
                 }
                 if plan.target.erasable.bool, plan.target.replaces.bool { Button("Erase…") { model.askToErase() } }
+            }
+            if model.disc != nil, plan.target.is_open.bool {
+                Text("It was never closed, so other players may not read it.").foregroundStyle(.secondary)
+                Button("Close it…") { model.askToClose() }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -747,8 +771,12 @@ private struct BurnOptions: View {
                 }
             }
             if model.hasSwitches {
-                Text("The drive’s own switches").foregroundStyle(.secondary).padding(.top, 4)
-                    .help("Settings that this drive has, but that its maker does not document. They are put back after the burn.")
+                HStack {
+                    Text("Of this drive").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("What are these?") { model.tab = .drive }.buttonStyle(.link)
+                }
+                .padding(.top, 4)
                 ForEach(Array((model.plan.disc?.info.switches.array ?? []).enumerated()), id: \.offset) { _, item in
                     Toggle(item.name.string ?? "", isOn: has(item.key.string ?? "")).help(item.text.string ?? "")
                 }

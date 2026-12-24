@@ -70,7 +70,7 @@ extension AppModel {
     func burnByItself(erasing: Bool, _ more: [String] = []) {
         guard let contents = contents() else { return }
         launch(.burn, ["auto", driveID] + contents + ["--yes", "--unmount", "--out-dir", Core.folder.path]
-               + (erasing ? ["--erase"] : []) + more, saying: "Burn started", for: .burn)
+               + (erasing ? ["--erase"] : []) + wishesForAuto + more, saying: "Burn started", for: .burn)
     }
 
     /// The same again on another disc.

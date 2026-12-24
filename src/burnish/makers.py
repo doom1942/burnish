@@ -179,12 +179,16 @@ def _pioneer(session):
 
 # --------------------------------------------------------------------------
 
+def has_some(vendor):
+    """Whether drives with this name have settings that they keep."""
+    return vendor.strip().upper() in ("PLEXTOR", "PIONEER")
+
+
 def settings(session, vendor):
     """The settings of this drive that can be changed and that the burn switches do not cover."""
-    maker = vendor.strip().upper()
-    find = {"PLEXTOR": _plextor, "PIONEER": _pioneer}.get(maker)
-    if not find or session.shared:                      # macOS has no way to ask for these on behalf of others
+    if not has_some(vendor) or session.shared:          # macOS has no way to ask for these on behalf of others
         return []
+    find = _plextor if vendor.strip().upper() == "PLEXTOR" else _pioneer
     found = []
     with contextlib.suppress(DriveError):
         for setting in find(session):
