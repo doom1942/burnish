@@ -19,8 +19,10 @@ Fixes go into the newest release only.
 
 - It runs as you, never as root, and installs nothing in the background. The one
   exception is `burn --with growisofs`, which uses `sudo` and says so.
-- It sends commands straight to optical drives. Only burns, test burns and warm-up tests write
-  and erase, and the app asks before each of them. The command line needs `--yes`.
+- It sends commands straight to optical drives. Only burning, erasing and the tests that burn a
+  disc change anything. In the app, each of them takes a button that says so, and a second question
+  if there is something on the disc. The command line needs `--yes`, and `--erase` to replace what is
+  on a disc.
 - It goes online for two things. Once a day, the app fetches the
   [disc database](docs/database.md) from GitHub, unless you turn that off under Disc database.
   Check for Updates asks GitHub for the newest version number. Neither sends anything about you.

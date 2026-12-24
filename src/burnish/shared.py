@@ -52,8 +52,14 @@ def _score(stats):
     return round(100 * (stats["first"]["average"] / stats["first"]["limit"] + stats["second"]["average"]), 1)
 
 
+def _in_parts(record):
+    """Whether a burn had parts at different speeds and was scanned. It then says as much as a test burn,
+    so it is shared as one."""
+    return record["test"] == "burn" and len({s["way"] for s in record.get("stripes") or ()}) > 1
+
+
 def _of_test_burn(record):
-    return {"sectors": record["end"], "failed": record.get("failed"),
+    return {"sectors": record.get("room") or record["end"], "failed": record.get("failed"),
             "ways": [[w["x"], ",".join(w["switches"])] for w in record["ways"]],
             # which way, where on the disc in thousandths, the error score and the real speed in tenths of an x
             "stripes": [[s["way"], round(1000 * s["at"]), round(s["score"]), round(10 * (s.get("real_x") or 0))]
@@ -99,19 +105,21 @@ def contents(path):
     record, _data = report.load(path)
     if record["test"] not in KINDS:
         raise DriveError("only test burns, warm-up tests, burns and drive checks can be shared")
-    name, pick = KINDS[record["test"]]
+    parts = _in_parts(record)
+    name, pick = ("burn in parts", _of_test_burn) if parts else KINDS[record["test"]]
     disc = record.get("disc") or {}
-    data = {"burnish": VERSION, "test": record["test"], "date": record["date"][:10], "drive": record["drive"]}
+    data = {"burnish": VERSION, "test": "tune" if parts else record["test"], "date": record["date"][:10],
+            "drive": record["drive"]}
     if disc.get("type"):
         data.update(disc=mmc.short_name(disc["type"]), code=disc.get("manufacturer_code"))
     try:
-        data.update(pick(record, os.path.dirname(path)) if record["test"] == "burn" else pick(record))
+        data.update(pick(record, os.path.dirname(path)) if data["test"] == "burn" else pick(record))
     except (LookupError, TypeError) as e:
         raise DriveError("this result comes from an older version, and something is missing in it") from e
     problem = problem_with(data)
     if problem:
         raise DriveError(f"this result cannot be shared: {problem}")
-    if record["test"] in ("tune", "warmth"):
+    if data["test"] in ("tune", "warmth"):
         verdict = record.get("verdict") or learn.work_out([record])["verdict"]
         said = f"{verdict['title']}. {verdict['reason']}"
     else:
@@ -378,7 +386,7 @@ def update(only_if_old=False):
     return True
 
 
-def _others(drive_name, disc):
+def others(drive_name, disc):
     """What others have found, if this drive can do it."""
     code = (disc or {}).get("manufacturer_code")
     kind = mmc.short_name(disc["type"]) if code else None
@@ -396,10 +404,13 @@ def _others(drive_name, disc):
 
 
 def best_known(drive_name, disc):
-    """The best known way to burn this kind of disc in this drive: from someone's own test
-    burns, or else from those of others. None if there are none. "from" says which it is."""
+    """The best known way to burn this kind of disc in this drive: from someone's own burns, or
+    else from those of others. None if there are none. "from" says which it is. Burns that all had
+    the same speed say little, so then others come first."""
     mine = learn.known(drive_name, disc)
-    return {**mine, "from": "own"} if mine else _others(drive_name, disc)
+    if mine and mine["against"]:
+        return {**mine, "from": "own"}
+    return others(drive_name, disc) or (mine and {**mine, "from": "own"})
 
 
 def warm_up(drive_name):

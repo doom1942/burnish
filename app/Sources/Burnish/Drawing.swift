@@ -25,6 +25,7 @@ struct Drawing: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             guard let context = NSGraphicsContext.current?.cgContext else { return }
+            context.clip(to: bounds)                                    // from macOS 14 on, that is up to each view
             paint?(Pen(context: context), bounds.size)
         }
     }
@@ -63,6 +64,12 @@ struct Pen {
     }
 
     enum Side { case left, middle, right }
+
+    /// How wide a text would be.
+    func width(of text: String, size: CGFloat, weight: NSFont.Weight) -> Double {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        return Double(NSAttributedString(string: text, attributes: [.font: font]).size().width)
+    }
 
     /// Writes with its left, middle or right at x, and centred on y. Returns the width.
     @discardableResult

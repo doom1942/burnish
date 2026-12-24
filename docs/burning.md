@@ -1,13 +1,43 @@
 # Burning
 
+## Drop it on the disc
+
+1. **The first time, put in a DVD-RW or DVD+RW** if you have one, and press **Start**. Burnish
+   burns it in a few ways, counts the errors, and sees how your drive does it best. That takes
+   about 50 minutes. You only do it once, and the disc is empty again afterwards.
+2. **Put in a blank disc**, and drop a film, a disc image, files or folders on the window.
+3. Press **Burn**, and walk away.
+
+Burnish warms the drive up if that helps it, burns the disc, compares every byte with what it
+should be, and counts the errors. Then it says how good the disc is, and what it learned from
+it. The next disc of the same kind goes by that, whatever you burn on it. [Tuning](tuning.md#auto)
+says how that works, and what to expect.
+
+Would you rather see it all happen? Switch to **Advanced** at the top of the window. It shows the same
+burn with live graphs of the speed, the errors and the drive's buffer, and why Burnish burns it this
+way.
+
+You do not need the DVD-RW. Then the first disc has to teach it everything, and is still a
+proper disc with your files on it.
+
+If there is something on a rewritable disc, Burnish asks before it replaces that. **All discs**
+has every disc that you have burned, each at the height of its errors. Click on one to look at
+it.
+
+### A disc that is already burned
+
+Put it in, and press **Count the errors**. After a few minutes, Burnish says whether the disc is
+fine or should be copied soon. It can compare the disc with an image, copy it to an image on
+your Mac, or copy it to a new disc.
+
 ## What you can burn
 
 **Disc images**: `.iso`, `.cdr` and `.img` files, `.bin` with or without its `.cue`, `.dvd`
 files, and `.dmg` files that are not compressed. To turn a compressed one into a plain one,
 run this in Terminal: `hdiutil convert disc.dmg -format UDTO -o disc`.
 
-**Files and folders**: drop them on the Burn screen. They go straight onto the disc, so they
-need no extra room on your Mac.
+**Files and folders**: drop them on the window. They go straight onto the disc, so they need no
+extra room on your Mac.
 
 - One folder on its own becomes the disc. Several things go next to each other.
 - Every Mac, Windows PC and Linux computer can read the disc, with long names and names in
@@ -25,16 +55,16 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 ## Getting a good disc
 
 1. **Good blanks matter most.** Disc info shows who really made a disc, which can be another
-   company than the one on the box.
-2. **Find out the best speed.** The slowest one is often not it. A [test burn](tuning.md#test-burns)
-   compares them all on one disc, and Burn uses what it finds. Until then, it goes by what
-   [others have found](database.md) with the same drive and the same kind of disc.
-3. **Look at the scan.** Burnish does a quick one after each burn unless you turn it off.
-   Two to four scans fit on one graph in Results.
-4. **Compare every byte.** This is on unless you turn it off. It takes about as long as
-   reading the whole disc at full speed.
+   company than the one on the box. If a kind of disc stays over 100 whatever Burnish tries, buy
+   another kind.
+2. **Stay with one kind of disc.** What Burnish learns belongs to one kind in one drive.
+3. **Look at the errors, not at the speed.** The slowest speed is often not the best one.
 
-## The settings
+## Burn by hand
+
+**Burn by hand** in the advanced view lets you choose everything yourself.
+
+![Burn by hand: the files and folders that go on the disc, how much room they take, and every setting next to them](images/burn-by-hand.png)
 
 | Setting | |
 |---|---|
@@ -46,7 +76,7 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 | Compare every byte | Reads the disc and compares it with what was burned |
 | Eject when it is done | Opens the drive when everything is over |
 
-### Advanced
+### More settings
 
 | Setting | |
 |---|---|
@@ -67,10 +97,14 @@ A disc is always finished, so nothing can be added to it later.
 
 ## Copying a disc
 
-**Copy** makes an image of a CD, DVD or Blu-ray disc with data on it. Places that fail are
+**Copy to an image** makes one of a CD, DVD or Blu-ray disc with data on it. Places that fail are
 read again slowly, up to three times. If something still cannot be read, the image has zeros
 there, and Burnish says which files that is in. Each copy comes with a SHA-256 checksum, so
 that you can tell whether someone else has the same image.
+
+**Copy to a new disc** does the same first, then opens the drive and asks for a blank disc. The
+image takes up to 4.7 GB on your Mac until the new disc is burned, or 8.5 GB for one with two
+layers.
 
 Burnish leaves copy-protected discs alone. It cannot copy music CDs, or discs that were
 written in several goes, yet.

@@ -181,6 +181,8 @@ extension AppModel {
 
     private static let imageEndings: Set = ["iso", "cdr", "img", "bin", "cue", "dvd", "dmg", "toast", "udf"]
 
+    static func isImage(_ url: URL) -> Bool { imageEndings.contains(url.pathExtension.lowercased()) }
+
     func chooseBurnImage() {
         let panel = NSOpenPanel()
         panel.message = "Choose a disc image, such as an .iso file"
@@ -217,7 +219,7 @@ extension AppModel {
     func dropToBurn(_ urls: [URL]) -> Bool {
         let urls = urls.filter(\.isFileURL)
         guard running == nil, !urls.isEmpty else { return false }
-        if plan.source == .image, urls.count == 1, Self.imageEndings.contains(urls[0].pathExtension.lowercased()) {
+        if plan.source == .image, urls.count == 1, Self.isImage(urls[0]) {
             useBurnImage(urls[0])
         } else {
             addToBurn(urls)
@@ -243,7 +245,7 @@ extension AppModel {
     }
 
     /// The tool's arguments for what is going to be burned. Nil if nothing has been chosen.
-    private func contents() -> [String]? {
+    func contents() -> [String]? {
         if plan.source == .image { return plan.image.map { [$0.path] } }
         guard !plan.files.isEmpty else { return nil }
         var arguments = ["--files"] + (plan.ownName.map { ["--name", $0] } ?? [])
@@ -270,13 +272,22 @@ extension AppModel {
                 self.plan.disc = event
                 self.plan.speed = event.known.exists ? BurnPlan.best : 0
                 self.plan.layerBreak = 0
+                self.noticeBlankDisc()
             }
             if event.event.string == "error" { self.plan.silence = event.message.string }
         }, onEnd: { [weak self] in
             guard let self else { return }
             self.plan.isLooking = false
-            if self.plan.discsSeen != which, Tab.burning.contains(self.tab) { self.lookAtDisc() }
+            if self.plan.discsSeen != which { self.lookAtDisc() }
         })
+    }
+
+    /// A blank disc cannot be the one that something was burned on or read from, so that is no longer shown.
+    private func noticeBlankDisc() {
+        let place: Tab? = job == .burn ? .burn : job == .count ? .quality : job == .compare ? .compare : job == .copy ? .copy : nil
+        guard let place, results[place]?.report != nil, plan.target.exists, !plan.target.problem.exists,
+              !plan.target.replaces.bool else { return }
+        forgetJob()
     }
 
     /// For when a screen opens: a drive that did not answer may only have been busy.
@@ -629,7 +640,7 @@ private struct BurnOptions: View {
             Toggle("Compare every byte", isOn: $model.plan.habits.compares)
                 .help("Reads the new disc and compares it with what was burned")
             Toggle("Eject when it is done", isOn: $model.plan.habits.ejects)
-            DisclosureGroup("Advanced", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
+            DisclosureGroup("More settings", isExpanded: $model.plan.habits.showsAdvanced) { advanced.padding(.top, 8) }
         }
         .disabled(model.running != nil)
     }

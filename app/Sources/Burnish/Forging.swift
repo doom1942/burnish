@@ -100,12 +100,12 @@ struct TestBurnView: View {
         let shown = model.results[.tune] ?? Results()
         let record = shown.record, ways = Way.all(record)
         Bench(about: record.disc.exists ? record : JSON(nil), sideWidth: 280) {
-            if ways.isEmpty { Introduction() } else { graphs(shown, ways) }
+            if ways.isEmpty { Introduction() } else { TestBurnGraphs(shown: shown) }
         } side: {
             Headline(tab: .tune, title: record.verdict.title.string, detail: record.verdict.reason.string,
                      hint: "Finds out how your drive burns one kind of disc best.", doing: progress(shown, ways))
             if let together = record.together.verdict.title.string {
-                Rows(title: "With \((record.together.tests.int ?? 2) - 1) earlier") {
+                Rows(title: "With \(max(1, (record.together.tests.int ?? 2) + (record.together["burns"].int ?? 0) - 1)) earlier") {
                     Text(together).fontWeight(.medium)
                     Text(record.together.verdict.reason.string ?? "").foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -140,33 +140,6 @@ struct TestBurnView: View {
         return parts.joined(separator: ", ")
     }
 
-    @ViewBuilder private func graphs(_ shown: Results, _ ways: [Way]) -> some View {
-        StripeStrip(plan: shown.start.plan.array, ways: ways, burned: burned(shown)).frame(height: 92)
-        let plain = ways.filter(\.isPlain), curves = smoothed(shown.record)
-        let stripes = shown.record.stripes.exists ? shown.record.stripes.array : shown.counted
-        Plot(names: plain.map { .init(text: $0.name, colour: $0.colour) }, note: "error score of each stripe. 100 is about the limit",
-             marks: plain.map { .line(curves[$0.name] ?? [:], $0.colour) } + plain.map { .dots(dots(stripes, $0), $0.colour) },
-             floor: 101, limit: 100, ticks: Plot.sizes(sectors: shown.end)) { column in
-            var lines: [String] = []
-            for way in plain {
-                if let score = curves[way.name]?[column] { lines.append("\(way.name): \(Int(score.rounded()))") }
-            }
-            return lines.isEmpty ? [] : lines + [Plot.place(column, sectors: shown.end)]
-        }
-        if shown.record.learned.best.recipe.exists {
-            RecipeStrip(parts: shown.record.learned.best.recipe.array, ways: plain, sectors: shown.end).frame(height: 82)
-        }
-    }
-
-    /// The stripes that were burned in one way.
-    private func dots(_ stripes: [JSON], _ way: Way) -> [(share: Double, value: Double)] {
-        var points: [(share: Double, value: Double)] = []
-        for stripe in stripes where stripe.way.int == way.id {
-            if let at = stripe.at.double, let score = stripe.score.double { points.append((share: at, value: score)) }
-        }
-        return points
-    }
-
     private func heading(_ name: String, _ meaning: String) -> some View {
         Text(name).foregroundStyle(.secondary).fixedSize().help(meaning)
     }
@@ -181,30 +154,6 @@ struct TestBurnView: View {
     }
 
     private func whole(_ value: JSON) -> String { value.double.map { "\(Int($0.rounded()))" } ?? "" }
-
-    /// How many stripes are on the disc. A saved result has them all.
-    private func burned(_ shown: Results) -> Double {
-        if shown.record.stripes.exists || shown.stage == "count" { return .infinity }
-        guard let n = shown.stripe.n.double else { return 0 }
-        return n + 0.5
-    }
-
-    /// The smooth lines, by the name of the way. They come as evenly spaced points, and get a value for every column.
-    private func smoothed(_ record: JSON) -> [String: [Int: Double]] {
-        var all: [String: [Int: Double]] = [:]
-        for way in record.learned.ways.array {
-            let points = way.curve.array.compactMap(\.double)
-            guard let name = way.name.string, points.count > 1 else { continue }
-            var line: [Int: Double] = [:]
-            for column in 0..<Plot.columns {
-                let place = (Double(column) + 0.5) / Double(Plot.columns) * Double(points.count - 1)
-                let left = min(Int(place), points.count - 2), share = place - Double(left)
-                line[column] = points[left] * (1 - share) + points[left + 1] * share
-            }
-            all[name] = line
-        }
-        return all
-    }
 
     @ViewBuilder private func figures(_ record: JSON, _ ways: [Way]) -> some View {
         Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 5) {
@@ -232,6 +181,63 @@ struct TestBurnView: View {
         ForEach(Array(said.enumerated()), id: \.offset) { _, text in
             Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// The stripes on the disc, how many errors each has, and what follows from that.
+struct TestBurnGraphs: View {
+    let shown: Results
+
+    var body: some View {
+        let ways = Way.all(shown.record)
+        StripeStrip(plan: shown.start.plan.array, ways: ways, burned: burned(shown)).frame(height: 92)
+        let plain = ways.filter(\.isPlain), curves = smoothed(shown.record)
+        let stripes = shown.record.stripes.exists ? shown.record.stripes.array : shown.counted
+        Plot(names: plain.map { .init(text: $0.name, colour: $0.colour) }, note: "error score of each stripe. 100 is about the limit",
+             marks: plain.map { .line(curves[$0.name] ?? [:], $0.colour) } + plain.map { .dots(dots(stripes, $0), $0.colour) },
+             floor: 101, limit: 100, ticks: Plot.sizes(sectors: shown.end)) { column in
+            var lines: [String] = []
+            for way in plain {
+                if let score = curves[way.name]?[column] { lines.append("\(way.name): \(Int(score.rounded()))") }
+            }
+            return lines.isEmpty ? [] : lines + [Plot.place(column, sectors: shown.end)]
+        }
+        if shown.record.learned.best.recipe.exists {
+            RecipeStrip(parts: shown.record.learned.best.recipe.array, ways: plain, sectors: shown.end).frame(height: 82)
+        }
+    }
+
+    /// The stripes that were burned in one way.
+    private func dots(_ stripes: [JSON], _ way: Way) -> [(share: Double, value: Double)] {
+        var points: [(share: Double, value: Double)] = []
+        for stripe in stripes where stripe.way.int == way.id {
+            if let at = stripe.at.double, let score = stripe.score.double { points.append((share: at, value: score)) }
+        }
+        return points
+    }
+
+    /// How many stripes are on the disc. A saved result has them all.
+    private func burned(_ shown: Results) -> Double {
+        if shown.record.stripes.exists || shown.stage == "count" { return .infinity }
+        guard let n = shown.stripe.n.double else { return 0 }
+        return n + 0.5
+    }
+
+    /// The smooth lines, by the name of the way. They come as evenly spaced points, and get a value for every column.
+    private func smoothed(_ record: JSON) -> [String: [Int: Double]] {
+        var all: [String: [Int: Double]] = [:]
+        for way in record.learned.ways.array {
+            let points = way.curve.array.compactMap(\.double)
+            guard let name = way.name.string, points.count > 1 else { continue }
+            var line: [Int: Double] = [:]
+            for column in 0..<Plot.columns {
+                let place = (Double(column) + 0.5) / Double(Plot.columns) * Double(points.count - 1)
+                let left = min(Int(place), points.count - 2), share = place - Double(left)
+                line[column] = points[left] * (1 - share) + points[left + 1] * share
+            }
+            all[name] = line
+        }
+        return all
     }
 }
 
@@ -396,8 +402,11 @@ struct LearnedView: View {
     }
 
     private func row(_ kind: JSON) -> some View {
-        let tests = kind.tests.int ?? 1, day = String((kind.date.string ?? "").prefix(10))
-        let origin = [kind.drive.string ?? "", tests == 1 ? "1 test burn" : "\(tests) test burns", "last on \(day)"]
+        let tests = kind.tests.int ?? 1, burns = kind["burns"].int ?? 0, day = String((kind.date.string ?? "").prefix(10))
+        var origin = [kind.drive.string ?? ""]
+        if tests > 0 { origin.append(tests == 1 ? "1 test burn" : "\(tests) test burns") }
+        if burns > 0 { origin.append(burns == 1 ? "1 burn" : "\(burns) burns") }
+        origin.append("last on \(day)")
         return HStack(alignment: .top, spacing: 24) {
             Text(speeds(kind.best)).font(.system(size: 26, weight: .semibold)).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)

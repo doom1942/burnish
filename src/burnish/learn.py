@@ -1,19 +1,25 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""What test burns say about the best way to burn a kind of disc.
+"""What earlier burns say about the best way to burn a kind of disc.
+
+They come in stripes. A test burn has many, at different speeds. Any other burn that was
+scanned afterwards has some as well: its parts, if it changed speed on the way, or else a
+few pieces of the disc.
 
 How many errors a stripe has depends at least as much on where it is on the disc as on how
 it was burned, and no two are in the same place. So they are never simply averaged. All of
 them together are taken to be
 
-    the disc       a smooth curve from the middle to the edge, another one for each test burn
-  x the speed      a factor for each, which can be another one at the edge than in the middle
-  x the switches   a factor for each
+    the kind of disc   a smooth curve from the middle to the edge
+  x this disc          how it differs from that, which is usually not a lot
+  x the speed          a factor for each, which can be another one at the edge than in the middle
+  x the switches       a factor for each
 
 which is solved by least squares, with odd stripes counting for less. What comes with it is
-how sure each factor is. A difference only counts if there is less than a 5% chance that
-any of the ones in the same test is not really there.
+how sure each factor is. Two speeds on one disc are easy to compare. On two discs that takes
+more of them, because one disc can be better than the next. A difference only counts if there
+is less than a 5% chance that any of the ones in the same test is not really there.
 
 If one speed is best near the middle of a disc and another one further out, the answer is a
 recipe: which speed to burn each part at. Only a disc that can pause can follow one.
@@ -21,18 +27,26 @@ recipe: which speed to burn each part at. Only a disc that can pause can follow 
 
 import contextlib
 import glob
+import itertools
 import json
 import math
 import os
+import re
 import statistics
+from typing import NamedTuple
 
-from . import mmc, switches, writer
+from . import mmc, scan, switches, writer
 
 PLACES = 8                      # points of the curve across the disc
+OWN = 4                         # points of how one disc differs from it
 TURNS = 3                       # points of what a speed does to it
+DISCS_DIFFER = 0.3              # how much one disc usually differs from the next, as the logarithm of the errors
+ALONG_THEM = 0.15               # and how much more or less that is a third of the way further out
+KNOWN_FROM = 4                  # how many discs that knowledge counts for, once there are results
 SHOWN = 25                      # points of a curve in a chart
 SAME = 1.03                     # a faster speed with this much more errors is as good
 WORTH_IT = 0.9                  # a switch has to leave less than this share of the errors
+SAME_ANYWAY = "Nothing to compare"
 LIMIT = 100                     # the score of a disc that players can still be expected to cope with
 CHANGES = 3                     # of speed in a recipe, at most
 SHORTEST = 3                    # points of the curve that each part of it takes up, at least
@@ -40,6 +54,12 @@ CHANGE_COSTS = 0.15             # of the errors at one point. A change has to be
 RECIPE_HELPS = 0.95             # and the whole recipe has to leave less than this share of the errors
 RECIPE_SURE = 0.65              # of the certainty that a speed needs. On made-up discs where one speed is as
                                 # good as another everywhere, that gives a recipe less than 5% of the time
+
+
+MB = 512                        # sectors
+PIECE = 256 * MB                # of a burn that counts as one stripe, at most
+SETTLES = 24 * MB               # after a change of speed. That part says little about either
+SMALLEST = 32 * MB              # of a piece that says enough
 
 
 # --------------------------------------------------------------------------
@@ -58,6 +78,16 @@ def _inverse(matrix):
                 factor = rows[r][col]
                 rows[r] = [a - factor * b for a, b in zip(rows[r], rows[col])]
     return [row[n:] for row in rows]
+
+
+def _root(matrix):
+    """The square root of a small matrix that says how things vary together (Cholesky)."""
+    out = [[0.0] * len(matrix) for _ in matrix]
+    for i, row in enumerate(matrix):
+        for j in range(i + 1):
+            rest = row[j] - _dot(out[i][:j], out[j][:j])
+            out[i][j] = math.sqrt(max(0.0, rest)) if i == j else rest / out[j][j] if out[j][j] > 1e-9 else 0.0
+    return out
 
 
 def _dot(a, b):
@@ -80,40 +110,69 @@ def sure_factor(comparisons, spare):
     return z + (z ** 3 + z) / (4 * v) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * v * v)
 
 
-class Model:
-    """The stripes of some test burns, taken apart. A stripe is a dictionary with "at", "x",
-    "bits", "disc" and "score"."""
+class Belief(NamedTuple):
+    """What to expect as long as there are no results, as logarithms of the errors."""
+    speeds: float = 1.4         # how much a speed can change them
+    switches: float = 1.4       # and a switch
+    scatter: float = 0.2        # how much two stripes differ that should be the same
+    worth: float = 0.0          # how many stripes that knowledge counts for
 
-    def __init__(self, stripes):
-        self.speeds = sorted({s["x"] for s in stripes}, reverse=True)
-        self.extras = sorted({s["bits"] for s in stripes} - {0})
+
+class Model:
+    """The stripes of some burns, taken apart. A stripe is a dictionary with "at", "x", "bits",
+    "disc" and "score". There can also be speeds and switches without a stripe."""
+
+    def __init__(self, stripes, belief=Belief(), speeds=(), extras=()):         # noqa: B008 - it cannot be changed
+        self.belief = belief
+        self.speeds = sorted({s["x"] for s in stripes} | set(speeds), reverse=True)
+        self.extras = sorted(({s["bits"] for s in stripes} | set(extras)) - {0})
         self.discs = sorted({s["disc"] for s in stripes})
-        self.size = PLACES * len(self.discs) + TURNS * len(self.speeds) + len(self.extras)
-        rows = [self.row(s["at"], s["x"], s["bits"], s["disc"]) for s in stripes]
+        self.first_speed = PLACES + OWN * len(self.discs)
+        self.size = self.first_speed + TURNS * len(self.speeds) + len(self.extras)
+        rows = [[(i, v) for i, v in enumerate(self.row(s["at"], s["x"], s["bits"], s["disc"])) if v] for s in stripes]
         values = [math.log(max(s["score"], 1.0)) for s in stripes]
-        weights, rules = [1.0] * len(rows), self._rules()
+        weights, self.spread = [1.0] * len(rows), belief.scatter
+        self.differ, self.along = DISCS_DIFFER, ALONG_THEM
         for _again in range(4):
-            matrix = [row[:] for row in rules]
+            matrix = self._rules()
             right = [0.0] * self.size
             for row, value, weight in zip(rows, values, weights):
-                for i, a in enumerate(row):
-                    if a:
-                        right[i] += weight * a * value
-                        for j, b in enumerate(row):
-                            matrix[i][j] += weight * a * b
+                for i, a in row:
+                    right[i] += weight * a * value
+                    for j, b in row:
+                        matrix[i][j] += weight * a * b
             self.inverse = _inverse(matrix)
             self.answer = [_dot(row, right) for row in self.inverse]
-            misses = [value - _dot(row, self.answer) for row, value in zip(rows, values)]
+            if not rows:
+                break
+            misses = [value - sum(a * self.answer[i] for i, a in row) for row, value in zip(rows, values)]
             usual = max(0.02, 1.5 * statistics.median(map(abs, misses)))
             weights = [min(1.0, 2.0 * usual / max(abs(m), 1e-9)) for m in misses]
-        used = sum(w * _dot(row, [_dot(line, row) for line in self.inverse]) for row, w in zip(rows, weights))
-        spare = max(1.0, len(rows) - used)
-        self.spread = max(0.03, math.sqrt(sum(w * m * m for m, w in zip(misses, weights)) / spare))
-        pairs = len(self.speeds) * (len(self.speeds) - 1) // 2
-        self.factor = sure_factor(max(1, pairs + len(self.extras)), spare)
+            used = sum(w * a * b * self.inverse[i][j] for row, w in zip(rows, weights) for i, a in row for j, b in row)
+            spare = max(1.0, len(rows) - used)
+            self.spread = max(0.03, math.sqrt((sum(w * m * m for m, w in zip(misses, weights))
+                                               + belief.worth * belief.scatter ** 2) / (spare + belief.worth)))
+            self.differ = self._usual(DISCS_DIFFER, [[1 / OWN] * OWN])
+            self.along = self._usual(ALONG_THEM, [[float(i == k + 1) - float(i == k) for i in range(OWN)]
+                                                  for k in range(OWN - 1)])
+        pairs = max(1, len(self.speeds) * (len(self.speeds) - 1) // 2 + len(self.extras))
+        self.factor = sure_factor(pairs, spare + belief.worth if rows else belief.worth)
+        self.factor_between = sure_factor(pairs, KNOWN_FROM + len(self.discs) - 2)      # there are far fewer discs
+        self.on = {d: {(s["x"], s["bits"]) for s in stripes if s["disc"] == d} for d in self.discs}
+
+    def _usual(self, expected, parts):
+        """How much discs differ, from these and from what was expected. `parts` say what of the
+        points of one disc to look at."""
+        total, count = KNOWN_FROM * expected ** 2, KNOWN_FROM
+        for at in range(PLACES, self.first_speed, OWN):
+            for part in parts:
+                unsure = _dot(part, [_dot(part, line[at:at + OWN]) for line in self.inverse[at:at + OWN]])
+                total += _dot(part, self.answer[at:at + OWN]) ** 2 + self.spread ** 2 * max(0.0, unsure)
+                count += 1
+        return math.sqrt(total / count)
 
     def _rules(self):
-        """What to assume as long as the results do not say otherwise: that nothing makes a
+        """What to assume as long as the results do not say otherwise: that nothing makes much of a
         difference, and that curves do not zigzag."""
         m = [[0.0] * self.size for _ in range(self.size)]
 
@@ -121,27 +180,59 @@ class Model:
             for i, a in parts:
                 for j, b in parts:
                     m[i][j] += strength * a * b
-        for at in range(0, PLACES * len(self.discs), PLACES):
-            for k in range(at + 1, at + PLACES - 1):
-                rule(0.3, (k - 1, 1), (k, -2), (k + 1, 1))
-            for k in range(at, at + PLACES - 1):
-                rule(0.01, (k, 1), (k + 1, -1))
-        for at in range(PLACES * len(self.discs), self.size - len(self.extras), TURNS):
+
+        def expect(usual, *parts):
+            rule((self.spread / usual) ** 2, *parts)
+        for k in range(1, PLACES - 1):
+            rule(0.3, (k - 1, 1), (k, -2), (k + 1, 1))
+        for k in range(PLACES - 1):
+            rule(0.01, (k, 1), (k + 1, -1))
+        for k in range(PLACES):
+            rule(1e-6, (k, 1))
+        for at in range(PLACES, self.first_speed, OWN):
+            expect(self.differ, *((at + i, 1 / OWN) for i in range(OWN)))
+            for k in range(at, at + OWN - 1):
+                expect(self.along, (k, 1), (k + 1, -1))
+        end = self.size - len(self.extras)
+        for at in range(self.first_speed, end, TURNS):
             rule(0.3, (at, 1), (at + 1, -2), (at + 2, 1))
-        for k in range(PLACES * len(self.discs), self.size):
-            rule(0.02, (k, 1))
+        for k in range(self.first_speed, self.size):
+            expect(self.belief.speeds if k < end else self.belief.switches, (k, 1))
         return m
 
     def row(self, at, x, bits=0, disc=None):
         """What goes into the errors in one place. Without a disc, it is the usual one."""
-        share = [1 / len(self.discs) if disc is None else float(disc == d) for d in self.discs]
-        return [*(v * s for s in share for v in _between(at, PLACES)),
+        return [*_between(at, PLACES),
+                *(v if disc == d else 0.0 for d in self.discs for v in _between(at, OWN)),
                 *(v if s == x else 0.0 for s in self.speeds for v in _between(at, TURNS)),
                 *(float(bits == e) for e in self.extras)]
+
+    def expected(self, at, x, disc=None, bits=0):
+        """The score to expect in one place."""
+        return math.exp(_dot(self.row(at, x, bits, disc), self.answer))
+
+    def apart(self, rows, others):
+        """How far apart two ways are on average, each given as rows of the same places. As the
+        logarithm of how many times the errors, and how unsure that is (one standard error)."""
+        n = len(rows)
+        difference = [(sum(a) - sum(b)) / n for a, b in zip(zip(*rows), zip(*others))]
+        error = _dot(difference, [_dot(line, difference) for line in self.inverse])
+        return _dot(difference, self.answer), self.spread * math.sqrt(max(0.0, error))
 
     def curve(self, x, bits=0, points=SHOWN):
         """The score to expect from the middle of the disc to the edge."""
         return [math.exp(_dot(self.row(i / (points - 1), x, bits), self.answer)) for i in range(points)]
+
+    def draw(self, ways, other, luck, eager=1.0):
+        """How far apart each of these ways could really be from another one, as logarithms of the errors.
+        Every way is rows of the same places. Returns what is expected, and one of the ways in which it
+        could be. `luck` is a random.Random, and `eager` how much it can do."""
+        apart = [[(sum(a) - sum(b)) / len(rows) for a, b in zip(zip(*rows), zip(*other))] for rows in ways]
+        expected = [_dot(difference, self.answer) for difference in apart]
+        half = [[_dot(line, difference) for line in self.inverse] for difference in apart]
+        root = _root([[_dot(a, b) for b in half] for a in apart])
+        dice = [luck.gauss(0, self.spread * eager) for _ in apart]
+        return expected, [e + _dot(line, dice) for e, line in zip(expected, root)]
 
     def average(self, x, bits=0):
         """(score to expect on average, how that changes with each part of the answer). `x` can
@@ -154,12 +245,15 @@ class Model:
 
     def compare(self, a, b, surer=1.0):
         """How many times the errors of way b way a has, as (that, lowest, highest). It is sure
-        to be in between. A way is (x, bits)."""
+        to be in between. A way is (x, bits). It takes more to be sure of two that were never on
+        the same disc."""
         (one, slope), (other, slope_2) = self.average(*a), self.average(*b)
         apart = [x - y for x, y in zip(slope, slope_2)]
         error = self.spread * math.sqrt(max(0.0, _dot(apart, [_dot(row, apart) for row in self.inverse])))
         ratio = math.log(one / other)
-        return tuple(math.exp(ratio + side * self.factor * surer * error) for side in (0, -1, 1))
+        together = isinstance(a[0], list) or any({a, b} <= ways for ways in self.on.values())
+        factor = (self.factor if together else self.factor_between) * surer
+        return tuple(math.exp(ratio + side * factor * error) for side in (0, -1, 1))
 
     def recipe(self, speeds):
         """The speed for each of the SHOWN points that leaves the fewest errors, without
@@ -189,6 +283,50 @@ class Model:
 
 
 # --------------------------------------------------------------------------
+# burns that were scanned afterwards
+
+def ways_of(parts, bits):
+    """The ways that the parts of a burn were burned, laid out like those of a test burn."""
+    out = []
+    for _start, kbps, x in parts:
+        way = {"x": x, "kbps": kbps, "switches": switches.keys(bits), "name": switches.way_name(x, bits)}
+        if way in out:
+            out.remove(way)             # so that the last one is the one that it ended with
+        out.append(way)
+    return out
+
+
+def of_burn(parts, bits, steps, scanned, room, end):
+    """What a scan says about a burn, laid out like a test burn: {"ways", "stripes", "score"}, or
+    None if that is nothing. `parts` is what speed it really had from where on, as
+    [(first sector, kB/s, x)], and `steps` is what the burn was like."""
+    if not room or not parts[0][2] or scanned.kind.key != "dvd":
+        return None
+    ways, stripes = ways_of(parts, bits), []
+    for i, (start, _kbps, x) in enumerate(parts):
+        until = min(end, parts[i + 1][0] if i + 1 < len(parts) else end)
+        start += SETTLES if i else 0
+        count = max(1, -(-(until - start) // PIECE))
+        for n in range(count):
+            first, last = (start + (until - start) * k // count for k in (n, n + 1))
+            found = [s for s in scanned.samples if first <= s[0] < last]
+            if last - first < SMALLEST or len(found) < 2 * scanned.kind.group:
+                continue
+            piece = scan.Scan.load(scanned.kind, found, [[max(a, first), min(b, last)] for a, b in scanned.unreadable
+                                                         if a < last and b > first], places=scanned.places)
+            real = [(s[1], s[2]) for s in steps if first <= s[0] < last]
+            stats = scan.statistics_of(piece)
+            stripes.append({
+                "way": next(n for n, way in enumerate(ways) if way["x"] == x), "start": first, "sectors": last - first,
+                "at": round((first + last) / 2 / room, 4), "score": scan.score_of(piece),
+                "unreadable": len(piece.unreadable), "real_x": round(
+                    sum(n for n, _s in real) / sum(s for _n, s in real) / scanned.kind.sectors_1x, 2) if real else None,
+                **{key: {k: stats[part][k] for k in ("average", "max")}
+                   for key, part in (("pi_errors", "first"), ("pi_failures", "second"))}})
+    return {"ways": ways, "stripes": stripes, "score": scan.score_of(scanned)} if stripes else None
+
+
+# --------------------------------------------------------------------------
 # what it means
 
 def percent(ratio):
@@ -198,7 +336,7 @@ def percent(ratio):
     return f"{100 * (ratio - 1):.0f}% more errors" if ratio >= 1 else f"{100 * (1 - ratio):.0f}% fewer errors"
 
 
-def _listed(items):
+def listed(items):
     return " and ".join(filter(None, (", ".join(items[:-1]), items[-1])))
 
 
@@ -206,7 +344,7 @@ def flatten(tests):
     """The stripes of these test burns in one list, as the model wants them."""
     out = []
     for n, test in enumerate(tests):
-        for s in test["stripes"]:
+        for s in test.get("stripes", ()):
             if s.get("score") is not None:
                 way = test["ways"][s["way"]]
                 out.append({**s, "x": way["x"], "bits": switches.named(way["switches"]), "disc": n})
@@ -224,9 +362,19 @@ def keeps_speed(stripes):
     return len(speeds) < 2 or not slow or not fast or fast > 1.08 * slow
 
 
+def broke_down(tests):
+    """The speeds that a burn broke down at."""
+    return {test["ways"][test["failed"]]["x"] for test in tests if test.get("failed") is not None}
+
+
+def _room(test):
+    """How many sectors a disc of this kind has."""
+    return test.get("room") or test["end"]
+
+
 def work_out(tests):
-    """What these test burns of one kind of disc say, or None if that is nothing yet. "best"
-    is how to burn it."""
+    """What these burns of one kind of disc say, or None if that is nothing yet. "best" is how to
+    burn it."""
     stripes = flatten(tests)
     speeds = sorted({s["x"] for s in stripes}, reverse=True)
     if len(stripes) < 2 * len({(s["x"], s["bits"]) for s in stripes}) or len(stripes) < 4:
@@ -243,18 +391,18 @@ def work_out(tests):
                               "max": max(s[key]["max"] for s in seen)} if seen else None
                         for key in ("pi_errors", "pi_failures")},
                      "real_x": [min(r), max(r)] if (r := [s["real_x"] for s in mine if s.get("real_x")]) else None,
-                     "minutes": _minutes(mine, tests[-1]["end"])})
-    plain = {w["x"]: w for w in ways if not w["switches"]}
-    failed = {test["ways"][test["failed"]]["x"] for test in tests if test.get("failed") is not None}
-    fit = [x for x in speeds if x in plain and x not in failed] or [min(plain)]
-    lowest = min(plain[x]["score"] for x in fit)
-    best = next(x for x in fit if plain[x]["score"] <= SAME * lowest)
-    against = {x: model.compare((x, 0), (best, 0)) for x in plain if x != best}
+                     "minutes": _minutes(mine, _room(tests[-1]))})
+    scores, failed = {x: round(model.average(x)[0], 1) for x in speeds}, broke_down(tests)
+    fit = [x for x in speeds if x not in failed] or [min(speeds)]
+    lowest = min(scores[x] for x in fit)
+    best = next(x for x in fit if scores[x] <= SAME * lowest)
+    against = {x: model.compare((x, 0), (best, 0)) for x in speeds if x != best}
     effects = _switch_effects(model, stripes)
     helps = [e for e in effects if e["high"] < WORTH_IT]
     differ = keeps_speed(stripes) or bool(failed) or any(low > 1 for _ratio, low, _high in against.values())
     recipe = _recipe(model, fit, best, tests[-1]) if differ else None
-    result = {"ways": ways, "tests": len(tests), "best": {"x": best, "switches": []},
+    made = sum(test.get("test") == "burn" for test in tests)
+    result = {"ways": ways, "tests": len(tests) - made, "burns": made, "best": {"x": best, "switches": []},
               "switches": [{k: e[k] for k in ("key", "text")} for e in effects],
               "failed": sorted(failed),
               "against": [{"x": x, "ratio": round(r[0], 3), "sure": r[1] > 1 or r[2] < 1} for x, r in against.items()]}
@@ -264,8 +412,14 @@ def work_out(tests):
         result["best"]["recipe"] = recipe["parts"]
         result["recipe"] = recipe["text"]
     result["best"]["name"] = way_name(result["best"])
-    result["verdict"] = _verdict(result, plain, best, against, differ)
+    result["verdict"] = _verdict(result, scores, best, against, differ)
     return result
+
+
+def made_from(found):
+    """What it goes by, in words: "2 test burns and 1 other burn"."""
+    counts = [(found["tests"], "test burn"), (found.get("burns", 0), "other burn" if found["tests"] else "burn")]
+    return listed([f"{n} {what}{'' if n == 1 else 's'}" for n, what in counts if n])
 
 
 def way_name(best):
@@ -286,9 +440,9 @@ def _recipe(model, fit, best, test):
         return None
     parts = [[0.0, speeds[0]]] + [[round((i - 0.5) / (SHOWN - 1), 4), speeds[i]]
                                   for i in range(1, SHOWN) if speeds[i] != speeds[i - 1]]
-    ends = [mmc.size_text(share * test["end"]) for share, _x in parts[1:]]
+    ends = [mmc.size_text(share * _room(test)) for share, _x in parts[1:]]
     said = [f"{x:g}x up to {end}" for (_share, x), end in zip(parts, ends)] + [f"{parts[-1][1]:g}x after that"]
-    return {"parts": parts, "text": f"{_listed(said)} leaves {percent(ratio)} than {best:g}x all along."}
+    return {"parts": parts, "text": f"{listed(said)} leaves {percent(ratio)} than {best:g}x all along."}
 
 
 def _minutes(stripes, sectors):
@@ -310,27 +464,27 @@ def _switch_effects(model, stripes):
     return out
 
 
-def _verdict(result, plain, best, against, differ):
+def _verdict(result, scores, best, against, differ):
     """The outcome as a title and the reason for it."""
     failed = [x for x in result["failed"] if x != best]
     worse = [x for x in against if against[x][1] > 1 and x not in failed]
     close = [x for x in against if x not in worse and x not in failed]
     name, recipe = f"{best:g}x", result["best"].get("recipe")
-    if len(plain) == 1:
+    if len(scores) == 1:
         title, reason = f"Only {name} was tried", "To find the best speed, compare more than one."
     elif not differ:
-        return {"title": "Nothing to compare",
+        return {"title": SAME_ANYWAY,
                 "reason": "The drive burned at the same speed whatever it was asked for."}
     elif not worse and not failed:
         title = "No clear winner"
-        reason = (f"{_listed([f'{x:g}x' for x in sorted(plain, reverse=True)])} are too close to call. {name} is "
-                  "the one to use until another test burn says more.")
+        reason = (f"{listed([f'{x:g}x' for x in sorted(scores, reverse=True)])} are too close to call. {name} is "
+                  "the one to use until more discs say otherwise.")
     else:
         title = f"Burns best at {name}"
-        reason = _listed([f"{x:g}x broke down" for x in sorted(failed, reverse=True)] +
+        reason = listed([f"{x:g}x broke down" for x in sorted(failed, reverse=True)] +
                          [f"{x:g}x leaves {percent(against[x][0])}" for x in sorted(worse, reverse=True)]) + "."
         if close:
-            reason += f" {_listed([f'{x:g}x' for x in sorted(close, reverse=True)])} may be just as good."
+            reason += f" {listed([f'{x:g}x' for x in sorted(close, reverse=True)])} may be just as good."
     if recipe:
         title = f"Burns best at {', then '.join(f'{x:g}x' for _share, x in recipe)}"
         reason = f"{result['recipe']} Of the single speeds, {name} is best: {reason}" if worse or failed else \
@@ -338,8 +492,7 @@ def _verdict(result, plain, best, against, differ):
     if result["best"]["switches"]:
         words = switches.in_words(switches.named(result["best"]["switches"]))
         title = f"{title}, with {words}" if worse or recipe else f"Burns best with {words}"
-    score = plain[best]["score"]
-    if score > LIMIT:
+    if scores[best] > LIMIT:
         reason += (" Even then there are more errors than a player should have to cope with, so other discs may suit "
                    "this drive better.")
     return {"title": title, "reason": reason}
@@ -360,18 +513,18 @@ def kind_of(drive_name, disc):
 
 
 def reports_errors(drive_name, *folders):
-    """Whether a saved scan shows that this drive can count the errors on a DVD."""
-    for where in {folder(), *filter(None, folders)}:
-        for path in reversed(_saved("quality", where)):
+    """Whether a saved scan or test burn shows that this drive can count the errors on a DVD."""
+    for where, test in itertools.product({folder(), *filter(None, folders)}, ("quality", "tune")):
+        for path in reversed(saved(test, where)):
             with contextlib.suppress(OSError, ValueError, LookupError, TypeError):
                 with open(path, encoding="utf-8") as f:
                     record = json.load(f)
-                if (record["test"], record["drive"], record["disc"]["kind"]) == ("quality", drive_name, "dvd"):
+                if (record["test"], record["drive"], record["disc"]["kind"]) == (test, drive_name, "dvd"):
                     return True
     return False
 
 
-def _saved(test, where):
+def saved(test, where):
     """The saved results of a test, oldest first. Their names start with what the program was
     called at the time."""
     paths = glob.glob(os.path.join(glob.escape(where), f"*-{test}-*.json"))
@@ -379,28 +532,40 @@ def _saved(test, where):
 
 
 def all_tests(where=None):
-    """Every saved test burn, oldest first, as {what it is about: [records]}."""
+    """Every saved burn that says something, oldest first, as {what it is about: [records]}. That is
+    every test burn, and every other burn that was scanned afterwards or broke down."""
     found = {}
-    for path in _saved("tune", where or folder()):
+    paths = [path for test in ("tune", "burn") for path in saved(test, where or folder())]
+    for path in sorted(paths, key=lambda path: re.sub(r"^.*?-(tune|burn)-", "", os.path.basename(path))):
         try:
             with open(path, encoding="utf-8") as f:
                 record = json.load(f)
-            if record["test"] == "tune" and flatten([record]):
-                found.setdefault(kind_of(record["drive"], record["disc"]), []).append(record)
+            if record["test"] in ("tune", "burn") and (flatten([record]) or record.get("failed") is not None):
+                found.setdefault(kind_of(record["drive"], record["disc"]), []).append({**record, "file": path})
         except (OSError, ValueError, LookupError, TypeError):
             continue                                        # not one of ours, or damaged
     return found
 
 
 def warm_up(drive_name, where=None):
-    """What the last test of warming up said about this drive, or None."""
-    for path in reversed(_saved("warmth", where or folder())):
+    """What there is to say about warming up this drive, or None. A test of just that comes first.
+    Otherwise it is what setting up the drive showed."""
+    for path in reversed(saved("warmth", where or folder())):
         with contextlib.suppress(OSError, ValueError, LookupError, TypeError):
             with open(path, encoding="utf-8") as f:
                 record = json.load(f)
             if (record["test"], record["drive"]) == ("warmth", drive_name):
                 return {"helps": bool(record["learned"]["helps"]), "minutes": float(record["minutes"]),
                         "verdict": record["verdict"]}
+    for path in reversed(saved("tune", where or folder())):
+        with contextlib.suppress(OSError, ValueError, LookupError, TypeError):
+            with open(path, encoding="utf-8") as f:
+                record = json.load(f)
+            if (record["test"], record["drive"]) == ("tune", drive_name) and record.get("cold_start"):
+                found = record["cold_start"]
+                return {"helps": bool(found["helps"]), "minutes": float(found["minutes"]), "verdict": {
+                    "title": "Better once it is warm" if found["helps"] else "No need to warm up",
+                    "reason": found["text"]}}
     return None
 
 

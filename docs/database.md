@@ -6,20 +6,20 @@ kind of disc. So there is a database that everyone fills together. It is
 
 ## What Burnish does with it
 
-- **Burn** goes by it if you have made no test burn of a kind of disc yourself, and says so.
-  Your own always come first.
+- **Auto** starts from it with the first disc of a kind that you burn, and **Burn by hand** offers
+  it. After that, your own discs always come first.
 - **Warm the drive up first** is on by itself if a test of the same drive showed that it
   helps. Here too, a test of your own comes first.
 - **Disc database** shows all of it: the best way to burn each kind of disc, how burns came
-  out, and what works with which drive.
+  out, and what works with which drive. It is in the advanced view.
 
 The app fetches it once a day while it is open. Nothing about you is sent for that. To stop
 it, turn off **Keep it up to date** on that screen.
 
 ## Sharing what you find
 
-Test burns, warm-up tests, drive checks, and burns of a DVD that was scanned afterwards have a
-**Share** button. In Results, choose one and press Share.
+After a burn or after getting to know a drive, choose **Share what it found**. Test burns, warm-up
+tests and drive checks have a **Share** button too, and so do all of them in Results.
 
 1. Burnish shows what is in it.
 2. A form opens on GitHub that is already filled in. It takes a free GitHub account.
@@ -32,7 +32,7 @@ Test burns, warm-up tests, drive checks, and burns of a DVD that was scanned aft
 | Of the disc | What kind it is, its maker's code, and how much was burned |
 | Test burn | The speeds and switches that it compared. For each stripe, where it was, its error score and its real speed |
 | Warm-up test | The speed, the times, and the error scores of each burn |
-| Burn | The speed and the settings, and the error counts and the grade from the scan |
+| Burn | The speed and the settings, and the error counts and the grade from the scan. A disc that was burned in parts at different speeds is shared like a test burn, because it says as much |
 | Drive check | How the drive is connected, the version of macOS, Intel or Apple Silicon, and what works |
 
 What you burned, the names of discs and files, and the drive's serial number are never in it.

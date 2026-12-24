@@ -5,7 +5,8 @@ writer understands. So does everything in PitBurn except the book type. Error co
 different. There is no standard command for them, so each maker added its own, and many
 drives have none.
 
-To find out what works with yours, put in a disc, open **Drive check** and press Start.
+To find out what works with yours, put in a disc, choose **Test the drive** in the advanced view and
+press Start.
 It takes one to two minutes and only reads.
 
 ## Drives that should report error counts

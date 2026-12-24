@@ -2,12 +2,12 @@
 
 ## Without writing code
 
-**Report your drive.** Put in a disc, press Start on Drive check, then choose Help >
-Report This Drive. It fills in the form for you, and a program adds it to
+**Report your drive.** Put in a disc, choose Drive > Drive Check and press Start, then choose
+Help > Report This Drive. It fills in the form for you, and a program adds it to
 [the disc database](docs/database.md). Drives that do not work are as useful to know about as
 those that do.
 
-**Share what you find.** Test burns, warm-up tests and burns have a Share button.
+**Share what you find.** After a burn, choose Share what it found.
 
 **Report a problem** with Help > Report a Problem.
 
@@ -29,7 +29,7 @@ open "build/Burnish.app"
 | `make` | The helper, which is all the command line needs |
 | `make app` | The app for this Mac |
 | `make test` | Tests for the tools |
-| `make app-test` | Every test in the app. Saves a picture of each screen to `build/tour` |
+| `make app-test` | Everything in the app. Saves a picture of each screen to `build/tour` and `build/tour-disc` |
 | `make lint` | Style checks. First run `python3 -m pip install -r requirements-dev.txt` |
 
 No drive is needed. The tests use a simulated one, which can also be scratched, empty
@@ -57,8 +57,8 @@ simulated discs.
   them to learn how a drive behaves is fine. Say so where you did.
 - **Be honest about hardware.** Say which drive and firmware something was tested on, or
   that it was only the simulated one.
-- **Anything that can change a disc needs `--yes`**, and a question in the app. It must
-  be sure which drive it is for, and say so if there is something on the disc.
+- **Anything that can change a disc needs `--yes`**, and a button in the app that says so. If there
+  is something on the disc, the app has to ask once more. It must be sure which drive it is for.
 - New source files start with the licence header that the others have.
 
 By contributing you agree to license your work under [Apache-2.0](LICENSE), and confirm

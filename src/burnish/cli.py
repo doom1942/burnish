@@ -11,7 +11,7 @@ import argparse
 import signal
 import sys
 
-from . import VERSION, burn, pitburn, pitforge, pitglyph, scan, strategies, switches, warmth
+from . import VERSION, burn, pitauto, pitburn, pitforge, pitglyph, scan, strategies, switches, warmth
 from .drive import DriveError
 from .output import Output
 
@@ -122,6 +122,23 @@ def build_parser():
     paths_from(c)
     c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
     c.add_argument("--name", help="what to call the disc")
+    c = on_files("auto", pitauto.cmd_auto, "burn this as well as Burnish knows how to, and learn from it. Without "
+                 "anything to burn: find out about the drive with a DVD-RW or DVD+RW")
+    c.add_argument("what", nargs="*", metavar="PATH",
+                   help="a drive if there are more than one (disk5), then an image, or files and folders")
+    paths_from(c)
+    c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
+    c.add_argument("--name", help="what to call a disc made of files")
+    c.add_argument("--erase", action="store_true", help="replace what is on a rewritable disc")
+    c.add_argument("--copies", type=int, default=1, help="how many discs to burn, one after the other")
+    c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
+    c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0, help="start right away")
+    c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N",
+                   help=f"warm the drive up for this long first (default: {warmth.MINUTES}, unless it is still warm or "
+                        "does not need it)")
+    c.add_argument("--mb", type=int, default=0, help=argparse.SUPPRESS)
+    c.add_argument("--out-dir", help="where to save the results (default: with those of the app, where Auto looks)")
+    c.add_argument("--yes", action="store_true", help="required: this writes to the disc")
     c = on_files("burn", pitburn.cmd_burn, "burn an image, or files and folders, then test the disc", saves=True)
     c.add_argument("what", nargs="*", metavar="PATH",
                    help="a drive if there are more than one (disk5), then an image, or files and folders")
@@ -129,8 +146,9 @@ def build_parser():
     c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
     c.add_argument("--name", help="what to call a disc made of files")
     c.add_argument("--speed", type=burn.speed, default=0, metavar="X",
-                   help="burn speed in x, best for what test burns found, or a recipe such as 4,6@500 for 4x and then "
-                        "6x from 500 MB (default: the fastest for this disc)")
+                   help="burn speed in x, best for what earlier burns found, auto to also try whether another one is "
+                        "better, or a recipe such as 4,6@500 for 4x and then 6x from 500 MB (default: the fastest for "
+                        "this disc)")
     c.add_argument("--erase", action="store_true", help="replace what is on a rewritable disc")
     c.add_argument("--compare", action="store_true", help="then compare the disc with what was burned")
     c.add_argument("--after", choices=("none", "quick", "full"), default="quick",
@@ -215,9 +233,11 @@ def build_parser():
     c.add_argument("--add", action="store_true", help="keep the ones that it has for this kind of disc")
     c.add_argument("--json", action="store_true")
     c.add_argument("--yes", action="store_true", help="required for --create and --delete")
-    c = command("learned", pitforge.cmd_learned, "what test burns have found out so far", device=False)
-    c.add_argument("--dir", help="where the results of test burns are (default: with those of the app)")
+    c = command("learned", pitforge.cmd_learned, "what burns have shown so far", device=False)
+    c.add_argument("--dir", help="where the results are (default: with those of the app)")
     c.add_argument("--json", action="store_true")
+    c = command("discs", pitauto.cmd_discs, "every disc that was burned and scanned, and how good it is", device=False)
+    c.add_argument("--dir", help="where the results are (default: with those of the app)")
     c = command("share", pitforge.cmd_share, "get a link that shares a saved result with everyone", device=False)
     c.add_argument("result", help="a saved test burn, warm-up test, burn or drive check")
     c = command("database", pitforge.cmd_database, "what everyone has found and shared", device=False)

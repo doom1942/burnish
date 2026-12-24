@@ -9,6 +9,7 @@ import os
 import time
 
 from . import (
+    auto,
     bench,
     blank,
     check,
@@ -115,7 +116,7 @@ def cmd_info(args, out):
                 if disc else details["state"].capitalize())
         out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None,
                   test_burn=forge.outlook(disc) if disc else None, known=known, warm_up=shared.warm_up(drive.name),
-                  warmth=warmth.outlook(disc) if disc else None)
+                  warmth=warmth.outlook(disc) if disc else None, auto=auto.outlook(drive.name, disc) if disc else None)
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
         if known and not args.json:
@@ -159,19 +160,20 @@ def cmd_check(args, out):
 # quality
 
 def cmd_quality(args, out):
-    drive, session = take(args, out)
-    with session:
+    drive = pick_drive(args.device)
+    label = next((os.path.basename(p) for p in mount_points(drive.bsd)), None) if drive.bsd else None
+    with open_drive(drive, args.unmount, out.say) as session:
         out.event("opening", drive=drive.name)
         details = info.gather(session)
         disc = details["disc"]
         if disc and disc.get("disc_status") == "blank":
             return _check_blank(args, out, drive, session, disc)
-        return run_quality(args, out, drive, session, readable_disc(details))
+        return run_quality(args, out, drive, session, readable_disc(details), label=label)
 
 
-def run_quality(args, out, drive, session, disc, after=None):
+def run_quality(args, out, drive, session, disc, after=None, label=None):
     """A quality scan on a drive that is open. `after` takes the record once it is saved,
-    if this is part of something bigger."""
+    if this is part of something bigger. `label` is what the disc is called."""
     kind = scan.KINDS.get(disc["kind"])
     if not kind:
         raise DriveError(f"quality scans do not cover {disc['type']}")
@@ -206,15 +208,19 @@ def run_quality(args, out, drive, session, disc, after=None):
     out.say(f"Looking at {scan.PLACES} places on {gb(end)}" if quick else f"Scanning {gb(end)}")
     out.hint("Ctrl-C stops and saves what there is.")
     record = new_record("quality", drive.name, disc, end, driver=driver.name)
+    if label:
+        record["label"] = label
     if quick:
         record["sampled"] = {"places": scan.PLACES}
     out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
               speed_accepted=accepted, requested_x=x, **_measures(kind))
     picture = ScanPicture(kind, end, info.layer_break(disc), quick) if args.events else None
+    curve = scan.Curve(kind, end)
 
     def show(running, new):
         if not running.samples:
             return
+        scores = curve.add(new)
         at, seconds = running.samples[-1][0], running.samples[-1][3]
         back = running.samples[-min(len(running.samples), 200)]
         pace = (at - back[0]) / (seconds - back[3]) if seconds > back[3] else 0
@@ -224,7 +230,8 @@ def run_quality(args, out, drive, session, disc, after=None):
         x_now = None if quick else round(pace / kind.sectors_1x, 2)     # in a quick scan it says how fast it gets on
         out.progress(share, f"{gb(at)}  {'' if quick else f'{pace / kind.sectors_1x:.1f}x'}  "
                             f"{minutes(left) if left is not None else ''}",
-                     sector=at, speed_x=x_now, remaining_s=round(left) if left is not None else None, **changes)
+                     sector=at, speed_x=x_now, remaining_s=round(left) if left is not None else None, curve=scores,
+                     **changes)
     result = (scan.run_quick if quick else scan.run_scan)(session, driver, end, on_batch=show)
     if driver.jitter_sectors and not result.stopped:
         _measure_jitter(session, driver, end, result, out)
@@ -239,7 +246,10 @@ def run_quality(args, out, drive, session, disc, after=None):
     if len(result.samples) < 2:
         raise DriveError(result.stopped or "the drive returned no readings")
     report.judge(record, result, speed={"requested_x": x, "mode": "CAV" if args.cav else "CLV", "accepted": accepted})
+    record.update(score=scan.score_of(result), curve=curve.scores())
     stats, grade = record["stats"], record["grade"]
+    if not result.stopped:
+        record["advice"] = auto.advice(stats, record["score"])
     record["speed"]["text"] = _speed_text(x, args.cav, accepted, stats["speed_x"])
     paths = report.save_scan(report.base_name(args.out_dir, "quality"), record, result)
     if result.stopped:

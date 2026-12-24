@@ -6,24 +6,26 @@ import SwiftUI
 
 /// Colours. The graphs stay dark in both appearances, like an instrument's screen.
 enum Ink {
-    static let accent = colour(0x6A4CE2)
-    static let screen = colour(0x15131D)
-    static let grid = colour(0x2B2838)
-    static let tick = colour(0x918CA3)
-    static let label = colour(0xEBE8F5)
+    static let accent = Color(hex: 0x6A4CE2)
+    static let screen = Color(hex: 0x15131D)
+    static let grid = Color(hex: 0x2B2838)
+    static let tick = Color(hex: 0x918CA3)
+    static let label = Color(hex: 0xEBE8F5)
     // One colour for each kind of measurement
-    static let first = colour(0x9887EF)
-    static let second = colour(0xE76624)
-    static let speed = colour(0x00A888)
-    static let jitter = colour(0xC03A94)
+    static let first = Color(hex: 0x9887EF)
+    static let second = Color(hex: 0xE76624)
+    static let speed = Color(hex: 0x00A888)
+    static let jitter = Color(hex: 0xC03A94)
     // The disc map, in the order of the tool's classes: three grades, poor, unreadable
-    static let rings = [colour(0x41376F), colour(0x7A68CF), colour(0xC9BFFA), colour(0xEB6263), colour(0xEFEFEF)]
-    static let good = colour(0x0C8F75)
-    static let slow = colour(0xD9A927)
-    static let bad = colour(0xF0525F)
+    static let rings = [Color(hex: 0x41376F), Color(hex: 0x7A68CF), Color(hex: 0xC9BFFA), Color(hex: 0xEB6263), Color(hex: 0xEFEFEF)]
+    static let good = Color(hex: 0x0C8F75)
+    static let slow = Color(hex: 0xD9A927)
+    static let bad = Color(hex: 0xF0525F)
+}
 
-    private static func colour(_ hex: UInt32) -> Color {
-        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 
@@ -61,6 +63,9 @@ struct Plot: View {
     /// Leaves the room of a right scale empty, to line up with a graph that has one.
     var linesUp = false
     var limit: Double?
+    var limitName = ""
+    /// How far a burn or a scan is, as a share of the graph.
+    var now: Double?
     /// Columns to mark because something in them could not be read.
     var lost = Set<Int>()
     var ticks: [(share: Double, text: String)]
@@ -174,11 +179,15 @@ struct Plot: View {
             pen.write(value.short + unit, x: box.minX - 8, y: y, .right)
             if let right { pen.write((value * right).formatted(.number.precision(.fractionLength(1))), x: box.maxX + 8, y: y) }
         }
-        for tick in ticks {
-            let x = (box.minX + tick.share * box.width).rounded() + 0.5
+        var free = Double(size.width)                   // up to where there is room below the graph
+        for tick in ticks.reversed() {
+            let x = (box.minX + tick.share * box.width).rounded() + 0.5, wide = pen.width(of: tick.text, size: 11, weight: .regular)
             grid.move(to: CGPoint(x: x, y: box.minY))
             grid.addLine(to: CGPoint(x: x, y: box.maxY))
-            pen.write(tick.text, x: x, y: box.maxY + 13, tick.share > 0.97 ? .right : tick.share < 0.01 ? .left : .middle)
+            let left = tick.share > 0.97 ? x - wide : tick.share < 0.01 ? x : x - wide / 2
+            if left + wide > free { continue }
+            pen.write(tick.text, x: left, y: box.maxY + 13)
+            free = left - 6
         }
         pen.stroke(grid, Ink.grid, width: 1)
 
@@ -222,6 +231,15 @@ struct Plot: View {
             line.move(to: CGPoint(x: box.minX, y: height(limit)))
             line.addLine(to: CGPoint(x: box.maxX, y: height(limit)))
             pen.stroke(line, Ink.tick, width: 1.5, dash: [6, 4])
+            pen.write(limitName, x: box.maxX - 4, y: height(limit) - 9, .right)
+        }
+        if let now, (0...1).contains(now) {
+            let x = box.minX + now * box.width, isLeft = now > 0.15
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: box.minY))
+            line.addLine(to: CGPoint(x: x, y: box.maxY))
+            pen.stroke(line, Ink.label, width: 1.5, dash: [3, 4])
+            pen.write("here now", x: isLeft ? x - 8 : x + 8, y: box.minY + 10, isLeft ? .right : .left, Ink.label, weight: .semibold)
         }
         if let column = hovered(pointer, box) {
             var line = Path()
@@ -235,7 +253,8 @@ struct Plot: View {
             pen.fill(Path(roundedRect: CGRect(x: x, y: 13, width: 9, height: 9), cornerRadius: 2), name.colour)
             x += pen.write(name.text, x: x + 15, y: 17.5, .left, Ink.label, size: 12, weight: .semibold) + 34
         }
-        pen.write(note, x: Double(size.width) - 14, y: 17.5, .right, size: 12)
+        let end = Double(size.width) - 14
+        if end - pen.width(of: note, size: 12, weight: .regular) > x - 8 { pen.write(note, x: end, y: 17.5, .right, size: 12) }
     }
 
     // MARK: the readout under the pointer

@@ -116,6 +116,10 @@ def erase(session, whole=False, say=lambda text: None, on_wait=None):
 # --------------------------------------------------------------------------
 # burning
 
+class CannotWrite(DriveError):
+    """The drive could not write what it was given on this disc."""
+
+
 class Burn:
     """How a burn went. Each step is [sector, sectors, seconds, how full the drive's own
     buffer was, in percent or None]."""
@@ -127,6 +131,7 @@ class Burn:
         self.ready_seconds = None   # until the drive had more than its buffer can hold
         self.close_seconds = None
         self.stopped = None         # why it ended early, if it did
+        self.broke = False          # whether that was because the drive could not write on the disc
 
 
 class Way(NamedTuple):
@@ -308,7 +313,8 @@ class Writer:
             if r.ok or r.sense_key == 0x01:             # 1: it worked after some trouble
                 return
             if r.sense_key != 0x02 or r.asc != 0x04 or time.monotonic() > deadline:
-                raise DriveError(f"writing stopped at sector {max(lba, 0):,}: {r.why}")
+                trouble = CannotWrite if r.sense_key in (0x03, 0x04) else DriveError
+                raise trouble(f"writing stopped at sector {max(lba, 0):,}: {r.why}")
             time.sleep(0.01)                            # its buffer is full, or it is moving
 
     def buffer(self):
@@ -381,7 +387,7 @@ def run(session, disc, sectors, source, kbps, way=Way(), stage=lambda name: None
     except KeyboardInterrupt:
         burn.stopped = INTERRUPTED if began is None else "stopped before the disc was closed"
     except DriveError as e:
-        burn.stopped = str(e)
+        burn.stopped, burn.broke = str(e), isinstance(e, CannotWrite)
     if burn.stopped and began is None:          # what it has taken can still go onto the disc
         with contextlib.suppress(DriveError, KeyboardInterrupt):
             writer.flush(limit=120)

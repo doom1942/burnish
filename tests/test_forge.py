@@ -199,7 +199,7 @@ class TestLearning(unittest.TestCase):
         self.assertIn("no clear difference", good["switches"][1]["text"])
         bad = learn.work_out([made_up(ways, lambda way, at: 1.0 if way.switches == 4 else 0)])
         self.assertEqual(bad["best"]["switches"], [])
-        self.assertRegex(bad["switches"][1]["text"], r"^Switch B on: 2\.\d times the errors\.$")
+        self.assertRegex(bad["switches"][1]["text"], r"^Switch B on: [23]\.\d times the errors\.$")
 
     def test_two_discs_say_more_than_one(self):
         def discs(count):
@@ -244,7 +244,7 @@ class TestLearning(unittest.TestCase):
     def test_words(self):
         self.assertEqual([learn.percent(r) for r in (0.8, 1.0, 1.5, 2.04)],
                          ["20% fewer errors", "0% more errors", "50% more errors", "2.0 times the errors"])
-        self.assertEqual([learn._listed(items) for items in (["a"], ["a", "b"], ["a", "b", "c"])],
+        self.assertEqual([learn.listed(items) for items in (["a"], ["a", "b"], ["a", "b", "c"])],
                          ["a", "a and b", "a, b and c"])
 
 
@@ -601,7 +601,7 @@ class TestBestSpeed(Small):
         self.put_in("dvd+r")
         code, out, _err = self.burn("--speed", "best", "--after", "none")
         self.assertEqual(code, 0)
-        self.assertIn("no test burn of this kind of disc", out)
+        self.assertIn("Nothing is known yet about this kind of disc", out)
         self.assertEqual(self.how(), {6})
 
     def test_damaged_results_are_passed_over(self):

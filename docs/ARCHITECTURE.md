@@ -45,7 +45,7 @@ macOS also looks at a disc when it goes in, and then too step 4 fails for a whil
 
 `macscsi --session --shared` stops after step 2 and leaves the drive with macOS. It then
 has only the calls of `MMCDeviceInterface`, which ask about the drive and the disc and
-cannot read, write or erase. The Burn screen uses it to say what is in the drive while
+cannot read, write or erase. The app uses it to say what is in the drive while
 the disc stays mounted. These calls have no way to ask for the size of a disc, or about
 Blu-ray discs.
 
@@ -72,10 +72,12 @@ is installed, and says that it did.
 | `src/burnish/writer.py` | Erasing and burning: what each kind of disc needs, and in what order |
 | `src/burnish/booktype.py` | Telling a drive what a DVD+R should call itself |
 | `src/burnish/burn.py` | Choosing a speed, simulated writes, and handing over to `cdrecord` |
+| `src/burnish/ahead.py` | Reads what goes onto a disc some way ahead |
 | `src/burnish/careful.py` | A burn that checks itself, and when it slows down |
 | `src/burnish/warmth.py` | Warming a drive up, and the test that shows whether it helps |
 | `src/burnish/forge.py` | Test burns: planning the stripes, burning them, and counting their errors |
-| `src/burnish/learn.py` | What test burns say about the best way to burn a kind of disc |
+| `src/burnish/learn.py` | What earlier burns say about the best way to burn a kind of disc |
+| `src/burnish/auto.py` | The rules of Auto: which speed comes next, what came of it, and what to do with the disc in the drive |
 | `src/burnish/switches.py` | The burn switches of some drives |
 | `src/burnish/strategies.py` | The write strategies that some Plextors make |
 | `src/burnish/shared.py` | The shared database: what goes in, what is let in, and going by it |
@@ -83,7 +85,7 @@ is installed, and says that it did.
 | `src/burnish/report.py` | Judges, saves and loads results |
 | `src/burnish/pages.py` | Draws the web pages |
 | `src/burnish/output.py` | Text for people or events for programs, and the steps that commands share |
-| `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py` | The commands of each part |
+| `src/burnish/pitauto.py`, `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py` | The commands: Auto, and those of each part |
 | `src/burnish/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
@@ -96,16 +98,25 @@ Python files inside it, runs a command with `--events` for each task, and draws
 what comes back. A saved result is opened the same way, with `show`, so it looks
 exactly as it did live. Stop sends SIGINT.
 
+Its window has two views. The simple one says what is in the drive, what can be done with it, and
+what came of it. `Page.swift` works that out from what the tool has said, `Window.swift` lays it
+out, and `Disc.swift` draws the disc. The advanced one has a screen for every tool, in `Views.swift`
+and the files next to it. Its first screen is Auto, in `AutoView.swift`. That says the same as the
+simple view, because both show the same `Page`. So you can switch at any time, and nothing has to be
+kept in step. The toolbar belongs to both.
+
 The downloaded app carries its own Python. One built with `make app` uses the Python 3
 that comes with Apple's Command Line Tools, or one from Homebrew, MacPorts or
 python.org. Results are kept in `~/Library/Application Support/Burnish/Results`. Those of
 PitGlyph and Pit Tools, as the app was called before, are moved there when it starts.
 
-`make app-test` starts the app with `BURNISH_TOUR` set. It then runs every test
+`make app-test` starts the app twice with `BURNISH_TOUR` set. The first time, it runs every tool
 on the simulated drive, stops one halfway, erases, burns, compares and copies a disc, makes a
-test burn and a warm-up test, warms up, burns files on two more discs, opens a saved result,
-takes a picture of each screen, and fails if anything went wrong. Afterwards macOS mounts an
-image that it made, to see that all files are in it.
+test burn and a warm-up test, warms up, burns files on two more discs, and opens a saved result.
+Afterwards macOS mounts an image that it made, to see that all files are in it. The second time,
+it goes through the simple view: it gets to know the drive with a DVD-RW, burns two DVD+Rs with
+Auto, and presses the buttons that a person would. Again and again it goes over to the advanced view
+and back. It takes a picture of everything, and fails if anything went wrong.
 
 ## Error counts
 
@@ -324,6 +335,61 @@ of eight burns. That is about what ten burns of the same disc in a real SDRW-08D
 They were learned from QPxTool. As one of the [burn switches](#burn-switches), "its own
 strategies off" is mode 0.
 
+### Reading ahead
+
+A slim drive has a buffer of its own that can be empty after a tenth of a second. `ahead.py` has
+a thread that keeps up to 128 MiB ready, and a burn starts once 40 MiB are there.
+
+## Auto
+
+`auto.py` has the rules. There are only a few, and nothing in them but sums.
+
+**What to do with a disc.** `outlook()` says it before anyone starts: get to know the drive with a
+DVD-RW or DVD+RW, or burn something on anything else that is blank.
+
+**Speeds.** On a DVD+R or DVD+RW with one layer, a burn stops at up to 15 places. `Explorer` counts
+the errors in the last 16 MB before each and gives them to `Choice`, which chooses the speed for the
+next stretch:
+
+1. `learn.Model` takes all stripes of the last ten discs of this kind, and of this disc so far, apart.
+   That says how many times the errors each speed leaves, and how unsure that is.
+2. `Model.draw()` draws one of the ways in which it could really be, and Auto goes by that. This is
+   known as Thompson sampling. A speed is tried as often as it is likely to be the best one, which
+   is often as long as nobody knows, and hardly ever once it is clear.
+3. A speed that is not the best as far as anyone knows only gets a share of a disc: all of the first
+   one, then 40, 25, 15 and 10%. One that did badly is not tried again on the next 30% of the disc.
+
+Discs are different, so a whole disc at one speed says little about that speed. That is why Auto does
+not try out speeds on discs that are burned in one go. It uses the best one that is known, or the one
+in the middle, and only another one after a disc with a score over 100.
+
+**Switches** only do something when a burn starts, so switch A is on for all of a disc or not at all:
+off for the first one, on for the second, and then whatever left fewer errors. After four discs, the
+other way gets another chance if it is too close to call.
+
+**On made-up discs**, the real code came this close to the fewest errors that were possible. Each row
+is 100 made-up drives with four speeds and discs that differ by about 30%:
+
+| | 1st disc | 2nd | 3rd | 4th | 5th | 6th |
+|---|---|---|---|---|---|---|
+| Speeds differ a little, in any way | 13% more | 5% | 4% | 2% | 2% | 2% |
+| Fast ones get much worse towards the edge | 15% more | 6% | 5% | 3% | 2% | 2% |
+| Another speed is far better from some place on | 45% more | 12% | 8% | 5% | 4% | 4% |
+
+In the first row, burning every disc at full speed came to 29% more. If the switch helps, the first
+disc is worse than this, because it does not have it on.
+
+**A scan afterwards** counts errors all over the disc, so it says more than the 16 MB at each stop.
+`learn.of_burn()` cuts it into the parts that had a speed of their own, or into pieces of 256 MB,
+and keeps them with the result, laid out like the stripes of a test burn. So everything that goes by
+test burns also goes by these.
+
+**Getting to know a drive** burns 730 MB twice, first with the drive as it is, and then again right
+away. If the drive burned something less than 30 minutes ago, it does that only once, because then it
+is not cold. After that comes a test burn. The cost of a cold start is kept with its result.
+
+What Auto says about a disc is `verdict()`. It compares two discs in 25 places that both of them have.
+
 ## Test burns
 
 `forge.plan()` makes about 40 stripes in rounds. Each round has every way of burning once, and
@@ -332,13 +398,19 @@ The first 24 MB of a stripe, or a third, only let the drive settle. Errors are c
 to 32 MB after that. The rounds are not counted in order, so that a test that is stopped has
 something from all of the disc.
 
-`learn.Model` takes the logarithm of all scores apart into a curve across each disc with 8
-points, a curve with 3 points for each speed, and a number for each switch. It is solved by
-least squares, with a little resistance against curves that zigzag and against differences
-that the results do not show. Stripes that are far off count for less, such as one with dust
-on it. The same sums give how sure each comparison is. The bar is set so that fewer than one
-test burn in twenty finds a difference that is not there. `tests/test_forge.py` tries that
-on a few hundred made-up discs, and on the one real test burn there is.
+`learn.Model` takes the logarithm of all scores apart into
+
+- a curve with 8 points for the kind of disc,
+- one with 4 points for how each disc differs from that,
+- one with 3 points for each speed, and a number for each switch.
+
+It is solved by least squares, with a little resistance against curves that zigzag and against
+differences that the results do not show. How much discs usually differ starts from a guess, and
+is then taken from the results. Stripes that are far off count for less, such as one with dust
+on it. The same sums give how sure each comparison is. It takes more to be sure of two speeds that
+were never on the same disc. The bar is set so that fewer than one comparison in twenty finds a
+difference that is not there. `tests/test_forge.py` tries that on a few hundred made-up discs, and
+on the one real test burn there is.
 
 A speed is best if it has the fewest errors, or at most 3% more and is faster. A switch has to
 be clearly better, by at least a tenth.
@@ -436,20 +508,23 @@ analysis of its own. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives`. `makes_strategies` is whether one makes write strategies of its own |
-| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others` |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by |
 | `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
 | `log` | something worth telling a person happens | `text` |
 | `unsupported` | the drive does not report error counts, or cannot check a blank disc | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x`. For a burn, `parts` as `[first sector, x]` |
+| `plan` | Auto starts | `steps`, each with a `key` and about how many `minutes` it takes, and `text`, what is special about it. For a burn also its `number` among the discs of its kind, the scores of those `before` it, and `last`, those of the last one as `[place, score]` |
+| `step` | getting to know a drive goes on with the next of them | `key`: `cold`, `warm`, `erase`, `test`, `count` or `clear` |
+| `tried` | it has burned something with the drive cold or warm | `key` and `score` |
 | `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `warm`, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, `strategy` while a drive makes one, or what `check` tries next. A warm-up test also has `rest`, and says which burn it is with `n`, `count` and `after` |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
 | `stripe` | a test burn begins with the next stripe | `n`, `count` and `way`, which is a number in `ways` of the record |
 | `counted` | it has counted the errors in one | `stripe`: where it is, how it was burned and what was found |
-| `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share` |
+| `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share`. Auto adds `next_x`, the speed that comes now, and whether it is only a try, as `new` and `next_new` |
 | `burned` | a warm-up test has counted the errors of one burn | `n`, and `result`: what came before it, and the score in each place |
 | `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |
 | `strategies` | `strategies` | `mode`, `modes` with what each means, `on_request`, whether the drive makes one when it is asked, `strategies`, and those that are `new` |
@@ -460,13 +535,17 @@ analysis of its own. Every object has an `event`:
 | `built` | `build` has finished | `image`: its name, size and checksum, and `path` |
 | `done` | the end | `record`, and `paths` of the saved files, and of the `image` after `copy` |
 | `next` | after `done`, if a burn goes on | `test`: `verify`, `quality`, or `burn` for another copy. Its events follow |
+| `verdict` | Auto has scanned the new disc | `record` of the burn, with `score`, `auto.verdict`, which has a `title` and a `reason`, or `short` for where the score can be seen anyway, and `auto.lesson` |
+| `set_up` | Auto has got to know a drive | `record` of the test burn, and `cold_start`, what that cost, or `null` |
+| `discs` | `discs` | `discs`: every disc that was burned and scanned or only scanned, oldest first, with its `score` and a `curve` of `[place, score]` |
 | `insert` | it needs another disc | `message`, and for another copy `copy` and `copies`. It goes on by itself once there is one |
 | `error` | it could not go on | `message` |
 
 In `progress`, `first`, `second`, `speed`, `jitter`, `beta`, `rate`, `state`, `buffer`,
 `tracking` and `focus` are lists of `[column, value]`. A chart has `columns` columns from the start of the disc to
 the end. `lost` is the columns with a place that could not be read. `rings` is a
-list of `[ring, class]` for the disc map, from the hub outwards. `spread` comes last, and
+list of `[ring, class]` for the disc map, from the hub outwards. `curve` is a list of
+`[part, error score]`, for 48 equal parts of what is scanned. `spread` comes last, and
 is the histogram of jitter as `bars` in those columns, with `ticks` to label them.
 
 SIGINT and SIGTERM both stop a test. It saves what it has and sends `done`. They are

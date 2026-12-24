@@ -43,7 +43,7 @@ enum Help {
             alert.informativeText = "Put in a disc and press Start on Drive check. "
                 + "The report is then filled in with what works."
             alert.runModal()
-            AppModel.shared.tab = .check
+            AppModel.shared.show(.check)
             return
         }
         AppModel.shared.share(report)

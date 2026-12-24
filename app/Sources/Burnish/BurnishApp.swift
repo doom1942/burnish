@@ -11,56 +11,113 @@ struct BurnishApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Window("Burnish", id: "main") {
-            RootView()
-                .environmentObject(model)
-                .tint(Ink.accent)
-                .frame(minWidth: 1100, minHeight: 660)
+        Window("Burnish", id: "main") { MainWindow().tint(Ink.accent) }
+            .defaultSize(width: 1280, height: 800)
+            .windowStyle(.hiddenTitleBar)
+            .commands { Menus(model: model) }
+    }
+}
+
+/// The menu bar. It has everything that both views have.
+struct Menus: Commands {
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Burnish") { Help.about() }
+            Button("Check for Updates…") { Updates.check() }
         }
-        .defaultSize(width: 1280, height: 800)
-        .windowToolbarStyle(.unified(showsTitle: false))
-        .commands {
-            CommandGroup(replacing: .appInfo) {
-                Button("About Burnish") { Help.about() }
-                Button("Check for Updates…") { Updates.check() }
+        CommandGroup(replacing: .newItem) {
+            Button("Choose What to Burn…") { onDisc { model.choose() } }
+                .keyboardShortcut("o")
+                .disabled(isBusy)
+            Button("Open Result…") { model.chooseFile() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(isBusy)
+            Button("Save Picture…") { model.savePicture() }
+        }
+        CommandGroup(before: .sidebar) {
+            Toggle("Simple", isOn: Binding(get: { !model.isAdvanced }, set: { _ in model.turn(toAdvanced: false) }))
+                .keyboardShortcut("1")
+            Toggle("Advanced", isOn: Binding(get: { model.isAdvanced }, set: { _ in model.turn(toAdvanced: true) }))
+                .keyboardShortcut("2")
+            Divider()
+        }
+        CommandMenu("Disc") {
+            Group {
+                Button("Count the Errors") { onDisc { model.countErrors() } }.keyboardShortcut("r")
+                Button("Compare with an Image…") { onDisc { model.chooseToCompare() } }
+                Button("Copy to an Image…") { onDisc { model.askWhereToCopy() } }
+                Button("Copy to a New Disc") { onDisc { model.copyToAnotherDisc() } }
             }
-            CommandGroup(replacing: .help) {
-                Button("Burnish Help") { NSWorkspace.shared.open(Help.home) }
-                Button("Report This Drive…") { Help.reportDrive() }
-                Button("Report a Problem…") { Help.reportProblem() }
+            .disabled(isBusy || model.disc == nil)
+            Section("PitGlyph") {
+                tool("Disc Quality", .quality)
+                tool("Surface", .surface)
+                tool("Read Speed", .benchmark)
+                tool("Disc Info", .info)
             }
-            CommandGroup(replacing: .newItem) {
-                Button("Open Result…") { model.chooseFile() }
-                    .keyboardShortcut("o")
-                    .disabled(model.running != nil)
+            Section("PitBurn") {
+                tool("Burn by Hand", .burn)
+                Button("Erase…") { onDisc { model.askToErase() } }
+                    .disabled(isBusy || !model.plan.target.erasable.bool)
             }
-            CommandMenu("Disc") {
-                Button([Tab.burn, .copy, .tune, .warmth].contains(model.tab) ? "\(model.tab.rawValue)…" : "Start") { model.start() }
-                    .keyboardShortcut("r")
-                    .disabled(!model.canStart)
-                Button("Stop") { model.stop() }
-                    .keyboardShortcut(".")
-                    .disabled(!model.canStop)
-                Divider()
-                Button("Eject") { model.eject() }
-                    .keyboardShortcut("e")
-                    .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
-                Button("Look for Drives") { model.refresh() }
-                    .disabled(model.running != nil)
+            Divider()
+            Button("Stop") { model.stop() }
+                .keyboardShortcut(".")
+                .disabled(!model.canStop)
+            Button("Eject") { model.takeOut() }
+                .keyboardShortcut("e")
+                .disabled(isBusy || model.drives.isEmpty || model.ejecting)
+        }
+        CommandMenu("Drive") {
+            Picker("Drive", selection: $model.driveID) {
+                if model.drives.isEmpty { Text("No Drive Connected").tag("") }
+                ForEach(model.drives) { Text($0.name).tag($0.id) }
             }
-            CommandGroup(before: .sidebar) {
-                ForEach(Array(model.tabs.enumerated()), id: \.element) { i, tab in
-                    let button = Button(tab.rawValue) { model.tab = tab }
-                    if tab == .saved {
-                        button.keyboardShortcut("0")
-                    } else if i < 9 {
-                        button.keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
-                    } else {
-                        button
-                    }
-                }
-                Divider()
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .disabled(isBusy || model.drives.isEmpty)
+            Button("Look for Drives") { model.refresh() }.disabled(isBusy)
+            Divider()
+            Button("Get to Know It…") { onDisc { model.askToSetUp() } }
+                .disabled(isBusy || model.plan.disc?.auto.does.string != "set up")
+            tool("Drive Check", .check)
+            Section("PitForge") {
+                tool("Test Burn", .tune)
+                tool("Warm-up Test", .warmth)
+                tool("Best Settings", .learned)
+                if model.makesStrategies { tool("AutoStrategy", .strategies) }
+                tool("Disc Database", .database)
             }
+        }
+        CommandGroup(before: .windowList) {
+            Button("All Discs") { onDisc { model.turnToAllDiscs(true) } }.keyboardShortcut("0")
+            tool("Results", .saved)
+            Divider()
+        }
+        CommandGroup(replacing: .help) {
+            Button("Burnish Help") { NSWorkspace.shared.open(Help.home) }
+            Button("Report This Drive…") { Help.reportDrive() }
+            Button("Report a Problem…") { Help.reportProblem() }
+        }
+    }
+
+    private var isBusy: Bool { model.running != nil }
+
+    /// Something with the disc in the drive, which the simple view shows, and Auto in the advanced one.
+    private func onDisc(_ what: () -> Void) {
+        openWindow(id: "main")
+        model.tab = .auto
+        what()
+    }
+
+    /// A screen of the advanced view.
+    private func tool(_ name: String, _ tab: Tab) -> some View {
+        Button(name) {
+            openWindow(id: "main")
+            model.show(tab)
         }
     }
 }

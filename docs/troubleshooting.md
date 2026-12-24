@@ -14,11 +14,17 @@ To make sure the download is what was built from this source, compare its checks
 with the `.sha256` file next to it, or run
 `gh attestation verify Burnish.dmg --repo doom1942/pitglyph`.
 
+## Where are Disc quality, Surface and the others?
+
+In the advanced view. Choose **Advanced** at the top of the window, or press Command-2. Quality,
+Surface, Speed and Info are under **Test a disc**. The table of all saved results is **Results**, at
+the bottom of the sidebar.
+
 ## My drive is not in the list
 
 Look for it in System Information, under USB or SATA. If it is not there, try another
 cable or port. Slim USB drives often need more power than a hub gives them. In the
-app, choose Disc > Look for Drives.
+app, choose Drive > Look for Drives.
 
 Burnish finds drives that can write. macOS does not offer read-only drives to
 programs in the same way.
@@ -35,6 +41,12 @@ Unplug the drive and plug it in again. Please
 [say so](https://github.com/doom1942/pitglyph/issues/new?template=bug.yml), so that Burnish
 can leave that drive alone.
 
+## A disc came out worse than the last one
+
+Two discs from one pack are never quite the same, and early on Burnish also tries out speeds that
+may turn out worse. As long as the score is under 100, the disc is fine. If one kind of disc stays
+over 100, it does not suit your drive. Try another kind.
+
 ## A burn went wrong
 
 - **"Writing stopped at sector …"** The drive gave up. Try another disc first, and a
@@ -45,7 +57,7 @@ can leave that drive alone.
   sectors are wrong each time, and in other places, the cable or the USB port may be bad.
 - **The disc is not readable in other drives.** Compare it with the image. If it is
   identical, the burn is right, and the other drive does not like the disc. For a DVD+R in
-  an old player, try the book type DVD-ROM under Advanced.
+  an old player, try the book type DVD-ROM in Burn by hand.
 - **The disc is damaged after a burn that broke off.** A CD-RW or DVD-RW can be erased
   and used again. If a quick erase is not enough, tick **Erase every sector**. A disc
   that can only be written once cannot be saved.
@@ -76,12 +88,12 @@ old app in the Trash.
   access for programs in those folders. Move the app to Applications, or the source
   to another folder.
 
-## Burn uses a speed that I did not choose
+## Burnish uses a speed that I did not choose
 
-It chooses the best one that is known for this kind of disc in your drive, from your own test
-burns or from those that [others have shared](database.md). It says which, below the speed. Any
-other speed that you choose stays. If the shared one seems wrong, make a
-[test burn](tuning.md#test-burns). Yours always comes first.
+That is what it is for: it burns each part of a disc at the speed that left the fewest errors so
+far, or at one that is worth a try. To choose yourself, use **Burn by hand** in the advanced view. That
+offers the best speed that is known, from your own burns or from those that [others have shared](database.md),
+and keeps to any other one that you choose.
 
 ## "The database could not be fetched"
 

@@ -7,8 +7,9 @@ import DiskArbitration
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The screens, in the order of the sidebar.
+/// The screens of the advanced view.
 enum Tab: String, CaseIterable, Identifiable {
+    case auto = "Auto"
     case burn = "Burn"
     case copy = "Copy"
     case compare = "Compare"
@@ -24,17 +25,26 @@ enum Tab: String, CaseIterable, Identifiable {
     case database = "Disc database"
     case saved = "Results"
 
-    static let pitBurn: [Tab] = [.burn, .copy, .compare]
-    static let pitGlyph: [Tab] = [.quality, .benchmark, .surface, .info, .check]
-    static let pitForge: [Tab] = [.tune, .warmth, .learned, .strategies, .database]
-    /// Those that want to know what the disc in the drive allows.
+    /// Those that write on a disc.
     static let burning: Set<Tab> = [.burn, .tune, .warmth]
 
     var id: Self { self }
 
+    /// What it is called next to the others of the same entry in the sidebar.
+    var shortName: String {
+        switch self {
+        case .quality: return "Quality"
+        case .benchmark: return "Speed"
+        case .info: return "Info"
+        case .warmth: return "Warm-up"
+        default: return rawValue
+        }
+    }
+
     /// The tool's name for what this screen does.
     var command: String {
         switch self {
+        case .auto: return "auto"
         case .burn: return "burn"
         case .copy: return "copy"
         case .compare: return "verify"
@@ -52,29 +62,55 @@ enum Tab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Where a saved result belongs.
+    init(test: String) {
+        self = test == "blank" ? .quality : Tab.allCases.first { $0.command == test } ?? .benchmark
+    }
+}
+
+/// The sidebar of the advanced view. An entry can have a few screens, to choose from at the top.
+enum Entry: String, CaseIterable, Identifiable {
+    case auto = "Auto"
+    case burn = "Burn by hand"
+    case copy = "Copy and compare"
+    case disc = "Test a disc"
+    case drive = "Test the drive"
+    case tune = "Tune"
+    case database = "Disc database"
+    case saved = "Results"
+
+    static let parts: [(name: String, entries: [Entry])] = [
+        ("PitBurn", [.burn, .copy]), ("PitGlyph", [.disc, .drive]), ("PitForge", [.tune, .database]), ("Saved", [.saved])]
+
+    var id: Self { self }
+
+    var tabs: [Tab] {
+        switch self {
+        case .auto: return [.auto]
+        case .burn: return [.burn]
+        case .copy: return [.copy, .compare]
+        case .disc: return [.quality, .surface, .benchmark, .info]
+        case .drive: return [.check]
+        case .tune: return [.tune, .warmth, .learned, .strategies]
+        case .database: return [.database]
+        case .saved: return [.saved]
+        }
+    }
+
     var symbol: String {
         switch self {
+        case .auto: return "scope"
         case .burn: return "flame"
-        case .copy: return "arrow.down.doc"
-        case .compare: return "equal.circle"
-        case .quality: return "waveform.path.ecg"
-        case .benchmark: return "speedometer"
-        case .surface: return "square.grid.3x3.fill"
-        case .info: return "info.circle"
-        case .check: return "stethoscope"
-        case .tune: return "hammer"
-        case .warmth: return "thermometer.medium"
-        case .learned: return "checkmark.seal"
-        case .strategies: return "waveform"
+        case .copy: return "doc.on.doc"
+        case .disc: return "waveform.path.ecg"
+        case .drive: return "externaldrive"
+        case .tune: return "slider.horizontal.3"
         case .database: return "globe"
         case .saved: return "clock.arrow.circlepath"
         }
     }
 
-    /// Where a saved result belongs.
-    init(test: String) {
-        self = test == "blank" ? .quality : Tab.allCases.first { $0.command == test } ?? .benchmark
-    }
+    init(_ tab: Tab) { self = Entry.allCases.first { $0.tabs.contains(tab) } ?? .auto }
 }
 
 struct Drive: Identifiable, Hashable {
@@ -84,11 +120,13 @@ struct Drive: Identifiable, Hashable {
     let connection: String
     let disc: String?
     let mountedAt: String?
+    let sectors: Int?                   // that the disc has, if it is mounted
     let makesStrategies: Bool           // write strategies of its own
 
     init(_ json: JSON) {
         id = json.selector.string ?? ""
-        name = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        let called = [json.vendor.string, json.product.string].compactMap { $0 }.joined(separator: " ")
+        name = called.split(separator: " ").joined(separator: " ")
         fullName = json.name.string ?? name
         makesStrategies = json.makes_strategies.bool
         connection = json.connection.string ?? ""
@@ -96,6 +134,8 @@ struct Drive: Identifiable, Hashable {
         let type = json.disc_type.string ?? ""
         disc = hasDisc ? (type.isEmpty ? "disc" : type) : nil
         mountedAt = json.mounted_at.string
+        let volume = mountedAt.map { URL(fileURLWithPath: $0) }
+        sectors = (try? volume?.resourceValues(forKeys: [.volumeTotalCapacityKey]))?.volumeTotalCapacity.map { $0 / 2048 }
     }
 
     var label: String { "\(name), \(disc ?? "no disc")" }
@@ -140,6 +180,12 @@ struct Results {
     var burned: [JSON] = []             // of a warm-up test: the burns so far
     var strategies = JSON(nil)          // those that a drive has made itself
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
+    var stretches: [JSON] = []          // the same, as the tool said it
+    var curve: [Int: Double] = [:]      // the error score in each of 48 equal parts of a scan
+    var plan = JSON(nil)                // what Auto is going to do
+    var todo = ""                       // the step that it is at when it gets to know a drive
+    var tried: [String: Double] = [:]   // what the burns in the first of those steps came to
+    var setUp = JSON(nil)               // and what came of all of it
     var checks: [JSON] = []             // [name, whether it works, details]
     var info = JSON(nil)
     var panel = JSON(nil)
@@ -186,6 +232,7 @@ struct Results {
             Self.merge(event["buffer"], into: &buffer)
             Self.merge(event["tracking"], into: &tracking)
             Self.merge(event["focus"], into: &focus)
+            Self.merge(event["curve"], into: &curve)
             if event.spread.exists {
                 spread = [:]
                 Self.merge(event.spread.bars, into: &spread)
@@ -214,7 +261,19 @@ struct Results {
         case "strategies":
             strategies = event
         case "checked":
+            stage = "write"                     // it goes on
+            stretches.append(event.check)
             note(event.check)
+        case "plan":
+            plan = event
+        case "step":
+            todo = event.key.string ?? ""
+            share = 0
+            now = JSON(nil)
+        case "tried":
+            if let key = event.key.string { tried[key] = event.score.double }
+        case "set_up":
+            setUp = event
         case "info":
             info = event.info
             panel = event.panel
@@ -284,7 +343,7 @@ struct SavedResult: Identifiable {
         let type = record.disc.type.string ?? ""
         disc = [record.disc.manufacturer_code.string, type].compactMap { $0 }.joined(separator: ", ")
         let burned = record.stopped.exists ? "Not finished" : record.simulated.bool ? "Tested" : "Burned"
-        verdict = kind == "burn" ? burned
+        verdict = kind == "burn" ? record.auto.verdict.title.string ?? burned
             : record.grade.grade.string ?? record.verdict.title.string ?? record.summary.string ?? ""
     }
 
@@ -313,9 +372,22 @@ struct LogLine: Identifiable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    @Published var tab = Tab(rawValue: Core.defaults?.string(forKey: "screen") ?? "") ?? .burn {
-        didSet { Core.defaults?.set(tab.rawValue, forKey: "screen") }
+    /// The simple view is the disc, and the advanced one has every screen.
+    @Published var isAdvanced = Core.defaults?.bool(forKey: "advanced") ?? false {
+        didSet { Core.defaults?.set(isAdvanced, forKey: "advanced") }
     }
+
+    // The simple view, and Auto in the advanced one
+    @Published var job: Job?                // what it was asked to do last, until the result has been seen
+    @Published var discs: [JSON] = []       // every one that was burned or scanned
+    @Published var showsAll = false         // whether they are on the screen
+    @Published var old: JSON?               // or one of them
+
+    // The advanced view
+    @Published var tab = Tab.auto { didSet { lastTabs[Entry(tab)] = tab } }
+    private(set) var lastTabs: [Entry: Tab] = [:]       // the screen that was open last in each part of it
+    private(set) var startedIn = Entry.auto             // where the last job was started
+
     @Published var drives: [Drive] = []
     @Published var driveID = "" {
         didSet { if driveID != oldValue { scanSpeed = 0 } }
@@ -352,6 +424,8 @@ final class AppModel: ObservableObject {
     private var refreshing = false
     private var awake: NSObjectProtocol?
     private var began = Date()
+    private var endedAt = Date.distantPast
+    private var wasEmpty = false            // the drive, the last time that it was looked at
     private var startedWith = Tab.burn
     private var whenIdle: (() -> Void)?
     private let clock: DateFormatter = {
@@ -361,8 +435,10 @@ final class AppModel: ObservableObject {
     }()
 
     func begin() {
+        try? FileManager.default.removeItem(at: Self.copies)        // left over from another time
         refresh()
         reloadSaved()
+        reloadDiscs()
         reloadDatabase(keepsUpToDate ? .ifOld : .no)
         watcher = DiscWatcher { [weak self] in
             if self?.running == nil { self?.plan.forgetDisc() }      // it may be another one of the same kind
@@ -402,8 +478,16 @@ final class AppModel: ObservableObject {
                 self.driveID = self.drives.first?.id ?? ""
             }
             if self.tab == .strategies, !self.makesStrategies { self.tab = .learned }
-            if Tab.burning.contains(self.tab) { self.lookAtDisc() }
+            self.noticeAnotherDisc()
+            self.lookAtDisc()
         }
+    }
+
+    /// The result of a job stays on the screen when the disc is taken out, until another one goes in. For a while after
+    /// a job macOS may not see the disc, although it is still there.
+    private func noticeAnotherDisc() {
+        if disc != nil, wasEmpty, Date().timeIntervalSince(endedAt) > 40 { forgetJob() }
+        wasEmpty = disc == nil
     }
 
     /// The chosen one.
@@ -412,8 +496,6 @@ final class AppModel: ObservableObject {
     var disc: String? { drive?.disc }
     /// The name of the disc, if it is mounted.
     var discName: String? { drive?.mountedAt.map { ($0 as NSString).lastPathComponent } }
-    /// The screens to choose from. One is only for some drives.
-    var tabs: [Tab] { Tab.allCases.filter { $0 != .strategies || makesStrategies } }
 
     /// Opens the drive, which takes the disc away from macOS first.
     func eject() {
@@ -435,7 +517,7 @@ final class AppModel: ObservableObject {
     var canStart: Bool {
         guard running == nil, !drives.isEmpty, !ejecting else { return false }
         switch tab {
-        case .saved, .learned, .database: return false
+        case .auto, .saved, .learned, .database: return false
         case .burn: return plan.isReady
         case .tune: return canTest && results[.tune]?.record.ways.exists != true
         case .warmth: return canTestWarmth && results[.warmth]?.record.test.exists != true
@@ -447,6 +529,7 @@ final class AppModel: ObservableObject {
 
     func start() {
         guard canStart else { return }
+        old = nil
         if tab == .burn { return askToBurn() }
         if tab == .tune { return askToTest() }
         if tab == .warmth { return askToTestWarmth() }
@@ -461,11 +544,16 @@ final class AppModel: ObservableObject {
             if scanMegabytes > 0 { arguments += ["--mb", String(scanMegabytes)] }
             if scanMegabytes == Self.quick { arguments += ["--quick"] }
         }
-        launch(tab, arguments, saying: "\(tab.rawValue) started")
+        launch(tab, arguments, saying: "\(tab.rawValue) started", for: tab == .quality ? .count : tab == .compare ? .compare : nil)
     }
 
-    /// Runs a test of the tool behind one of the tabs.
-    func launch(_ test: Tab, _ arguments: [String], saying what: String) {
+    /// Runs a test of the tool behind one of the tabs. `job` is what the window with the disc makes of it.
+    func launch(_ test: Tab, _ arguments: [String], saying what: String, for job: Job? = nil) {
+        self.job = job ?? .tool(test)
+        startedIn = isAdvanced ? Entry(tab) : .auto
+        old = nil
+        showsAll = false
+        if test == .burn { results[.compare] = nil; results[.quality] = nil }       // those of the last disc
         results[test] = Results()
         running = test
         stopping = false
@@ -517,6 +605,10 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        if event.event.string == "verdict" {        // the scan is over, and this is about the burn before it
+            results[.burn]?.record = event.record
+            return
+        }
         var shown = results[tab] ?? Results()
         shown.take(event)
         results[tab] = shown
@@ -547,9 +639,13 @@ final class AppModel: ObservableObject {
         // After a burn, this says nothing that the summary of the burn does not say too
         if startedWith == .burn, self.tab == tab, shown.unsupported != nil { self.tab = .burn }
         if Date().timeIntervalSince(began) > 30 { callBack(urgently: false) }
+        endedAt = Date()
+        if case .tool? = job { job = nil }
         reloadSaved()
+        reloadDiscs()
         refreshSoon()
-        whenIdle?()
+        if let whenIdle { return whenIdle() }
+        if job == .copyOver, shown.record.verdict.title.string == "Complete", let made = shown.made { goOnWithCopy(made) }
     }
 
     /// Burning takes long enough to go and do something else. This says that it is over, or
@@ -611,7 +707,7 @@ final class AppModel: ObservableObject {
                 let tab = Tab(test: event.record.test.string ?? "")
                 target = tab
                 self.results[tab] = Results()
-                self.tab = tab
+                self.show(tab)
             }
             if let target {
                 self.take(event, in: target)
@@ -644,23 +740,24 @@ final class AppModel: ObservableObject {
     }
 
     /// The panel has asked already whether to replace a file.
-    func copy(to url: URL) {
-        launch(.copy, ["copy", driveID, url.path, "--force", "--unmount", "--out-dir", Core.folder.path], saying: "Copy started")
+    func copy(to url: URL, for job: Job = .copy) {
+        launch(.copy, ["copy", driveID, url.path, "--force", "--unmount", "--out-dir", Core.folder.path], saying: "Copy started",
+               for: job)
     }
 
     /// The window as a picture, to post or to send to someone.
     func savePicture() {
-        let picture = Self.picture()        // before the panel covers it
+        let name = isAdvanced && tab != .auto ? tab.rawValue.lowercased() : page.title.lowercased()
+        let picture = Windows.main.flatMap { Self.picture(of: $0) }     // before the panel covers it
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Burnish \(tab.rawValue.lowercased()).png"
+        panel.nameFieldStringValue = "Burnish \(name.filter { $0.isLetter || $0.isNumber || $0 == " " }).png"
         if panel.runModal() == .OK, let url = panel.url { try? picture?.write(to: url) }
     }
 
-    /// Draws the window again, which needs no permission to record the screen.
-    static func picture() -> Data? {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
-              let view = window.contentView?.superview,
+    /// Draws a window again, which needs no permission to record the screen.
+    static func picture(of window: NSWindow) -> Data? {
+        guard let view = window.contentView?.superview,
               let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: image)
         return image.representation(using: .png, properties: [:])

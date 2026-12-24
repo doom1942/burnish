@@ -84,6 +84,7 @@ class Check:
         self.on_check, self.say = on_check, say
         self.found = []
         self.notes = []
+        self.parts = parts[:1]      # what speed it really had from where on
         self.working = True         # whether the drive counts errors on this disc
 
     def __call__(self, writing, burn):
@@ -104,9 +105,16 @@ class Check:
         change = self.guard.judge(what.get("score"), levels)
         if change:
             self.note(f"After {mmc.size_text(at)}: {change}.")
-        self.guard.x, kbps = self.guard.at(at)
-        writing.set_speed(kbps)                     # in any case, because counting has its own speed
+        self.go_on(writing, at)
         self.on_check(what)
+
+    def go_on(self, writing, at):
+        """Set the speed for what comes next. That is needed in any case, because counting has its own."""
+        x, kbps = self.guard.at(at)
+        if x != self.guard.x:
+            self.parts.append((at, kbps, x))
+        self.guard.x = x
+        writing.set_speed(kbps)
 
     def note(self, text):
         self.notes.append(text)

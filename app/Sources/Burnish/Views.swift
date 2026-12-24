@@ -5,46 +5,181 @@
 import AppKit
 import SwiftUI
 
-struct RootView: View {
+/// The advanced view: a screen for everything, with what happens below it.
+struct Workbench: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 240)
-        } detail: {
+        HStack(spacing: 0) {
+            Sidebar().frame(width: 206)
+            Divider().ignoresSafeArea()
             VStack(spacing: 0) {
-                Group {
-                    switch model.tab {
-                    case .burn: BurnView()
-                    case .copy: CopyView()
-                    case .compare: CompareView()
-                    case .quality: QualityView()
-                    case .benchmark: BenchmarkView()
-                    case .surface: SurfaceView()
-                    case .info: InfoView()
-                    case .check: CheckView()
-                    case .tune: TestBurnView()
-                    case .warmth: WarmthView()
-                    case .learned: LearnedView()
-                    case .strategies: StrategiesView()
-                    case .database: DatabaseView()
-                    case .saved: SavedView()
-                    }
+                screen.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if model.tab != .auto {
+                    Divider()
+                    LogView().frame(height: 96)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
-                LogView().frame(height: 96)
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigation) { drivePicker }
-                ToolbarItem(placement: .navigation) { ejectButton }
-                ToolbarItem(placement: .principal) { Spacer() }         // so that the button is at the far end
-                ToolbarItem(placement: .primaryAction) { startButton }
             }
         }
     }
 
-    private var startHelp: String {
+    @ViewBuilder private var screen: some View {
+        switch model.tab {
+        case .auto: AutoView()
+        case .burn: BurnView()
+        case .copy: CopyView()
+        case .compare: CompareView()
+        case .quality: QualityView()
+        case .benchmark: BenchmarkView()
+        case .surface: SurfaceView()
+        case .info: InfoView()
+        case .check: CheckView()
+        case .tune: TestBurnView()
+        case .warmth: WarmthView()
+        case .learned: LearnedView()
+        case .strategies: StrategiesView()
+        case .database: DatabaseView()
+        case .saved: SavedView()
+        }
+    }
+}
+
+/// The parts of the app, with how far a running test is next to its name, and the drive.
+private struct Sidebar: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            List(selection: Binding<Entry?>(get: { Entry(model.tab) }, set: { if let entry = $0 { open(entry) } })) {
+                row(.auto)
+                ForEach(Entry.parts, id: \.name) { part in
+                    Section(part.name) { ForEach(part.entries) { row($0) } }
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            Divider()
+            DriveBox()
+        }
+        .background(Frosted().ignoresSafeArea())
+    }
+
+    /// Goes to the screen that is busy, or to the one that was open there last.
+    private func open(_ entry: Entry) {
+        guard entry != Entry(model.tab) else { return }
+        model.tab = entry.tabs.first { $0 == model.running } ?? model.lastTabs[entry] ?? entry.tabs[0]
+    }
+
+    @ViewBuilder private func row(_ entry: Entry) -> some View {
+        let label = Label(entry.rawValue, systemImage: entry.symbol)
+        if let running = model.running, entry == (model.startedIn == .auto ? .auto : Entry(running)),
+           let share = model.results[running]?.share {
+            label.badge(Text(share, format: .percent.precision(.fractionLength(0))).monospacedDigit()).tag(entry)
+        } else {
+            label.tag(entry)
+        }
+    }
+}
+
+/// The drive that everything is done with, and what is in it.
+private struct DriveBox: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                if model.drives.count > 1 {
+                    Picker("Drive", selection: $model.driveID) { ForEach(model.drives) { Text($0.name).tag($0.id) } }
+                        .labelsHidden()
+                        .disabled(model.running != nil)
+                } else {
+                    Text(model.drive?.name ?? "No drive connected").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                if let drive = model.drive {
+                    Text(drive.disc.map { Medium.name($0) } ?? "No disc").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            Button { model.eject() } label: { Image(systemName: "eject.fill") }
+                .buttonStyle(.borderless)
+                .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
+                .help("Open the drive")
+                .accessibilityLabel("Eject")
+        }
+        .padding(EdgeInsets(top: 9, leading: 14, bottom: 10, trailing: 12))
+    }
+}
+
+/// What sidebars are made of.
+private struct Frosted: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+// MARK: - The toolbar
+
+/// The screens of the open part of the advanced view, if there is more than one.
+struct Choices: View {
+    @ObservedObject private var model = AppModel.shared
+
+    var body: some View {
+        let tabs = Entry(model.tab).tabs.filter { $0 != .strategies || model.makesStrategies }
+        if model.isAdvanced, tabs.count > 1 {
+            Picker("Screen", selection: $model.tab) { ForEach(tabs) { Text($0.shortName).tag($0) } }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+        } else {
+            Spacer()                    // so that the buttons are at the far end
+        }
+    }
+}
+
+/// What can be done at the moment: all the discs in the simple view, and Start or Stop in the advanced one. Some of its
+/// screens have nothing to start, and Auto has its buttons next to what it says, so there is only Stop for them.
+struct MainButton: View {
+    @ObservedObject private var model = AppModel.shared
+
+    var body: some View {
+        if !model.isAdvanced {
+            let isOpen = model.showsAll && model.old == nil
+            Button { model.turnToAllDiscs(!isOpen) } label: {
+                Label(isOpen ? "Back to the disc" : "All discs", systemImage: isOpen ? "chevron.left" : "clock")
+                    .labelStyle(.titleAndIcon)
+            }
+            .help(isOpen ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
+        } else if model.running != nil || [.auto, .learned, .database, .saved].contains(model.tab) {
+            Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
+                .disabled(!model.canStop)
+                .help(model.isWriting ? "Stop. The disc cannot be read after that"
+                        : model.running == .copy ? "Stop, and leave no image behind" : "Stop, and keep what has been read so far")
+        } else {
+            Button { model.start() } label: { Text(name).frame(minWidth: 52) }
+                .modifier(Prominent())
+                .keyboardShortcut(.return)
+                .disabled(!model.canStart)
+                .help(hint)
+        }
+    }
+
+    private var name: String {
+        switch model.tab {
+        case .burn: return model.plan.simulates ? "Test" : "Burn"
+        case .copy: return "Copy"
+        case .compare: return "Compare"
+        case .quality: return "Scan"
+        default: return "Start"
+        }
+    }
+
+    private var hint: String {
         if model.drives.isEmpty { return "Connect a drive first" }
         if model.canStart {
             switch model.tab {
@@ -63,74 +198,27 @@ struct RootView: View {
         default: return ""
         }
     }
-
-    private var startName: String {
-        switch model.tab {
-        case .burn: return model.plan.simulates ? "Test" : "Burn"
-        case .copy: return "Copy"
-        case .compare: return "Compare"
-        default: return "Start"
-        }
-    }
-
-    private var drivePicker: some View {
-        Picker("Drive", selection: $model.driveID) {
-            if model.drives.isEmpty { Text("No drive connected").tag("") }
-            ForEach(model.drives) { Text($0.label).tag($0.id) }
-        }
-        .labelsHidden()
-        .frame(maxWidth: 290)
-        .disabled(model.running != nil || model.drives.isEmpty)
-    }
-
-    private var ejectButton: some View {
-        Button { model.eject() } label: { Label("Eject", systemImage: "eject.fill") }
-            .disabled(model.running != nil || model.drives.isEmpty || model.ejecting)
-            .help("Open the drive")
-    }
-
-    @ViewBuilder private var startButton: some View {
-        if model.running != nil {
-            Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
-                .disabled(!model.canStop)
-                .help(model.isWriting ? "Stop. The disc cannot be read after that"
-                        : model.running == .copy ? "Stop, and leave no image behind" : "Stop, and keep what has been read so far")
-        } else {
-            Button { model.start() } label: { Text(startName).frame(minWidth: 52) }
-                .modifier(Prominent())
-                .disabled(!model.canStart)
-                .help(startHelp)
-        }
-    }
 }
 
-/// The parts of the app, with how far a running test is next to its name.
-private struct Sidebar: View {
-    @EnvironmentObject private var model: AppModel
+/// Between the simple view and the advanced one.
+struct ViewSwitch: View {
+    @ObservedObject private var model = AppModel.shared
 
     var body: some View {
-        List(selection: Binding<Tab?>(get: { model.tab }, set: { if let tab = $0 { model.tab = tab } })) {
-            Section("PitBurn") { ForEach(Tab.pitBurn) { row($0) } }
-            Section("PitGlyph") { ForEach(Tab.pitGlyph) { row($0) } }
-            Section("PitForge") { ForEach(Tab.pitForge.filter { model.tabs.contains($0) }) { row($0) } }
-            Section("Saved") { row(.saved) }
+        Picker("View", selection: Binding(get: { model.isAdvanced }, set: { model.turn(toAdvanced: $0) })) {
+            Text("Simple").tag(false)
+            Text("Advanced").tag(true)
         }
-        .listStyle(.sidebar)
-    }
-
-    @ViewBuilder private func row(_ tab: Tab) -> some View {
-        let label = Label(tab.rawValue, systemImage: tab.symbol).tag(tab)
-        if model.running == tab, let share = model.results[tab]?.share {
-            label.badge(Text(share, format: .percent.precision(.fractionLength(0))).monospacedDigit())
-        } else {
-            label
-        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .help("The simple view is the disc. The advanced one has live graphs and every tool")
     }
 }
 
 /// The one button that matters. Toolbars before macOS 26 ignore the system's own
 /// prominent style, so there it is drawn here.
-private struct Prominent: ViewModifier {
+struct Prominent: ViewModifier {
     private struct Filled: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
 
@@ -322,13 +410,13 @@ struct QualityView: View {
 
     var body: some View {
         let shown = model.results[.quality] ?? Results()
-        Bench(about: shown.record) {
+        Bench(about: shown.record, sideWidth: 270) {
             if let reason = shown.unsupported {
                 Unsupported(reason: reason, isBlank: shown.isBlankCheck)
             } else if shown.isBlankCheck {
                 blankGraphs(shown)
             } else {
-                graphs(shown)
+                QualityGraphs(shown: shown)
             }
         } side: {
             if shown.isBlankCheck {
@@ -338,7 +426,11 @@ struct QualityView: View {
             } else {
                 Headline(tab: .quality, title: shown.record.grade.grade.string, detail: verdict(shown),
                          hint: "Counts the errors the drive has to correct while it reads. Fewer is better.")
-                DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
+                if !shown.rings.isEmpty, shown.curve.isEmpty, !shown.record.curve.exists {      // from before 0.11.0
+                    DiscMap(rings: shown.rings, classes: shown.start.classes.array.compactMap(\.string))
+                } else {
+                    ScannedDisc(shown: shown)
+                }
                 numbers(shown)
             }
             FilesOnBadSpots(found: shown.record.files)
@@ -358,43 +450,6 @@ struct QualityView: View {
         let grade = shown.record.grade
         let covers = grade.covers.string.map { " Covers \($0)." } ?? ""
         return (grade.reason.string ?? "") + covers
-    }
-
-    @ViewBuilder private func graphs(_ shown: Results) -> some View {
-        let first = shown.start["first"], second = shown.start["second"]
-        let firstName = first.name.string ?? "PI errors", secondName = second.name.string ?? "PI failures"
-        let sizes = Plot.sizes(sectors: shown.end)
-        let readout: (Int) -> [String] = { column in
-            if shown.lost.contains(column) { return ["Unreadable", Plot.place(column, sectors: shown.end)] }
-            guard let errors = shown.first[column] ?? shown.second[column].map({ _ in 0 }) else { return [] }
-            var lines = ["\(firstName) \(errors.short), \(secondName) \((shown.second[column] ?? 0).short)",
-                         Plot.place(column, sectors: shown.end)]
-            if let speed = shown.speed[column] { lines.append("read at \(speed.short)x") }
-            return lines
-        }
-        Plot(names: [.init(text: firstName, colour: Ink.first)], note: note(first, shown.now.first_max, shown.record.stats["first"]),
-             marks: [.bars(shown.first, Ink.first)], floor: 40, limit: first.uses.string == "avg" ? nil : first.limit.double ?? 280,
-             lost: shown.lost, ticks: sizes, readout: readout)
-        Plot(names: [.init(text: secondName, colour: Ink.second)], note: note(second, shown.now.second_max, shown.record.stats["second"]),
-             marks: [.bars(shown.second, Ink.second)], floor: (second.limit.double ?? 4) + 1, limit: second.limit.double ?? 4,
-             lost: shown.lost, ticks: sizes, readout: readout)
-            .frame(maxHeight: 190)
-        Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: speedNote(shown),
-             marks: [.line(shown.speed, Ink.speed)], floor: 8, unit: "x", ticks: sizes, readout: readout)
-            .frame(maxHeight: 140)
-        if !shown.jitter.isEmpty {          // few drives can measure it
-            HStack(spacing: 10) {
-                Plot(names: [.init(text: "Jitter", colour: Ink.jitter)], marks: [.line(shown.jitter, Ink.jitter)],
-                     floor: 12, unit: "%", ticks: sizes) { column in
-                    guard let jitter = shown.jitter[column] else { return [] }
-                    return ["\(jitter.short)%, beta \((shown.beta[column] ?? 0).short)%", Plot.place(column, sectors: shown.end)]
-                }
-                Plot(names: [.init(text: "Spread of jitter", colour: Ink.jitter)], note: "places on the disc",
-                     marks: [.bars(shown.spread, Ink.jitter)], ticks: shown.spreadTicks)
-                    .frame(maxWidth: 330)
-            }
-            .frame(maxHeight: 140)
-        }
     }
 
     /// How well the laser stays on a blank disc. These have no limits.
@@ -426,18 +481,6 @@ struct QualityView: View {
     }
 
     private func percent(_ value: JSON) -> String? { value.double.map { "\($0.short)%" } }
-
-    private func note(_ measure: JSON, _ live: JSON, _ final: JSON) -> String {
-        guard let limit = measure.limit.double else { return "" }
-        guard let worst = final.max.double ?? live.double else { return "limit \(limit.short)" }
-        return "worst \(worst.short) \(measure.unit.string ?? ""), limit \(limit.short)"
-    }
-
-    private func speedNote(_ shown: Results) -> String {
-        let speed = shown.record.stats.speed_x
-        guard let start = speed.start.double, let end = speed.end.double else { return "" }
-        return "\(start.short)x to \(end.short)x"
-    }
 
     private func numbers(_ shown: Results) -> some View {
         let first = shown.record.stats["first"], second = shown.record.stats["second"]
@@ -495,6 +538,85 @@ struct QualityView: View {
             }
         }
         .disabled(model.running != nil)
+    }
+}
+
+/// The disc with the errors that were found on it so far.
+private struct ScannedDisc: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    let shown: Results
+
+    var body: some View {
+        let type = shown.record.disc.type.string ?? model.disc
+        DiscPicture(face: face(type), look: Look(Medium(type), isDark: scheme == .dark)).equatable()
+            .frame(width: 214, height: 214)
+            .frame(maxWidth: .infinity)
+            .help("The lighter a ring is, the more errors it has. Orange has more than a player should have to cope with, "
+                  + "and red could not be read")
+    }
+
+    private func face(_ type: String?) -> DiscFace {
+        var face = DiscFace(medium: Medium(type))
+        guard shown.record.exists else { return face }
+        face.burned = Double(shown.end) / Double(max(model.room(for: shown.end, on: type), 1))
+        let curve = shown.record.curve
+        face.show(curve.exists ? curve.array.map(\.double) : (0..<48).map { shown.curve[$0] }, lost: shown.lost, on: face.burned)
+        return face
+    }
+}
+
+/// The errors on a disc, and how fast it was read.
+struct QualityGraphs: View {
+    let shown: Results
+
+    var body: some View {
+        let first = shown.start["first"], second = shown.start["second"]
+        let firstName = first.name.string ?? "PI errors", secondName = second.name.string ?? "PI failures"
+        let sizes = Plot.sizes(sectors: shown.end)
+        let readout: (Int) -> [String] = { column in
+            if shown.lost.contains(column) { return ["Unreadable", Plot.place(column, sectors: shown.end)] }
+            guard let errors = shown.first[column] ?? shown.second[column].map({ _ in 0 }) else { return [] }
+            var lines = ["\(firstName) \(errors.short), \(secondName) \((shown.second[column] ?? 0).short)",
+                         Plot.place(column, sectors: shown.end)]
+            if let speed = shown.speed[column] { lines.append("read at \(speed.short)x") }
+            return lines
+        }
+        Plot(names: [.init(text: firstName, colour: Ink.first)], note: note(first, shown.now.first_max, shown.record.stats["first"]),
+             marks: [.bars(shown.first, Ink.first)], floor: 40, limit: first.uses.string == "avg" ? nil : first.limit.double ?? 280,
+             lost: shown.lost, ticks: sizes, readout: readout)
+        Plot(names: [.init(text: secondName, colour: Ink.second)], note: note(second, shown.now.second_max, shown.record.stats["second"]),
+             marks: [.bars(shown.second, Ink.second)], floor: (second.limit.double ?? 4) + 1, limit: second.limit.double ?? 4,
+             lost: shown.lost, ticks: sizes, readout: readout)
+            .frame(maxHeight: 190)
+        Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: speedNote(shown),
+             marks: [.line(shown.speed, Ink.speed)], floor: 8, unit: "x", ticks: sizes, readout: readout)
+            .frame(maxHeight: 140)
+        if !shown.jitter.isEmpty {          // few drives can measure it
+            HStack(spacing: 10) {
+                Plot(names: [.init(text: "Jitter", colour: Ink.jitter)], marks: [.line(shown.jitter, Ink.jitter)],
+                     floor: 12, unit: "%", ticks: sizes) { column in
+                    guard let jitter = shown.jitter[column] else { return [] }
+                    return ["\(jitter.short)%, beta \((shown.beta[column] ?? 0).short)%", Plot.place(column, sectors: shown.end)]
+                }
+                Plot(names: [.init(text: "Spread of jitter", colour: Ink.jitter)], note: "places on the disc",
+                     marks: [.bars(shown.spread, Ink.jitter)], ticks: shown.spreadTicks)
+                    .frame(maxWidth: 330)
+            }
+            .frame(maxHeight: 140)
+        }
+    }
+
+    private func note(_ measure: JSON, _ live: JSON, _ final: JSON) -> String {
+        guard let limit = measure.limit.double else { return "" }
+        guard let worst = final.max.double ?? live.double else { return "limit \(limit.short)" }
+        return "worst \(worst.short) \(measure.unit.string ?? ""), limit \(limit.short)"
+    }
+
+    private func speedNote(_ shown: Results) -> String {
+        let speed = shown.record.stats.speed_x
+        guard let start = speed.start.double, let end = speed.end.double else { return "" }
+        return "\(start.short)x to \(end.short)x"
     }
 }
 
@@ -625,7 +747,7 @@ private let states: [(key: String, name: String)] = [
 ]
 
 /// The disc as blocks, and how fast it could be read. For everything that reads a disc from start to end.
-private struct ReadingGraphs: View {
+struct ReadingGraphs: View {
     let shown: Results
 
     var body: some View {

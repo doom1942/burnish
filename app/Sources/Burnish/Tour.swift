@@ -8,14 +8,21 @@ import AppKit
 /// app is checked without a drive: see "make app-test".
 @MainActor
 enum Tour {
+    /// The window that pictures are taken of.
+    private static var window: NSWindow? { Windows.main }
+
     static func beginIfAsked() {
-        guard let folder = ProcessInfo.processInfo.environment["BURNISH_TOUR"] else { return }
+        let asked = ProcessInfo.processInfo.environment
+        guard let folder = asked["BURNISH_TOUR"].map({ URL(fileURLWithPath: $0, isDirectory: true) }) else { return }
         Task {
-            let failures = await walk(URL(fileURLWithPath: folder, isDirectory: true))
+            // There are two of them: around the simple view with the disc, and past everything in the advanced one
+            let isAboutDisc = asked["BURNISH_TOUR_OF"] == "disc"
+            let failures = isAboutDisc ? await DiscTour.walk(folder) : await walk(folder)
             for failure in failures { print("FAILED: \(failure)") }
             print(failures.isEmpty ? "The tour finished without problems." : "The tour found problems.")
             fflush(stdout)
             if !failures.isEmpty { exit(1) }
+            if isAboutDisc { exit(0) }
             // Quitting has to save a running scan too. "make app-test" checks that it did
             AppModel.shared.tab = .quality
             AppModel.shared.start()
@@ -33,6 +40,8 @@ enum Tour {
         guard await wait(seconds: 30, until: { !model.drives.isEmpty }) else {
             return ["no drive was found. The log says: \(model.log.map(\.text))"]
         }
+        guard await wait(seconds: 20, until: { window?.isVisible ?? false }) else { return ["there is no window"] }
+        model.show(.burn)
         await picture("0 at first", folder)
 
         // Results that are already in the folder, if someone put any there
@@ -113,10 +122,10 @@ enum Tour {
         pointAtGraph()
         await picture("9a opened again, dark", folder)
         if model.tab != .quality { failures.append("a saved scan did not open") }
-        try? AppModel.picture()?.write(to: folder.appendingPathComponent("9b as a saved picture.png"))
+        try? window.flatMap { AppModel.picture(of: $0) }?.write(to: folder.appendingPathComponent("9b as a saved picture.png"))
         NSApp.appearance = nil
         model.tab = .burn
-        if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
+        if let window {
             let usual = window.frame
             window.setFrame(CGRect(origin: usual.origin, size: window.minSize), display: true)
             await picture("9c at its smallest", folder)
@@ -316,14 +325,13 @@ enum Tour {
 
     /// Moves the pointer onto the first graph, to show what it says there.
     private static func pointAtGraph() {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
-              let screen = NSScreen.screens.first else { return }
-        let spot = CGPoint(x: window.frame.minX + 720, y: screen.frame.maxY - window.frame.maxY + 220)
+        guard let window, let screen = NSScreen.screens.first else { return }
+        let spot = CGPoint(x: window.frame.minX + 520, y: screen.frame.maxY - window.frame.maxY + 220)
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: spot, mouseButton: .left)?
             .post(tap: .cghidEventTap)
     }
 
-    private static func wait(seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
+    static func wait(seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !done() {
             if Date() > deadline { return false }
@@ -332,9 +340,9 @@ enum Tour {
         return true
     }
 
-    private static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7) async {
+    static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        guard let window else { return }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         window.makeKeyAndOrderFront(nil)
         try? await Task.sleep(nanoseconds: 300_000_000)
@@ -345,6 +353,6 @@ enum Tour {
         try? capture.run()
         capture.waitUntilExit()
         // Without permission to record the screen, draw the window again instead
-        if !FileManager.default.fileExists(atPath: file.path) { try? AppModel.picture()?.write(to: file) }
+        if !FileManager.default.fileExists(atPath: file.path) { try? AppModel.picture(of: window)?.write(to: file) }
     }
 }

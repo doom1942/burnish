@@ -12,23 +12,24 @@ import os
 import shutil
 import subprocess
 
-from . import mmc, writer
+from . import learn, mmc, writer
 from .drive import DriveError, list_drives, release_from_macos
 
 # --------------------------------------------------------------------------
 # before burning
 
-BEST = -1.0             # a speed: what test burns found
+BEST = -1.0             # a speed: what earlier burns found
+AUTO = -2.0             # the same, and trying now and then whether another one is even better
 MB = 512                # sectors
 SHORTEST = 64 * MB      # of a part of a burn that is worth its own speed
 
 
 def speed(text):
-    """What can be given as a burn speed: a number, "best", or a number for each part, such as
-    4,6@500,8@2000. That is 4x, 6x from 500 MB on and 8x from 2,000 MB on, and it comes back as
+    """What can be given as a burn speed: a number, "best", "auto", or a number for each part, such
+    as 4,6@500,8@2000. That is 4x, 6x from 500 MB on and 8x from 2,000 MB on, and it comes back as
     [(first sector, x)]. These are millions of bytes, as in what people get to see."""
-    if text == "best":
-        return BEST
+    if text in ("best", "auto"):
+        return BEST if text == "best" else AUTO
     first, *others = text.split(",")
     if not others:
         return float(first)
@@ -64,7 +65,9 @@ def parts_of(disc, speed, sectors):
 
 
 def in_words(parts):
-    """The speeds of a burn: "6x", or "8x up to 2.45 GB, then 6x"."""
+    """The speeds of a burn: "6x", or "8x up to 2.45 GB, then 6x". If there are a lot, only which."""
+    if len(parts) > 4:
+        return "parts at " + learn.listed([f"{x:g}x" for x in sorted({x for _at, _kbps, x in parts}, reverse=True)])
     said = [f"{x:g}x up to {mmc.size_text(end[0])}" for (_at, _kbps, x), end in zip(parts, parts[1:])]
     return ", then ".join([*said, f"{parts[-1][2]:g}x"]) if parts[-1][2] else ""
 
