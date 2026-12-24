@@ -70,7 +70,7 @@ SWITCHES = (
     Switch("b", 0x04, "Switch B", "", "switch B on", "online-hypertuning"),
     Switch("c", 0x08, "Switch C", "", "switch C on", "overspeed"),
     Switch("own-strategies-off", OWN_OFF, "Its own strategies off",
-           "This drive can make write strategies of its own. With this, it only uses those in its firmware.",
+           "This drive can make write strategies of its own. Without those, it only uses the ones in its firmware.",
            "its own strategies off", turns_off="Its own strategies"),
 )
 KNOWN = sum(s.bit for s in SWITCHES) - OWN_OFF

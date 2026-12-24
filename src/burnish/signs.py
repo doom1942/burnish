@@ -170,13 +170,14 @@ def _nothing(tries, key):
 
 
 def verdict(found):
-    """The outcome for people: {"title", "reason"}. It goes without letters, because those give way to the names."""
+    """The outcome for people: {"title", "reason"}, and the same as "lines", with one for each of them. It goes without
+    letters, because those give way to the names."""
     sure = sorted((f for f in found.values() if f["is"]), key=lambda f: list(switches.FEATURES).index(f["is"]))
     called = [switches.FEATURES[f["is"]].name for f in sure]
     if not sure:
-        return {"title": "Nothing gave the switches away",
-                "reason": "With this disc it made no difference which of them was on. That can be up to the disc. A "
-                          "test burn that compares the switches can find out more."}
+        reason = ("With this disc it made no difference which of them was on. That can be up to the disc. A test burn "
+                  "that compares the switches can find out more.")
+        return {"title": "Nothing gave the switches away", "reason": reason, "lines": [reason]}
     said = [f"{name}: {f['why'][0].lower()}{f['why'][1:]}" if f["why"].startswith("With") else f"{name}: {f['why']}"
             for name, f in zip(called, sure)]
     left = len(found) - len(sure)
@@ -184,7 +185,7 @@ def verdict(found):
         said.append(f"The other {'one has' if left == 1 else 'two have'} not shown what "
                     f"{'it is' if left == 1 else 'they are'} yet. A test burn that compares the switches can find out "
                     "more.")
-    return {"title": f"Your drive has {learn.listed(called)}", "reason": " ".join(said)}
+    return {"title": f"Your drive has {learn.listed(called)}", "reason": " ".join(said), "lines": said}
 
 
 # --------------------------------------------------------------------------

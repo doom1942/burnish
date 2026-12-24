@@ -281,15 +281,22 @@ enum { NO_ANSWER = -1, NOT_MINE = -2 };
 static int erased = -1;         /* 1 if a DVD-RW was erased quickly. It then has to be written in one go */
 static int quickly_erased(void) { return erased < 0 ? fault("quick") : erased; }
 static size_t features(uint8_t *r, uint32_t first, int only) {
+    /* The discs that a real SDRW-08D2S-U takes, after the one that is in it */
+    static const uint8_t takes[] = { 0x2B, 0x1B, 0x1A, 0x16, 0x15, 0x14, 0x13, 0x11, 0x10, 0x0A, 0x09, 0x08 };
     int cd = disc_is("cd"), dvd = dash();
-    struct { uint16_t number; uint8_t flags, size, data[8]; } list[] = {
-        { 0x0000, 0x03, 8, { 0, profile(), 1, 0, 0, 0x10 } },
+    struct { uint16_t number; uint8_t flags, size, data[4 * (1 + sizeof takes)]; } list[] = {
+        { 0x0000, 0x03, 4, { 0, profile(), 1 } },
         { 0x0021, (uint8_t)(cd || (dvd && !quickly_erased())), 4, { 0x01 } },     /* incremental streaming */
         { 0x002D, (uint8_t)cd, 4, { 0x46 } },                   /* CD track at once: BUF, test write, RW */
         { 0x002E, (uint8_t)cd, 4, { 0x66, 0, 0x0C, 0 } },       /* CD mastering: BUF, SAO, test write, RW */
         { 0x002F, (uint8_t)dvd, 4, { 0x46 } },                  /* DVD-R and -RW: BUF, test write, RW */
         { 0x0107, 0x05, 4, { 0 } },                             /* real-time streaming, v1 */
     };
+    for (size_t i = 0; i < sizeof takes; i++) {
+        if (takes[i] == profile()) continue;
+        list[0].data[list[0].size + 1] = takes[i];
+        list[0].size += 4;
+    }
     size_t n = 8;
     put16(r + 6, list[0].data[1]);
     for (size_t i = 0; i < sizeof list / sizeof *list; i++) {

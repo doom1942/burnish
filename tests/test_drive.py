@@ -320,7 +320,7 @@ class TestSoFar(test_forge.Small):
         self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][2]["text"])
         self.assertEqual(about["not_known"][0]["text"], "page 2Bh, byte 3, bits 5 and 4")
         self.assertEqual((about["region"]["text"], about["regions"][1][0]),
-                         ("No DVD region set yet, which can still be changed 5 times", 2))
+                         ("Not set yet. It can still be changed 5 times", 2))
         self.assertEqual(about["file"], signs.files()[0])
         with mock.patch.multiple(signs, LEAST=0.1, DOES_NOTHING=0.03):
             self.assertEqual(self.tune("--try-switches", "--speeds", "4", "--out-dir", self.folder)[0], 0)

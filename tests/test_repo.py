@@ -54,7 +54,7 @@ class TestRepository(unittest.TestCase):
 
     def test_release_notes_have_no_line_breaks_inside_a_sentence(self):
         out = subprocess.run([sys.executable, ROOT / ".github/release-notes.py", VERSION], stdout=subprocess.PIPE,
-                             text=True, check=True).stdout
+                             cwd=ROOT, text=True, check=True).stdout
         self.assertIn("Installing", out)
         for line in out.splitlines():
             with self.subTest(line=line):

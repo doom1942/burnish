@@ -150,21 +150,14 @@ struct DriveView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                if model.about.exists {
-                    heading
-                    KnownSoFar()
-                    if !switches.isEmpty { BurnSwitches(items: switches) }
-                    if !kept.isEmpty || model.about.keeps_some.bool { KeptByDrive(items: kept) }
-                    Unexplained()
-                } else {
-                    waiting
+        GeometryReader { space in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 30) {
+                    if model.about.exists { everything(isWide: space.size.width > 960) } else { waiting }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(EdgeInsets(top: 18, leading: 28, bottom: 30, trailing: 28))
             }
-            .frame(maxWidth: 780, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: 20, leading: 28, bottom: 30, trailing: 28))
         }
         .onAppear { model.lookAtDrive() }
         .onChange(of: model.driveID) { _ in model.lookAtDrive() }
@@ -172,8 +165,42 @@ struct DriveView: View {
         .onChange(of: model.plan.isLooking) { isLooking in if !isLooking { model.lookAtDrive() } }
     }
 
-    private var switches: [JSON] { model.about.switches.array }
-    private var kept: [JSON] { model.aboutWhenFree.settings.array }
+    /// With enough room, what is known about the drive is on the left, and what can be changed is on the right.
+    @ViewBuilder private func everything(isWide: Bool) -> some View {
+        if isWide {
+            HStack(alignment: .top, spacing: 46) {
+                VStack(alignment: .leading, spacing: 30) {
+                    heading
+                    KnownSoFar()
+                    Unexplained()
+                }
+                .frame(width: 330, alignment: .leading)
+                VStack(alignment: .leading, spacing: 30) {
+                    facts.padding(.top, 5)
+                    settings
+                }
+                .frame(maxWidth: 660, alignment: .leading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 30) {
+                heading
+                facts
+                KnownSoFar()
+                settings
+                Unexplained()
+            }
+            .frame(maxWidth: 780, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var settings: some View {
+        let switches = model.about.switches.array, kept = model.aboutWhenFree.settings.array
+        if !switches.isEmpty { BurnSwitches(items: switches) }
+        if !kept.isEmpty || model.about.keeps_some.bool { KeptByDrive(items: kept) }
+        if switches.isEmpty, kept.isEmpty, !model.about.keeps_some.bool {
+            Text("This drive has no burn switches, and nothing else that Burnish knows how to set.").foregroundStyle(.secondary)
+        }
+    }
 
     @ViewBuilder private var waiting: some View {
         if model.drives.isEmpty {
@@ -190,18 +217,21 @@ struct DriveView: View {
     }
 
     private var heading: some View {
-        let about = model.about, buffer = about.buffer_kb.int
-        return VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.drive?.name ?? about.drive.string ?? "").font(.system(size: 26, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(origin(about)).foregroundStyle(.secondary)
-            }
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 7) {
-                fact("Burns", about.burns.array.compactMap(\.string).listed)
-                if let buffer { fact("Buffer", "\(buffer.formatted()) KB, which it fills before it starts to write") }
-                region
-            }
+        VStack(alignment: .leading, spacing: 3) {
+            Text(model.drive?.name ?? model.about.drive.string ?? "").font(.system(size: 26, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(origin(model.about)).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .textSelection(.enabled)
+    }
+
+    private var facts: some View {
+        let about = model.about
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 7) {
+            fact("Burns", about.burns.array.compactMap(\.string).listed)
+            if let buffer = about.buffer_kb.int { fact("Buffer", "\(buffer.formatted()) KB") }
+            region
         }
         .textSelection(.enabled)
     }

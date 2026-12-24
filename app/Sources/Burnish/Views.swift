@@ -15,7 +15,7 @@ struct Workbench: View {
             Divider().ignoresSafeArea()
             VStack(spacing: 0) {
                 screen.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if model.tab != .auto {
+                if ![.auto, .drive].contains(model.tab) {
                     Divider()
                     LogView().frame(height: 96)
                 }

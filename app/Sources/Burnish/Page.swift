@@ -670,7 +670,11 @@ extension AppModel {
         page.face.burned = 0
         page.about = "Blank \(Medium.name(shown.record.disc.type.string ?? "disc")) in your \(drive?.name ?? "drive")"
         page.title = verdict.title.string ?? ""
-        page.text = verdict.reason.string ?? ""
+        page.text = verdict.lines.array.compactMap(\.string).joined(separator: "\n")
+        if !hidesHyperTuning {
+            page.note = "From now on Burnish calls them by these names. Auto burns your second disc of each kind with HyperTuning, and "
+                + "keeps it on if that leaves fewer errors."
+        }
         page.main = Deed("Use this disc") { self.forgetJob() }
         page.rows = [Deed("See what the drive did") { self.show(.drive) }]
         return page

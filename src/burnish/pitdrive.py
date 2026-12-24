@@ -130,7 +130,7 @@ def cmd_settings(args, out):
             about["settings"] = [s.describe() for s in makers.settings(session, drive.vendor)]
     about["file"] = os.path.abspath(explore.keep(about))
     if about.get("region"):
-        about["region"]["text"] = region_in_words(about["region"])
+        about["region"]["text"] = region_in_words(about["region"], True)
     out.names = signs.names(drive.name)
     about["so_far"] = so_far(drive.name, sum(s.bit for s in switches.SWITCHES
                                              if s.key in [there["key"] for there in about["switches"]]))
@@ -188,11 +188,14 @@ def region_of(session):
     return None
 
 
-def region_in_words(now):
+def region_in_words(now, is_short=False):
+    """`is_short` is for next to the words "DVD region"."""
     if not now["enforced"]:
-        return "Plays DVDs from every region"
+        return "None. It plays DVDs from everywhere" if is_short else "Plays DVDs from every region"
     times = "cannot be changed any more" if not now["left"] else \
         f"can still be changed {'once' if now['left'] == 1 else str(now['left']) + ' times'}"
+    if is_short:
+        return f"{now['region']}, {REGIONS[now['region']]}. It {times}" if now["region"] else f"Not set yet. It {times}"
     return f"DVD region {now['region']} ({REGIONS[now['region']]}), which {times}" if now["region"] else \
         f"No DVD region set yet, which {times}"
 
