@@ -11,11 +11,12 @@ cd "$(dirname "$0")/.."
 root=$(pwd)
 rm -rf build/tour
 
+place=$(mktemp -d)
+inbox=
+trap 'rm -rf "$place"; [ -z "$inbox" ] || kill "$inbox"' EXIT
 case $target in
 *.dmg)
     # As people do: open the image, copy the app out, close the image
-    place=$(mktemp -d)
-    trap 'rm -rf "$place"' EXIT
     hdiutil attach "$target" -nobrowse -readonly -mountpoint "$place/image" >/dev/null
     cp -R "$place/image/Burnish.app" "$place/"
     hdiutil detach "$place/image" >/dev/null
@@ -36,11 +37,16 @@ command=$app/Contents/Resources/bin/burnish
 mkdir -p build/tour/PitGlyph/Scans
 MACSCSI=$root/build/macscsi-fake FAKE_BLOCKS=8192 "$command" quality --out-dir build/tour/PitGlyph/Scans >/dev/null
 
+# Where the app sends results after a yes
+python3 tests/inbox.py 8425 build/tour/sent &
+inbox=$!
+
 # A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
 # have shared comes from a file
 MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
     FAKE_DISC_FILE=$root/build/tour/disc BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
-    BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
+    BURNISH_DATABASE=file://$root/tests/replies/database.json BURNISH_COLLECTOR=http://127.0.0.1:8425/results \
+    "$app/Contents/MacOS/Burnish"
 # The one of PitGlyph, a full scan, one that was stopped, a quick one, one after the burn, and one that was cut
 # short by quitting
 test "$(find build/tour/results -name 'burnish-quality-*.json' | wc -l)" -eq 6
@@ -54,6 +60,9 @@ diff -r build/tour/files build/tour/mounted/files
 cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
+# The drive check, the test burn and three burns were shared, and nothing else says anything to others
+ls build/tour/sent
+test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 5
 
 # Auto: a DVD-RW to get to know the drive with, and then one blank DVD+R after the other
 rm -rf build/tour-disc

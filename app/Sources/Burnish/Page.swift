@@ -252,6 +252,7 @@ extension AppModel {
         page.main = Deed(replaces ? "Erase and burn" : "Burn", isOn: canBurnByItself) { self.askToBurnByItself() }
         page.others = [Deed(plan.source == .files ? "Add more…" : "Change…") { self.choose() },
                        Deed("Clear") { self.clearContents() }]
+        page.rows = [Deed("Choose how to burn it") { self.show(.burn) }]
         history(&page, auto.discs.array.compactMap { $0.score.double }, auto.lesson.string)
         return page
     }

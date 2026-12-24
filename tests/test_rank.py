@@ -85,6 +85,30 @@ class TestOrder(unittest.TestCase):
         self.assertEqual((ways[1]["used"], ways[1]["wrong"]), (40, 10))
         self.assertEqual({w["used"] for w in ways[2:]}, {0})
 
+    def test_how_discs_came_out(self):
+        """Every part of a disc can be as good as expected for its speed, and the disc still worse than others."""
+        def discs(more):
+            for n in range(24):
+                recipe = self.disc([(0.0, 6.0), (0.66, 4.0)], f"p{n % 12}")
+                for stripe in recipe["stripes"]:
+                    stripe["score"] *= more
+                yield from (recipe, self.disc([(0.0, 4.0)], f"p{n % 12}"))
+        for more, name in ((1.0, "6x, then 4x"), (1.4, "4x")):
+            with self.subTest(more):
+                self.assertTrue(self.ways(list(discs(more)))[0]["name"].startswith(name))
+
+    def test_what_stands_for_a_way(self):
+        """Neither the earliest nor the latest place to change the speed, even if that should be a little better."""
+        tried = [((0.0, 6.0), (share, 4.0)) for share in (0.7, 0.55, 0.62, 0.64, 0.66)]
+        self.assertEqual({parts[1][0] for parts in rank._usual(tried)}, {0.62, 0.64, 0.66})
+        self.assertEqual(rank._usual(tried[:3]), tried[:3])
+        self.assertEqual(rank._usual([((0.0, 6.0),)] * 9), [((0.0, 6.0),)])
+
+    def test_unused_recipes_are_left_out(self):
+        ways = self.ways([self.disc([(0.0, x)], f"p{n % 9}") for n in range(30) for x in (6.0, 4.0)])
+        self.assertEqual([w["used"] > 0 for w in ways], [True, True])       # although a recipe should be better
+        self.assertEqual({w["name"] for w in ways}, {"6x", "4x"})
+
     def test_nobody_decides_alone(self):
         """One person sends the same nonsense again and again."""
         nonsense = [self.disc([(0.0, 2.0)], "x", 28, score=2.0) for _n in range(60)]

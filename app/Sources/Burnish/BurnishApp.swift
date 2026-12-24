@@ -27,6 +27,11 @@ struct Menus: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Burnish") { Help.about() }
             Button("Check for Updates…") { Updates.check() }
+            if model.sharing.possible.bool {
+                Divider()
+                Toggle("Share Results Automatically", isOn: Binding(get: { model.sharesResults ?? false },
+                                                                    set: { model.shareResults($0) }))
+            }
         }
         CommandGroup(replacing: .newItem) {
             Button("Choose What to Burn…") { onDisc { model.choose() } }

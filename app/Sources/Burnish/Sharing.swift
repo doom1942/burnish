@@ -43,17 +43,20 @@ extension AppModel {
 
     /// Once, when there is something to share for the first time.
     private func askAboutSharing() {
-        guard Core.tour == nil, !hasAskedAboutSharing, sharing.possible.bool, sharesResults == nil, running == nil,
-              saved.contains(where: \.isWorthSharing) else { return }
+        guard Core.tour == nil || Tour.isAsked, !hasAskedAboutSharing, sharing.possible.bool, sharesResults == nil,
+              running == nil, saved.contains(where: \.isWorthSharing), let window = Windows.main, window.attachedSheet == nil
+        else { return }
         hasAskedAboutSharing = true
         let alert = NSAlert()
         alert.messageText = "Share your results automatically?"
-        alert.informativeText = "Then the first disc that anyone burns in a drive like yours is already a good one, and yours are "
-            + "too. Burnish sends which drive and which kind of disc it was, how it was burned, and how many errors it has.\n\n"
-            + "What you burned, your name and the drive’s serial number are never in it. You can change this under Disc database."
+        alert.informativeText = "After each disc, Burnish then sends which drive and which kind of disc it was, how it was burned, "
+            + "and how many errors it has. So the next person with a drive like yours gets a good disc at the first try, and so "
+            + "do you.\n\nWhat you burned, your name and the drive’s serial number are never sent. You can change this in the "
+            + "Burnish menu."
         alert.addButton(withTitle: "Share Automatically")
         alert.addButton(withTitle: "Don’t Share")
-        shareResults(alert.runModal() == .alertFirstButtonReturn)
+        alert.window.preventsApplicationTerminationWhenModal = false
+        alert.beginSheetModal(for: window) { [weak self] answer in self?.shareResults(answer == .alertFirstButtonReturn) }
     }
 
     // MARK: sharing one result

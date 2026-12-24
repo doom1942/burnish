@@ -246,6 +246,11 @@ class Model:
                 *(v if s == x else 0.0 for s in self.speeds for v in _between(at, TURNS)),
                 *(float(bits == e) for e in self.extras)]
 
+    def level(self, disc):
+        """How many times the errors of a usual disc this one has, whatever it was burned like. As a logarithm."""
+        at = PLACES + OWN * self.discs.index(disc)
+        return sum(self.answer[at:at + OWN]) / OWN
+
     def expected(self, at, x, disc=None, bits=0):
         """The score to expect in one place."""
         return math.exp(_dot(self.row(at, x, bits, disc), self.answer))

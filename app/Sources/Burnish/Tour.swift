@@ -10,6 +10,8 @@ import AppKit
 enum Tour {
     /// The window that pictures are taken of.
     private static var window: NSWindow? { Windows.main }
+    /// Whether it is time to be asked about sharing. At any other time, that would be in the way.
+    static private(set) var isAsked = false
 
     static func beginIfAsked() {
         let asked = ProcessInfo.processInfo.environment
@@ -317,10 +319,26 @@ enum Tour {
             print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
             if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
         }
+        failures += await sharingEverything(folder)
         model.tab = .database
         if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }
-        await picture("8k database", folder)
+        await picture("8l database", folder)
         return failures
+    }
+
+    /// Says yes to sharing every result. "make app-test" looks at what arrives.
+    private static func sharingEverything(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        if model.sharesResults != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results without having asked"] }
+        isAsked = true
+        model.shareResults()
+        guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
+            return ["it did not ask whether to share the results"]
+        }
+        await picture("8k may it share", folder, of: sheet)
+        sheet.defaultButtonCell?.performClick(nil)
+        guard await wait(seconds: 60, until: { model.sharing.sent.int ?? 0 > 0 }) else { return ["nothing was shared"] }
+        return model.sharesResults == true ? [] : ["it does not remember that results are shared"]
     }
 
     /// Moves the pointer onto the first graph, to show what it says there.
@@ -340,11 +358,11 @@ enum Tour {
         return true
     }
 
-    static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7) async {
+    static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7, of sheet: NSWindow? = nil) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
-        guard let window else { return }
+        guard let window = sheet ?? Self.window else { return }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-        window.makeKeyAndOrderFront(nil)
+        if sheet == nil { window.makeKeyAndOrderFront(nil) }
         try? await Task.sleep(nanoseconds: 300_000_000)
         let file = folder.appendingPathComponent(name + ".png")
         let capture = Process()

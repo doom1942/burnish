@@ -21,6 +21,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
+import inbox  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 
 from burnish import drive, learn, shared, warmth  # noqa: E402
@@ -497,25 +498,12 @@ class TestSharing(WithDisc):
             shared.link_for(path)
 
 
-class Mailbox(http.server.BaseHTTPRequestHandler):
-    """A collector that keeps what it gets, and answers as it is told."""
-
-    def do_POST(self):
-        self.server.got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-        self.send_response(self.server.answer)
-        self.end_headers()
-
-    def log_message(self, *args):
-        pass
-
-
 class TestSending(WithDisc):
     """What goes out by itself once someone has agreed to it."""
 
     def setUp(self):
         super().setUp()
-        self.box = http.server.HTTPServer(("127.0.0.1", 0), Mailbox)
-        self.box.got, self.box.answer = [], 202
+        self.box = inbox.open_at(answer=202)
         threading.Thread(target=self.box.serve_forever, daemon=True).start()
         self.addCleanup(self.box.server_close)
         self.addCleanup(self.box.shutdown)

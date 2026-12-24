@@ -765,15 +765,23 @@ private struct WaysToBurn: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("What has worked for others").font(.headline)
                 ForEach(Array(ways.prefix(5).enumerated()), id: \.offset) { n, way in
-                    Button { model.plan.use(way) } label: { row(way, isBest: n == 0) }.buttonStyle(.plain)
+                    Button { choose(way, isBest: n == 0) } label: { row(way, isBest: n == 0) }.buttonStyle(.plain)
                 }
             }
             .padding(.bottom, 6)
         }
     }
 
+    /// Whether the best known way is one of these, and not one that someone's own discs have shown.
+    private var isBestKnown: Bool { model.plan.disc?.known.from.string == "others" }
+
+    private func choose(_ way: JSON, isBest: Bool) {
+        if isBest, isBestKnown { model.plan.speed = BurnPlan.best } else { model.plan.use(way) }
+    }
+
     private func row(_ way: JSON, isBest: Bool) -> some View {
-        let isChosen = model.plan.uses(way), extra = way.more.int ?? 0
+        let isChosen = model.plan.speed == BurnPlan.best ? isBest && isBestKnown : model.plan.uses(way)
+        let extra = way.more.int ?? 0
         let note = isBest ? "best" : extra > 0 ? "+\(extra)% errors" : ""
         return HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: isChosen ? "smallcircle.filled.circle.fill" : "circle")

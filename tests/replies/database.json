@@ -1,12 +1,14 @@
 {
  "format": 1,
- "results": 7,
+ "results": 369,
  "kinds": [
   {
    "drive": "ASUS SDRW-08D2S-U BA01",
    "disc": "DVD-RW",
    "code": "OPTODISCW004",
    "tests": 1,
+   "burns": 0,
+   "people": 1,
    "date": "2026-12-22",
    "best": {
     "x": 3.0,
@@ -15,22 +17,68 @@
    },
    "verdict": {
     "title": "No clear winner",
-    "reason": "4x and 3x are too close to call. 3x is the one to use until another test burn says more. Even then there are more errors than a player should have to cope with, so other discs may suit this drive better."
+    "reason": "4x and 3x are too close to call. 3x is the one to use until more discs say otherwise. Even then there are more errors than a player should have to cope with, so other discs may suit this drive better."
    },
+   "options": [
+    {
+     "x": 3.0,
+     "switches": [],
+     "name": "3x",
+     "used": 0,
+     "people": 0,
+     "right": 0,
+     "wrong": 0,
+     "score": 314,
+     "more": 0
+    },
+    {
+     "x": 4.0,
+     "switches": [],
+     "name": "4x",
+     "used": 0,
+     "people": 0,
+     "right": 0,
+     "wrong": 0,
+     "score": 355,
+     "more": 13
+    }
+   ],
    "ways": [
     {
      "name": "4x",
      "x": 4.0,
      "switches": [],
-     "score": 354.2,
-     "minutes": 15.2
+     "score": 355.4,
+     "minutes": 15.2,
+     "curve": [
+      294.4,
+      340.9,
+      275.3,
+      237.9,
+      230.2,
+      248.0,
+      365.4,
+      669.4,
+      629.5
+     ]
     },
     {
      "name": "3x",
      "x": 3.0,
      "switches": [],
-     "score": 313.8,
-     "minutes": 19.3
+     "score": 314.5,
+     "minutes": 19.3,
+     "curve": [
+      237.2,
+      264.9,
+      206.4,
+      172.1,
+      160.6,
+      196.0,
+      327.0,
+      678.6,
+      722.8
+     ]
     },
     {
      "name": "3x with switch A on",
@@ -38,8 +86,19 @@
      "switches": [
       "a"
      ],
-     "score": 362.5,
-     "minutes": 19.3
+     "score": 363.1,
+     "minutes": 19.3,
+     "curve": [
+      273.8,
+      305.9,
+      238.3,
+      198.7,
+      185.4,
+      226.3,
+      377.6,
+      783.5,
+      834.5
+     ]
     },
     {
      "name": "3x with switch B on",
@@ -47,8 +106,19 @@
      "switches": [
       "b"
      ],
-     "score": 324.0,
-     "minutes": 19.3
+     "score": 324.4,
+     "minutes": 19.3,
+     "curve": [
+      244.7,
+      273.3,
+      212.9,
+      177.5,
+      165.7,
+      202.2,
+      337.4,
+      700.1,
+      745.7
+     ]
     },
     {
      "name": "3x with switch C on",
@@ -56,8 +126,142 @@
      "switches": [
       "c"
      ],
-     "score": 306.6,
-     "minutes": 19.1
+     "score": 306.9,
+     "minutes": 19.1,
+     "curve": [
+      231.4,
+      258.5,
+      201.4,
+      167.9,
+      156.7,
+      191.2,
+      319.1,
+      662.2,
+      705.3
+     ]
+    }
+   ]
+  },
+  {
+   "drive": "ASUS SDRW-08D2S-U FAKE",
+   "disc": "DVD+R",
+   "code": "FAKEDISC-R01-001",
+   "tests": 0,
+   "burns": 146,
+   "people": 31,
+   "date": "2026-12-23",
+   "best": {
+    "x": 6.0,
+    "switches": [],
+    "recipe": [
+     [
+      0.0,
+      6.0
+     ],
+     [
+      0.502,
+      4.0
+     ]
+    ],
+    "name": "6x, then 4x from 2.36 GB"
+   },
+   "verdict": {
+    "title": "Burns best at 6x, then 4x from 2.36 GB",
+    "reason": "Used 129 times by 30 people, with very good results: error score 17, and 128 of 129 discs were right. 4x comes next, with 36% more errors to expect."
+   },
+   "options": [
+    {
+     "x": 6.0,
+     "switches": [],
+     "recipe": [
+      [
+       0.0,
+       6.0
+      ],
+      [
+       0.502,
+       4.0
+      ]
+     ],
+     "name": "6x, then 4x from 2.36 GB",
+     "used": 129,
+     "people": 30,
+     "right": 128,
+     "wrong": 1,
+     "score": 17,
+     "more": 0,
+     "usually": [
+      15,
+      20
+     ]
+    },
+    {
+     "x": 4.0,
+     "switches": [],
+     "name": "4x",
+     "used": 8,
+     "people": 8,
+     "right": 8,
+     "wrong": 0,
+     "score": 22,
+     "more": 36,
+     "usually": [
+      18,
+      28
+     ]
+    },
+    {
+     "x": 6.0,
+     "switches": [],
+     "name": "6x",
+     "used": 9,
+     "people": 8,
+     "right": 9,
+     "wrong": 0,
+     "score": 25,
+     "more": 35,
+     "usually": [
+      22,
+      31
+     ]
+    }
+   ],
+   "ways": [
+    {
+     "name": "6x",
+     "x": 6.0,
+     "switches": [],
+     "score": 20.3,
+     "minutes": 9.4,
+     "curve": [
+      6.6,
+      7.2,
+      7.7,
+      8.3,
+      11.2,
+      18.9,
+      28.3,
+      42.7,
+      63.8
+     ]
+    },
+    {
+     "name": "4x",
+     "x": 4.0,
+     "switches": [],
+     "score": 21.8,
+     "minutes": 14.1,
+     "curve": [
+      18.7,
+      18.5,
+      17.9,
+      17.3,
+      21.1,
+      24.6,
+      25.4,
+      26.6,
+      27.6
+     ]
     }
    ]
   },
@@ -65,7 +269,9 @@
    "drive": "PLEXTOR DVDR   PX-716A FAKE",
    "disc": "DVD-RW",
    "code": "FAKEDISC0001",
-   "tests": 1,
+   "tests": 0,
+   "burns": 218,
+   "people": 44,
    "date": "2026-12-23",
    "best": {
     "x": 4.0,
@@ -74,29 +280,109 @@
    },
    "verdict": {
     "title": "Burns best at 4x",
-    "reason": "6x leaves 2.8 times the errors and 2x leaves 92% more errors."
+    "reason": "Used 206 times by 44 people, with very good results: error score 22, and 205 of 206 discs were right. 2x comes next, with 85% more errors to expect."
    },
+   "options": [
+    {
+     "x": 4.0,
+     "switches": [],
+     "name": "4x",
+     "used": 206,
+     "people": 44,
+     "right": 205,
+     "wrong": 1,
+     "score": 22,
+     "more": 0,
+     "usually": [
+      19,
+      26
+     ]
+    },
+    {
+     "x": 2.0,
+     "switches": [],
+     "name": "2x",
+     "used": 6,
+     "people": 6,
+     "right": 6,
+     "wrong": 0,
+     "score": 40,
+     "more": 85,
+     "usually": [
+      38,
+      51
+     ]
+    },
+    {
+     "x": 6.0,
+     "switches": [],
+     "name": "6x",
+     "used": 6,
+     "people": 6,
+     "right": 5,
+     "wrong": 1,
+     "score": 44,
+     "more": 103,
+     "usually": [
+      41,
+      48
+     ]
+    }
+   ],
    "ways": [
     {
      "name": "6x",
      "x": 6.0,
      "switches": [],
-     "score": 61.4,
-     "minutes": 14.1
+     "score": 44.3,
+     "minutes": 9.4,
+     "curve": [
+      12.9,
+      16.7,
+      21.5,
+      27.7,
+      35.7,
+      47.1,
+      61.5,
+      81.5,
+      105.5
+     ]
     },
     {
      "name": "4x",
      "x": 4.0,
      "switches": [],
-     "score": 21.6,
-     "minutes": 14.1
+     "score": 21.9,
+     "minutes": 14.1,
+     "curve": [
+      16.5,
+      17.8,
+      19.1,
+      20.4,
+      21.8,
+      23.2,
+      24.5,
+      26.1,
+      27.3
+     ]
     },
     {
      "name": "2x",
      "x": 2.0,
      "switches": [],
-     "score": 41.4,
-     "minutes": 14.1
+     "score": 40.1,
+     "minutes": 28.3,
+     "curve": [
+      30.0,
+      32.5,
+      35.2,
+      37.9,
+      40.9,
+      43.0,
+      44.9,
+      47.5,
+      49.1
+     ]
     }
    ]
   }
@@ -110,9 +396,48 @@
    "switches": "a",
    "recipe": false,
    "burns": 1,
-   "score": 82.0,
-   "best": 82.0,
-   "worst": 82.0,
+   "date": "2026-12-23",
+   "score": 82,
+   "best": 82,
+   "worst": 82
+  },
+  {
+   "drive": "ASUS SDRW-08D2S-U FAKE",
+   "disc": "DVD+R",
+   "code": "FAKEDISC-R01-001",
+   "x": 6.0,
+   "switches": "",
+   "recipe": true,
+   "burns": 129,
+   "score": 17,
+   "best": 15,
+   "worst": 20,
+   "date": "2026-12-23"
+  },
+  {
+   "drive": "ASUS SDRW-08D2S-U FAKE",
+   "disc": "DVD+R",
+   "code": "FAKEDISC-R01-001",
+   "x": 4.0,
+   "switches": "",
+   "recipe": false,
+   "burns": 8,
+   "score": 22,
+   "best": 18,
+   "worst": 28,
+   "date": "2026-12-23"
+  },
+  {
+   "drive": "ASUS SDRW-08D2S-U FAKE",
+   "disc": "DVD+R",
+   "code": "FAKEDISC-R01-001",
+   "x": 6.0,
+   "switches": "",
+   "recipe": false,
+   "burns": 9,
+   "score": 25,
+   "best": 22,
+   "worst": 31,
    "date": "2026-12-23"
   },
   {
@@ -122,10 +447,36 @@
    "x": 4.0,
    "switches": "",
    "recipe": false,
-   "burns": 1,
-   "score": 24.5,
-   "best": 24.5,
-   "worst": 24.5,
+   "burns": 206,
+   "score": 22,
+   "best": 19,
+   "worst": 26,
+   "date": "2026-12-23"
+  },
+  {
+   "drive": "PLEXTOR DVDR   PX-716A FAKE",
+   "disc": "DVD-RW",
+   "code": "FAKEDISC0001",
+   "x": 2.0,
+   "switches": "",
+   "recipe": false,
+   "burns": 6,
+   "score": 40,
+   "best": 38,
+   "worst": 51,
+   "date": "2026-12-23"
+  },
+  {
+   "drive": "PLEXTOR DVDR   PX-716A FAKE",
+   "disc": "DVD-RW",
+   "code": "FAKEDISC0001",
+   "x": 6.0,
+   "switches": "",
+   "recipe": false,
+   "burns": 6,
+   "score": 44,
+   "best": 41,
+   "worst": 48,
    "date": "2026-12-23"
   }
  ],
@@ -163,7 +514,7 @@
     "minutes": 10,
     "verdict": {
      "title": "Warming up helps",
-     "reason": "After 30 minutes of rest, this drive leaves 60% more errors than right after other work. With 10 minutes of warming up, a cold drive leaves 36% fewer errors than without."
+     "reason": "After 30 minutes of rest, this drive leaves 61% more errors than right after other work. With 10 minutes of warming up, a cold drive leaves 37% fewer errors than without."
     }
    }
   },

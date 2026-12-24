@@ -11,6 +11,9 @@ with what really happened to discs that were burned in one way or another:
     used.
   - The order goes by the errors to expect, by how unsure those are, and by how often a disc went
     wrong. So a way that did well once does not come before one that did well two hundred times.
+  - What to expect is worked out from every part of every disc, because discs differ more than ways do.
+    If the discs of one way still came out better or worse than that, it counts too. The more people
+    found so, the more it does.
   - If two are as good as each other, the one that was used more often comes first.
 
 Nobody can decide much alone. Only the latest few discs of each person count for what is best, and
@@ -36,7 +39,9 @@ CAREFUL = 1.0                   # standard errors that a way has to be better by
 WRONG = 1.5                     # what a disc that went wrong costs, as the logarithm of the errors
 USUALLY = (0.5, 10)             # discs that went wrong of so many, as long as nobody knows
 AS_GOOD = 0.03                  # a way with this much more errors is as good
-PROVEN = 0.1                    # and so is one that was used, next to one that nobody has used
+MISJUDGED = 0.1                 # how far what is expected of a way is usually off, as the logarithm of the errors
+AT_MOST = 0.3                   # and how far discs that came out otherwise can move it
+DIFFER = (0.2, 4)               # how much discs of one way differ, as long as so many or fewer say something about it
 MUCH = 0.1                      # of the discs that count, from one person
 GOOD, PERFECT = 100, 50         # error scores
 SHOWN = 8                       # ways of one kind of disc in the database, at most
@@ -103,7 +108,7 @@ class Way:
     """Discs that were burned in nearly the same way."""
 
     def __init__(self, parts, bits):
-        self.parts, self.bits, self.tried = list(parts), bits, []
+        self.parts, self.bits, self.tried, self.discs = list(parts), bits, [], []
         self.used = self.right = self.wrong = 0
         self.people, self.scores = set(), []
 
@@ -113,6 +118,7 @@ class Way:
 
     def take(self, other):
         self.tried += other.tried
+        self.discs += other.discs
         self.used += other.used
         self.right += other.right
         self.wrong += other.wrong
@@ -142,7 +148,7 @@ def ways_used(discs, older=()):
         way = Way(parts, switches.named(disc["switches"]))
         way.used, way.wrong = 1, int(disc["failed"] is not None or disc["verified"] is False)
         way.right = int(disc["verified"] is True and not way.wrong)
-        way.people, way.tried = {disc["by"]}, [tuple(parts)]
+        way.people, way.tried, way.discs = {disc["by"]}, [tuple(parts)], [disc]
         way.scores = [disc["score"]] if disc["score"] is not None else []
         add(way)
     return ways
@@ -160,8 +166,7 @@ def _all_ways(ways, model, best):
     known, speeds = {0, *model.extras}, set(model.speeds)
     ways = [w for w in ways if w.bits in known and {x for _s, x in w.parts} <= speeds]
     for way in ways:                            # the best one stands for all of them
-        tried = list(dict.fromkeys(way.tried))[:12]
-        way.parts = list(min(tried, key=lambda parts: model.average(_speeds(parts), way.bits)[0]))
+        way.parts = list(min(_usual(way.tried), key=lambda parts: model.average(_speeds(parts), way.bits)[0]))
     merged = []
     for way in sorted(ways, key=lambda w: -w.used):
         like = next((w for w in merged if _are_as_good(way, w, model)), None)
@@ -177,6 +182,16 @@ def _all_ways(ways, model, best):
         if not any(w.is_like(parts, bits) for w in merged):
             merged.append(Way(parts, bits))
     return merged
+
+
+def _usual(tried):
+    """Ways with the same speeds, without those that change them unusually early or late."""
+    if len(tried) < 5:
+        return tried
+    ranges = [sorted(starts)[len(tried) // 5:-(len(tried) // 5)] for starts in
+              zip(*([share for share, _x in parts] for parts in tried))]
+    usual = [p for p in tried if all(r[0] <= share <= r[-1] for r, (share, _x) in zip(ranges, p))]
+    return list(dict.fromkeys(usual or tried))[:40]
 
 
 def _are_as_good(one, other, model):
@@ -207,17 +222,17 @@ def work_out(discs, room, older=()):
         return None
     model = learn.Model(learn.flatten(known))
     ways = _all_ways(ways_used(discs, older), model, found["best"])
-    views, people = [_seen_by(model, ways)], [d["by"] for d in known]
+    views, people = [_seen_by(model, known, ways)], [d["by"] for d in known]
     if len(set(people)) > 2:                    # what is best also has to be that without any one person
         for person in sorted(set(people)):
             if people.count(person) > MUCH * len(people):
-                views.append(_seen_by(learn.Model(learn.flatten([d for d in known if d["by"] != person])), ways))
+                rest = [d for d in known if d["by"] != person]
+                views.append(_seen_by(learn.Model(learn.flatten(rest)), rest, ways))
     # How far each way is from the best one, where it is furthest
     ranks = [max(view[n][0] - min(rank for rank, _level in view) for view in views) for n in range(len(ways))]
     order = sorted(zip(ranks, ways), key=lambda pair: pair[0])
     lowest = order[0][0]
-    good = [way for rank, way in order if rank <= lowest + (AS_GOOD if way.used else 0)] + \
-        [way for rank, way in order if way.used and rank <= lowest + PROVEN and not order[0][1].used]
+    good = [way for rank, way in order if rank <= lowest + (AS_GOOD if way.used else 0)]
     first = max(good, key=lambda w: (w.used, -len(w.parts), w.parts[0][1]))
     if not first.used:                          # there are only test burns, and those speak for themselves
         best = [tuple(p) for p in found["best"].get("recipe", ())] or [(0.0, found["best"]["x"])]
@@ -229,29 +244,54 @@ def work_out(discs, room, older=()):
         levels = [(view[ways.index(way)][1], view[best][1]) for view in views]
         more = max(math.exp(a - b) for a, b in levels if a is not None and b is not None)
         return _in_short(way, math.exp(levels[0][0]), max(0, round(100 * (more - 1))), room)
-    return [in_short(way) for way in
-            [first, *(w for w in rest if w.used), *(w for w in rest if not w.used)][:SHOWN]], found
+    # A recipe that nobody has used says nothing next to one that people have. Single speeds are still good to know
+    unused = [w for w in rest if not w.used and (len(w.parts) == 1 or not first.used)]
+    return [in_short(way) for way in [first, *(w for w in rest if w.used), *unused][:SHOWN]], found
 
 
-def _seen_by(model, ways):
+def _seen_by(model, discs, ways):
     """How good each way is, as (what it ranks by, the errors to expect), both as logarithms. What is unsure or went
-    wrong adds to the rank. Ways that this model knows nothing about come last."""
+    wrong adds to the rank. Ways that this model of some discs knows nothing about come last."""
     known = [w for w in ways if {x for _s, x in w.parts} <= set(model.speeds) and w.bits in {0, *model.extras}]
     if not known:
         return [(0.0, None)] * len(ways)
-    levels = [model.average(_speeds(way.parts), way.bits) for way in known]
+    averages = [model.average(_speeds(way.parts), way.bits) for way in known]
     # Each is compared with all of them together, as much as they were used. Compared with one of them, that one
     # would seem to be sure
     weights = [1 + way.used for way in known]
-    middle = _middle([slope for _score, slope in levels], weights)
-    level = sum(w * math.log(score) for w, (score, _s) in zip(weights, levels)) / sum(weights)
+    middle = _middle([slope for _score, slope in averages], weights)
     out = {}
-    for way, (score, slope) in zip(known, levels):
-        apart = [a - b for a, b in zip(slope, middle)]
-        unsure = model.unsure(apart)
+    for way, (score, slope), (moved, still) in zip(known, averages, _came_out(model, discs, known)):
+        unsure = math.hypot(model.unsure([a - b for a, b in zip(slope, middle)]), still)
         chance = (way.wrong + USUALLY[0]) / (way.used + USUALLY[1])
-        out[id(way)] = math.log(score) - level + CAREFUL * unsure + WRONG * chance, math.log(score)
+        level = math.log(score) + moved
+        out[id(way)] = level + CAREFUL * unsure + WRONG * chance, level
     return [out.get(id(way), (math.inf, None)) for way in ways]
+
+
+def _came_out(model, discs, ways):
+    """How the discs of each way came out next to what the model says about them, as (how much more errors they had, how
+    unsure the way still is), both as logarithms."""
+    levels = {id(disc): model.level(n) for n, disc in enumerate(discs) if n in model.discs}
+    found = []                                  # for each way, what each person's discs were like
+    for way in ways:
+        people = {}
+        for disc in way.discs:
+            if id(disc) in levels:
+                people.setdefault(disc["by"], []).append(levels[id(disc)])
+        found.append([statistics.mean(mine) for mine in people.values()])
+    everyone = [level for mine in found for level in mine]
+    if len(everyone) < 2:
+        return [(0.0, MISJUDGED)] * len(ways)
+    middle, (differ, count) = statistics.median(everyone), DIFFER
+    total = sum((level - statistics.mean(mine)) ** 2 for mine in found for level in mine)
+    differ = (total + count * differ ** 2) / (len(everyone) - sum(map(bool, found)) + count)
+    out = []
+    for mine in found:
+        share = MISJUDGED ** 2 / (MISJUDGED ** 2 + differ / len(mine)) if mine else 0.0
+        moved = min(AT_MOST, max(-AT_MOST, statistics.mean(mine) - middle)) if mine else 0.0
+        out.append((share * moved, MISJUDGED * math.sqrt(1 - share)))
+    return out
 
 
 def _middle(rows, weights):

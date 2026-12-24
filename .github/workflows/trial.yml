@@ -5,11 +5,11 @@
 name: trial
 on:
   push:
-    branches: [auto]
+    branches: [sharing]
 permissions:
   contents: read
 concurrency:
-  group: trial
+  group: trial-sharing
   cancel-in-progress: true
 jobs:
   look:
@@ -26,9 +26,8 @@ jobs:
       - run: sw_vers; set -o pipefail; time make app-test 2>&1 | tail -80
       - if: always()
         run: |
-          sleep 25; python3 .github/trial-crash.py || true
           show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
-          for f in build/tour-disc/*.png build/tour/*.png; do
+          for f in build/tour/7a* build/tour/7c* build/tour/8d* build/tour/8e* build/tour/8f* build/tour/8k* build/tour/8l* build/tour-disc/[5679]*.png; do
             sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
             show "${{ matrix.os }}-$(basename "$(dirname "$f")")-$(basename "$f")" picture.jpg
           done
