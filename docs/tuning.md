@@ -4,10 +4,56 @@ How good a burned disc is depends on the drive, the disc and the speed together.
 is the part of Burnish that finds out what is best with yours. It works from outside the
 drive, with what every program may ask of it. It does not touch the drive's firmware.
 
-- [Test burns](#test-burns) find the best speed for a kind of disc, or a
-  [recipe](#recipes) of several.
+- [Auto](#auto) does it by itself with every disc that you burn.
+- [Test burns](#test-burns) do it all at once, with a disc that you can spare.
 - The [warm-up test](#warming-up) shows whether your drive burns better once it is warm.
-- Burn goes by what they find, and until then by [what others have shared](database.md).
+
+The last two are in the **Drive** menu.
+
+## Auto
+
+This is what happens when you drop something on the window and press Burn. There is no
+artificial intelligence in it, and it needs no account. It burns, counts the errors, and keeps
+what did best.
+
+**On a DVD+R or DVD+RW**, the drive can pause and go on exactly where it was. So Burnish burns the
+disc in up to 16 parts. After each, it counts the errors in it, and then chooses the speed for the
+next one. It goes by every earlier disc of the same kind and by this one so far. Mostly that is
+the speed that should leave the fewest errors there. Now and then it is another one that could
+turn out to be better. The more it knows, the less often it does that.
+
+**On a DVD-R, DVD-RW or CD**, everything has to go down in one go at one speed. One disc can only
+say so much then, and two discs from one pack are never quite the same. So Burnish stays with
+the speed that is best as far as it knows, and only tries another one if a disc came out badly.
+A [test burn](#test-burns) tells you more about these.
+
+| | |
+|---|---|
+| The first disc of a kind | Burnish tries every speed on parts of it, so it is good but not the best. If [others have shared](database.md) what they found, it starts from there |
+| The next few | Each comes closer to the best that this drive can do with this kind of disc |
+| After that | There is less and less left to gain. A disc can still come out worse than the last one, because discs differ |
+
+On made-up discs, the first one had 12 to 15% more errors than the best possible one, the
+second 5%, and the fourth 2%. **Nobody has tried this on a real drive yet.**
+
+If the drive has [a hidden switch](#the-drives-own-switches) that is probably HyperTuning, Auto
+tries it on the second disc, and keeps it if it helps. It also warms the drive up first, unless
+the drive is still warm or does not need it.
+
+**A disc that went wrong counts too.** If the comparison finds something, or if the drive gives up,
+the next disc does not make the same mistake.
+
+### Getting to know a drive
+
+With a DVD-RW or DVD+RW, Burnish can find out something before you burn anything that matters:
+
+1. It burns part of the disc twice, first with the drive cold and then warm. That shows whether
+   to warm it up from then on.
+2. It fills the disc with rings at every speed, and counts the errors in each.
+3. It erases the disc again.
+
+That takes about 50 minutes. What it learns about the speeds only goes for this kind of disc. What
+it learns about the drive goes for all of them.
 
 ## Test burns
 
@@ -16,10 +62,10 @@ middle to the edge. Then the drive counts the errors in every stripe, and Burnis
 which speed suits this kind of disc.
 
 1. Put in a disc of the kind that you want to know about, one that you can spare.
-2. Open **Test burn**, choose the speeds to compare, and press Start. It takes 20 to 40
+2. Choose **Drive > Test Burn** and the speeds to compare, and press Start. It takes 20 to 40
    minutes.
-3. From then on, **Burn** offers "Best known" as the speed for that kind of disc, and
-   chooses it by itself. **Best settings** lists what is known so far.
+3. From then on, Auto starts from there, and **Burn by Hand** offers "Best known" as the speed.
+   **Best Settings** lists what is known so far.
 
 | Disc | |
 |---|---|
@@ -46,7 +92,7 @@ for each speed and a dot for each stripe.
 
 What is known belongs to one kind of disc in one drive with one firmware. Burnish tells
 kinds of disc apart by the code of their maker, which Disc info shows too. It comes from the
-saved test burns. Move one to the Trash in Results, and it is forgotten.
+saved burns. Move one to the Trash in **Window > Results**, and it is forgotten.
 
 ### Why stripes
 
@@ -59,15 +105,15 @@ differ as well. With stripes, every speed gets its share of every part of the sa
 
 Sometimes one speed is best near the middle of a disc, and another one further out. A test
 burn then comes to a **recipe**: which speed to burn each part at, such as 8x up to 2.3 GB
-and 6x after that. Burn follows it when Speed is set to the best known one, and its graph
-shows what the recipe asked for next to what the drive did.
+and 6x after that. Auto does that by itself. Burn by Hand follows it when Speed is set to the
+best known one, and its graph shows what the recipe asked for next to what the drive did.
 
 - DVD+R and DVD+RW discs can follow a recipe, because the drive can go on exactly where it
   paused. Every other disc has to keep to one speed.
 - A recipe has to leave at least 5% fewer errors than the best single speed, and that must
   not be a coincidence. It changes the speed three times at most.
-- **You can write your own.** Choose **My own recipe** as the speed. `8, 6@2300` is 8x, and
-  6x from 2,300 MB on.
+- **You can write your own.** Choose **My own recipe** as the speed in Burn by Hand. `8, 6@2300`
+  is 8x, and 6x from 2,300 MB on.
 
 ## Warming up
 
@@ -76,32 +122,35 @@ cold then, that may no longer fit a few minutes later. On an ASUS SDRW-08D2S-U, 
 burn after 40 minutes of rest left over 60% more errors than the ten after it. That was one
 burn, so it proves nothing yet.
 
-**Warm the drive up first** in Burn keeps the drive busy for ten minutes before it burns.
-Nothing is written. Depending on the disc and the drive, the laser follows the groove of the
+Auto and **Warm the drive up first** in Burn by Hand keep the drive busy for ten minutes before
+it burns. Nothing is written. Depending on the disc and the drive, the laser follows the groove of the
 blank disc, goes through a burn on low, or reads what is on the disc. If nothing works with
-the disc that is in it, Burnish asks for another one first, and then for yours again.
+the disc that is in it, Burn by Hand asks for another one first, and then for yours again. Auto
+never asks for another disc, and starts right away.
 
 The **warm-up test** finds out whether that does your drive any good. It burns the same
 DVD-RW or DVD+RW six times: twice after 30 minutes of rest, twice right after other work,
 and twice after a rest and ten minutes of warming up. It takes about three hours, and the
-drive has to be left alone until then. If warming up helps, Burn does it by itself from then
-on.
+drive has to be left alone until then. If warming up helps, Burnish does it by itself from then
+on. [Getting to know a drive](#getting-to-know-a-drive) looks at the same thing with only two
+burns.
 
 ## Burns that check themselves
 
-Turn on **Check itself on the way** in Burn. Every 400 MB, the drive finishes what it is
+Turn on **Check itself on the way** in Burn by Hand. Every 400 MB, the drive finishes what it is
 writing and counts the errors in the last stretch. If there are too many, or if the Mac did
 not keep up, the burn goes on at the next slower speed. It never goes below half of the speed
 that it started with. The result shows the error score of each stretch.
 
 This takes a few minutes longer. DVD+R and DVD+RW discs can do it, also with two layers,
 because the drive can go on exactly where it paused. Every other disc is burned in one go.
-With a recipe, it does both.
+With a recipe, it does both. Auto does not need this, because it counts the errors on the way
+in any case.
 
 ## The drive's own switches
 
 Some drives have settings for burning that their maker does not document. Burnish finds
-them by asking the drive, and shows them under **Advanced** in Burn if there are any. It puts
+them by asking the drive, and shows them under **Advanced** in Burn by Hand if there are any. It puts
 them back after the burn, and they are gone in any case when the drive loses power.
 
 | Switch | |

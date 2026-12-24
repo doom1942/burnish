@@ -37,7 +37,8 @@ struct InWindow: NSViewRepresentable {
 
 /// The disc in the drive, and what can be done with it. The window has the colours of the disc.
 struct DiscWindow: View {
-    @EnvironmentObject private var model: AppModel
+    private let model = AppModel.shared
+    @StateObject private var stage = Stage(AppModel.shared)
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var isCalm
@@ -57,13 +58,13 @@ struct DiscWindow: View {
     }
 
     var body: some View {
-        let page = model.page, look = Look(page.face.medium, isDark: scheme == .dark)
+        let page = stage.page, look = Look(page.face.medium, isDark: scheme == .dark)
         GeometryReader { space in
             let places = Places(space.size)
             ZStack(alignment: .topLeading) {
                 look.ground.animation(isCalm ? nil : .easeInOut(duration: 0.3), value: look)
-                if model.showsAll, model.old == nil {
-                    AllDiscs(look: look)
+                if stage.showsAll {
+                    AllDiscs(discs: stage.discs, look: look)
                 } else {
                     disc(page, look)
                         .frame(width: 2 * places.radius, height: 2 * places.radius)
@@ -88,10 +89,10 @@ struct DiscWindow: View {
             ToolbarItem(placement: .principal) { Spacer() }             // so that the button is at the far end
             ToolbarItem(placement: .primaryAction) {
                 Button(action: turn) {
-                    Label(model.showsAll ? "Back to the disc" : "All discs", systemImage: model.showsAll ? "chevron.left" : "clock")
+                    Label(stage.showsAll ? "Back to the disc" : "All discs", systemImage: stage.showsAll ? "chevron.left" : "clock")
                         .labelStyle(.titleAndIcon)
                 }
-                .help(model.showsAll ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
+                .help(stage.showsAll ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
             }
         }
         .toolbarBackground(.hidden, for: .windowToolbar)
@@ -107,7 +108,7 @@ struct DiscWindow: View {
     /// Between the disc in the drive and all of them.
     private func turn() {
         model.old = nil
-        model.showsAll.toggle()
+        model.showsAll = !stage.showsAll
         if model.showsAll { model.reloadDiscs() }
     }
 
@@ -320,19 +321,19 @@ private struct Flow: Layout {
 
 /// Every disc that was burned or scanned, the latest on the right, each at the height of its error score.
 private struct AllDiscs: View {
-    @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    let discs: [JSON]
     let look: Look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("All discs").font(.system(size: 38, weight: .semibold)).tracking(-0.8).accessibilityAddTraits(.isHeader)
-            Text(model.discs.isEmpty ? "Every disc that you burn or check ends up here, so that you can see them get better."
+            Text(discs.isEmpty ? "Every disc that you burn or check ends up here, so that you can see them get better."
                  : "The lower a disc is, the fewer errors it has. Click on one to look at it.")
                 .font(.system(size: 16)).foregroundColor(look.muted)
             GeometryReader { space in
                 // With only a few of them they are larger
-                shelf(Double(space.size.height), apart: min(230, max(148, space.size.width / CGFloat(max(model.discs.count, 5)))))
+                shelf(Double(space.size.height), apart: min(230, max(148, space.size.width / CGFloat(max(discs.count, 5)))))
             }
         }
         .padding(EdgeInsets(top: 72, leading: 44, bottom: 24, trailing: 0))
@@ -340,19 +341,19 @@ private struct AllDiscs: View {
 
     /// How far down a disc with this error score is.
     private func height(_ score: Double, in height: Double) -> Double {
-        let top = max(190, (model.discs.compactMap { $0.score.double }.max() ?? 0) * 1.03)
+        let top = max(130, (discs.compactMap { $0.score.double }.max() ?? 0) * 1.03)
         return 60 + (1 - score / top) * (height - 160)
     }
 
     private func shelf(_ tall: Double, apart: CGFloat) -> some View {
-        let discs = Array(model.discs.enumerated()), limit = height(100, in: tall), size = 0.57 * apart
+        let all = Array(discs.enumerated()), limit = height(100, in: tall), size = 0.57 * apart
         return ScrollViewReader { scroller in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
-                    ForEach(discs, id: \.offset) { n, disc in
+                    ForEach(all, id: \.offset) { n, disc in
                         ZStack(alignment: .topLeading) {
                             Drawing { pen, room in lines(n, tall, pen, room) }
-                            Button { model.old = disc } label: { cell(disc, size, apart) }
+                            Button { AppModel.shared.old = disc } label: { cell(disc, size, apart) }
                                 .buttonStyle(.plain)
                                 .offset(y: height(disc.score.double ?? 0, in: tall) - size / 2)
                         }
@@ -414,7 +415,7 @@ private struct AllDiscs: View {
     private func lines(_ n: Int, _ tall: Double, _ pen: Pen, _ room: CGSize) {
         let width = Double(room.width), half = width / 2
         func place(_ n: Int, _ x: Double) -> CGPoint {
-            CGPoint(x: x, y: height(model.discs[n].score.double ?? 0, in: tall))
+            CGPoint(x: x, y: height(discs[n].score.double ?? 0, in: tall))
         }
         var way = Path()
         for (one, next, x) in [(n - 1, n, -half), (n, n + 1, half)] where areAlike(one, next) {
@@ -426,8 +427,8 @@ private struct AllDiscs: View {
     }
 
     private func areAlike(_ one: Int, _ other: Int) -> Bool {
-        guard model.discs.indices.contains(one), model.discs.indices.contains(other) else { return false }
-        let a = model.discs[one], b = model.discs[other]
+        guard discs.indices.contains(one), discs.indices.contains(other) else { return false }
+        let a = discs[one], b = discs[other]
         return a.burned.bool && b.burned.bool && a.code.string == b.code.string && a.disc.string == b.disc.string
             && a.drive.string == b.drive.string
     }

@@ -413,7 +413,7 @@ struct ScoreStrip: View, Equatable {
 
     private func draw(_ pen: Pen, _ size: CGSize) {
         let width = Double(size.width), room = Double(size.height) - 60
-        let top = max(190, (scores.max() ?? 0) * 1.05), apart = (width - 44) / Double(max(scores.count, 1))
+        let top = max(130, (scores.max() ?? 0) * 1.05), apart = (width - 44) / Double(max(scores.count, 1))
         func height(_ score: Double) -> Double { 18 + (1 - score / top) * room }
         let points = scores.enumerated().map { CGPoint(x: 22 + apart * (Double($0.offset) + 0.5), y: height($0.element)) }
 

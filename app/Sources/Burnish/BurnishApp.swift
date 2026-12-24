@@ -13,7 +13,6 @@ struct BurnishApp: App {
     var body: some Scene {
         Window("Burnish", id: "disc") {
             DiscWindow()
-                .environmentObject(model)
                 .tint(Ink.accent)
                 .frame(minWidth: 1000, minHeight: 640)
         }

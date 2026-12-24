@@ -105,7 +105,7 @@ struct TestBurnView: View {
             Headline(tab: .tune, title: record.verdict.title.string, detail: record.verdict.reason.string,
                      hint: "Finds out how your drive burns one kind of disc best.", doing: progress(shown, ways))
             if let together = record.together.verdict.title.string {
-                Rows(title: "With \((record.together.tests.int ?? 2) - 1) earlier") {
+                Rows(title: "With \(max(1, (record.together.tests.int ?? 2) + (record.together["burns"].int ?? 0) - 1)) earlier") {
                     Text(together).fontWeight(.medium)
                     Text(record.together.verdict.reason.string ?? "").foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -396,8 +396,11 @@ struct LearnedView: View {
     }
 
     private func row(_ kind: JSON) -> some View {
-        let tests = kind.tests.int ?? 1, day = String((kind.date.string ?? "").prefix(10))
-        let origin = [kind.drive.string ?? "", tests == 1 ? "1 test burn" : "\(tests) test burns", "last on \(day)"]
+        let tests = kind.tests.int ?? 1, burns = kind["burns"].int ?? 0, day = String((kind.date.string ?? "").prefix(10))
+        var origin = [kind.drive.string ?? ""]
+        if tests > 0 { origin.append(tests == 1 ? "1 test burn" : "\(tests) test burns") }
+        if burns > 0 { origin.append(burns == 1 ? "1 burn" : "\(burns) burns") }
+        origin.append("last on \(day)")
         return HStack(alignment: .top, spacing: 24) {
             Text(speeds(kind.best)).font(.system(size: 26, weight: .semibold)).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)

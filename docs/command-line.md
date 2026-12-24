@@ -19,7 +19,26 @@ disc stays in the drive, and macOS usually mounts it again afterwards.
 
 ## Burning
 
-`burn` and `erase` change the disc, so they need `--yes`.
+`auto`, `burn` and `erase` change the disc, so they need `--yes`.
+
+```sh
+burnish auto --yes                                # get to know the drive, with a DVD-RW or DVD+RW
+burnish auto disc.iso --yes                       # burn this as well as possible, check it, and learn from it
+burnish auto "My holiday" --copies 3 --yes        # files and folders work too
+burnish discs                                     # every disc so far, and how good it is
+```
+
+[Tuning](tuning.md#auto) says what Auto does. It saves its results with those of the app, because
+that is where it looks for earlier discs.
+
+| Option of `auto` | What it does |
+|---|---|
+| `--erase` | Replaces what is on a rewritable disc. Without it, a disc with something on it is left alone |
+| `--copies` | How many discs. It waits for a blank one after each |
+| `--no-warm-up` | Starts right away. `--warm-up-minutes` warms the drive up for another time than usual |
+| `--eject`, `--files`, `--name`, `--paths-from` | As for `burn` |
+
+With `burn`, you choose everything yourself:
 
 ```sh
 burnish burn disc.iso --yes                       # as fast as the disc allows, then a quick scan
@@ -38,12 +57,12 @@ burnish writetest                                 # simulated writes, on a blank
 ```
 
 [Burning](burning.md) says which images it takes, and what each setting is for. `burn` goes at
-full speed unless told otherwise, also if a test burn has found a better one. `--speed best`
+full speed unless told otherwise, also if earlier burns have found a better one. `--speed best`
 goes by that.
 
 | Option of `burn` | What it does |
 |---|---|
-| `--speed` | The fastest it may go, in x, or `best` for what your own test burns found, or else those of others. `8,6@2300` is [a recipe](tuning.md#recipes): 8x, and 6x from 2,300 MB on |
+| `--speed` | The fastest it may go, in x, or `best` for what your own burns found, or else those of others. `8,6@2300` is [a recipe](tuning.md#recipes): 8x, and 6x from 2,300 MB on. `auto` chooses as `burnish auto` does |
 | `--warm-up` | [Warms the drive up](tuning.md#warming-up) for 10 minutes first. `--warm-up-minutes` is for another time. With `--speed best`, it does so by itself if a test has shown that it helps, unless there is `--no-warm-up` |
 | `--careful` | Counts errors every 400 MB, and goes on slower if there are too many. For DVD+R and DVD+RW |
 | `--erase` | Erases a CD-RW or DVD-RW first, or writes over a DVD+RW. Without it, a disc with something on it is left alone |

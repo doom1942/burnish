@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import AppKit
+import Combine
 
 /// What the drive was last asked to do for the window with the disc. It stays until its result has been seen.
 enum Job: Equatable {
@@ -62,6 +63,43 @@ struct Page {
 
     /// All of its buttons, for the self-check.
     var deeds: [Deed] { [main].compactMap { $0 } + others + rows }
+
+    /// Has everything move in steps that can only just be seen, so that the disc is not drawn again for nothing.
+    mutating func settle() {
+        func near(_ place: Double) -> Double { (place * 400).rounded() / 400 }
+        face.burnedFrom = near(face.burnedFrom)
+        face.burned = near(face.burned)
+        if let now = mark { mark = DiscMark(place: near(now.place), text: now.text, isPlan: now.isPlan) }
+        face.rings = face.rings.map { ring in
+            guard case .score(let score) = ring.shade else { return ring }
+            return DiscFace.Ring(from: ring.from, to: ring.to, shade: .score((score / 2).rounded() * 2))
+        }
+        for n in lines.indices {
+            lines[n].points = lines[n].points.map { DiscLine.Point(place: $0.place, score: $0.score.rounded()) }
+        }
+    }
+}
+
+/// What the window with the disc shows. Events come about ten times a second, and drawing a disc takes a moment, so this
+/// changes at most five times a second.
+final class Stage: ObservableObject {
+    @Published private(set) var page: Page
+    @Published private(set) var discs: [JSON] = []
+    @Published private(set) var showsAll = false
+    private var changes: AnyCancellable?
+
+    init(_ model: AppModel) {
+        page = model.page
+        changes = model.objectWillChange
+            .throttle(for: .milliseconds(200), scheduler: DispatchQueue.main, latest: true)
+            .receive(on: DispatchQueue.main)            // it comes before the change
+            .sink { [weak self, weak model] in
+                guard let self, let model else { return }
+                self.page = model.page
+                self.discs = model.discs
+                self.showsAll = model.showsAll && model.old == nil
+            }
+    }
 }
 
 extension Array where Element == String {
@@ -72,6 +110,12 @@ extension Array where Element == String {
 extension AppModel {
     /// What the window with the disc shows now.
     var page: Page {
+        var page = currentPage
+        page.settle()
+        return page
+    }
+
+    private var currentPage: Page {
         if let old { return pageOfOld(old) }
         if let running { return pageWhileRunning(running) }
         if let job, let page = pageOfResult(job) { return page }

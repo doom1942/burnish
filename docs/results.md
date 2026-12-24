@@ -1,5 +1,33 @@
 # What the results mean
 
+## The error score
+
+One number for how good a disc is. **0 is perfect, and 100 is about as much as a player should
+have to cope with.** It puts PI errors and PI failures together: 100 is PI errors at their limit
+of 280 on average, or one PI failure in every block. It is Burnish's own, and it goes by averages,
+so it says nothing about a scratch.
+
+The window with the disc draws it from the hub to the edge, so you see which part of the disc is
+worst. The line of the disc before it is there too. Burnish says this about a disc:
+
+| | |
+|---|---|
+| **A good start**, **A start** | The first one of its kind, with a score up to 100, or over it |
+| **Your best one yet** | It has at least 3% fewer errors than every one before it |
+| **Better than the last one** | But not the best |
+| **As good as your best** | Within 3% of it |
+| **Not your best one** | Discs differ, even in one pack, so that can happen |
+| **This disc is not right** | It is not what it should be, however few errors it has. Burn it again |
+| **This one is fine** | A disc that you had checked, with a score up to 100 |
+| **Copy this one soon** | It can still be read, but its score is over 100 |
+| **Copy this one now** | The drive could not read it in some places |
+
+Two discs are compared where both of them have something, because the edge of a disc is often the
+worst part.
+
+Scores from different drives cannot be compared. The rest of this page is about the tools in the
+menu bar.
+
 ## Disc quality
 
 Every disc has errors. Drives correct them all the time, and you only lose data when
@@ -100,9 +128,9 @@ count towards the grade.
 - **Drive buffer** is how much data was waiting in the drive. If it keeps running empty,
   your computer or the disk with the image is too slow. The drive then stops and goes on
   where it left off, so the disc is still fine.
-- **Checked on the way** is the error score of each stretch, if the burn
-  [checked itself](tuning.md#burns-that-check-themselves). It comes from 16 MB at the end of
-  each 400 MB.
+- **Checked on the way** is the error score of each stretch, if [Auto](tuning.md#auto) burned the
+  disc or the burn [checked itself](tuning.md#burns-that-check-themselves). It comes from 16 MB at
+  the end of each.
 
 A burn that went smoothly can still give a bad disc. Only the tests afterwards tell. Both
 matter: **Compare** shows whether everything is there today, and **Disc quality** shows how
@@ -110,10 +138,7 @@ much the drive had to correct to read it, so how much is left before it cannot.
 
 ## Test burn
 
-The **error score** puts PI errors and PI failures together, so that two burns can be
-compared by one number. 0 is perfect. 100 is about as much as a player should have to cope
-with: PI errors at their limit of 280 on average, or one PI failure in every block. It is
-Burnish's own, and it goes by averages, so it says nothing about a scratch.
+There is a line for each speed, and a dot for the [error score](#the-error-score) of each stripe.
 [Tuning](tuning.md#what-the-result-says) explains the rest.
 
 ## Warm-up test
