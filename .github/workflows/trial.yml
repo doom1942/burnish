@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   look:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,7 +26,7 @@ jobs:
           for f in build/tour/0* build/tour/7h1* build/tour/8a* build/tour/8j* build/tour/8l* \
               build/tour-disc/4* build/tour-disc/5* build/tour-disc/6* build/tour-disc/9* build/tour-disc/a[5-9]* build/tour-disc/c\ *; do
             sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
-            show "macos-26-$(basename "$(dirname "$f")")-$(basename "$f")" picture.jpg
+            show "look-$(basename "$(dirname "$f")")-$(basename "$f")" picture.jpg
           done
   demo:
     runs-on: macos-15-intel

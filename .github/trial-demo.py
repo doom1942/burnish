@@ -1,3 +1,6 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
 """Temporary: makes the simulated drive and the times look like real ones, for pictures of the app."""
 import re, sys
 PACE = float(sys.argv[1])

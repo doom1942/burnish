@@ -181,8 +181,8 @@ extension AppModel {
         let minutes = Int(((auto.minutes.double ?? 50) / 5).rounded()) * 5
         page.about = "\(plan.kind) in your \(drive.name)"
         page.title = "Get to know your drive"
-        page.text = "Burnish burns this disc in a few different ways and counts the errors. After that it knows how your drive "
-            + "burns best. You only do this once, it takes about \(minutes) minutes, and you can walk away."
+        page.text = "Which speed does your drive burn best at, and does it have to be warm first? Burnish burns this disc at every "
+            + "speed and counts the errors. You only do this once, it takes about \(minutes) minutes, and you can walk away."
         if plan.target.replaces.bool {
             page.warning = "What is on the disc now will be lost. You can use the disc again afterwards."
             page.face.burned = shareInUse
@@ -190,7 +190,9 @@ extension AppModel {
         }
         page.main = Deed("Start") { self.askToSetUp() }
         page.others = [takingOut]
-        page.note = "To burn something on this disc instead, drop it on the window."
+        page.note = hidesHyperTuning ? "Your drive also has hidden switches, and one of them is probably HyperTuning. The first blank "
+            + "DVD+R or DVD-R that you put in shows which one, before anything is burned on it. " : ""
+        page.note += "To burn something on this disc instead, drop it on the window."
         return page
     }
 

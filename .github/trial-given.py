@@ -1,3 +1,6 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
 # Temporary: made-up results at real drive speeds, for pictures of the app
 import math, os, random, sys
 sys.path.insert(0, "src")
