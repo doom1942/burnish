@@ -229,6 +229,14 @@ def disc_kind(profile):
             "bd" if profile in BLU_RAY else None)
 
 
+SIZES = {"cd": (359844,), "dvd": (2295104, 4173824), "bd": (12219392, 24438784)}      # with one layer, and with two
+
+
+def size_of(kind, blocks):
+    """About how many sectors fit on a disc that holds this many. A finished disc only says how many it has."""
+    return max(blocks, next((size for size in SIZES.get(kind, ()) if blocks <= 1.01 * size), 0))
+
+
 BOOK_TYPES = {0: "DVD-ROM", 1: "DVD-RAM", 2: "DVD-R", 3: "DVD-RW", 9: "DVD+RW",
               10: "DVD+R", 13: "DVD+RW DL", 14: "DVD+R DL"}
 

@@ -27,6 +27,7 @@ recipe: which speed to burn each part at. Only a disc that can pause can follow 
 
 import contextlib
 import glob
+import itertools
 import json
 import math
 import os
@@ -512,13 +513,13 @@ def kind_of(drive_name, disc):
 
 
 def reports_errors(drive_name, *folders):
-    """Whether a saved scan shows that this drive can count the errors on a DVD."""
-    for where in {folder(), *filter(None, folders)}:
-        for path in reversed(saved("quality", where)):
+    """Whether a saved scan or test burn shows that this drive can count the errors on a DVD."""
+    for where, test in itertools.product({folder(), *filter(None, folders)}, ("quality", "tune")):
+        for path in reversed(saved(test, where)):
             with contextlib.suppress(OSError, ValueError, LookupError, TypeError):
                 with open(path, encoding="utf-8") as f:
                     record = json.load(f)
-                if (record["test"], record["drive"], record["disc"]["kind"]) == ("quality", drive_name, "dvd"):
+                if (record["test"], record["drive"], record["disc"]["kind"]) == (test, drive_name, "dvd"):
                     return True
     return False
 

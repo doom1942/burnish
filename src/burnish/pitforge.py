@@ -102,6 +102,7 @@ def tune(args, out, drive, session, disc, bits, more=None):
         out.burning = True
         test.burn(begin, show)
         out.end_progress()
+        out.event("step", key="count")
         out.event("stage", stage="count")
         out.say("Counting the errors in each stripe")
         counted = []

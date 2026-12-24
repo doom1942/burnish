@@ -29,7 +29,7 @@ import json
 import math
 import os
 import random
-import statistics
+import re
 import time
 
 from . import careful, forge, learn, mmc, shared, switches, warmth, writer
@@ -54,6 +54,7 @@ COLD_FROM = 30                  # minutes of rest from which a drive counts as c
 USUAL_ROOM = 2295104            # sectors on a DVD, for a drive that only says so once the disc is erased
 BETTER = 0.97                   # a disc has to have less than this share of the errors of another one
 PLACES = 25                     # where to compare two discs
+ENDING = re.compile(r"\.(iso|cdr|img|bin|cue|dvd|dmg|toast|udf)$", re.IGNORECASE)     # of an image
 
 
 # --------------------------------------------------------------------------
@@ -201,8 +202,10 @@ class Explorer:
     """What happens at each stop of a burn whose parts have speeds of their own. It has what
     careful.Check has, so that the two can be shown and saved in the same way."""
 
-    def __init__(self, session, disc, maker, choice, sectors, on_check=lambda what: None, say=lambda text: None):
-        self.choice, self.on_check, self.say = choice, on_check, say
+    def __init__(self, session, disc, maker, choice, sectors, on_check=lambda what: None, say=lambda text: None,
+                 counts=True):
+        """`counts` is whether the drive is known to count errors on discs that are finished."""
+        self.choice, self.on_check, self.say, self.counts = choice, on_check, say, counts
         self.counter = forge.Counter(session, maker)
         self.stops, self.sectors = stripes_for(disc, sectors), sectors
         self.found, self.notes, self.working = [], [], True
@@ -227,14 +230,17 @@ class Explorer:
                     what.update(forge.figures(self.counter.count(at - forge.CLEAR - careful.SAMPLE, careful.SAMPLE)))
             except DriveError as e:
                 self.working = False
-                self.note(f"The drive cannot count errors on a disc that is not finished ({e}), so this one only shows "
-                          "at the end which speeds were best.")
+                self.note(f"The drive cannot count errors on a disc that is not finished ({e}), so " + (
+                    "this one only shows at the end which speeds were best." if self.counts else
+                    "the rest is burned at the speed that is most likely to be good."))
         self.found.append(what)
         self.choice.note(start, at - start, self.now, what.get("score"))
         if sum(level < careful.STARVED for level in levels) > len(levels) / 5:
             self.choice.faster_is_no_use(self.now)
             self.note(f"After {mmc.size_text(at)}: the Mac could not keep up at {self.now:g}x, so it goes on slower.")
-        x, kbps, self.new = self.choice.next(at, self._until(at), self.now, self.left > 0)
+        # If the drive may not count errors at all, there would be nothing to learn from other speeds
+        x, kbps, self.new = self.choice.next(at, self._until(at), self.now,
+                                             self.left > 0 and (self.working or self.counts))
         self.left -= self.new
         if x != self.now:
             self.parts.append((at, kbps, x))
@@ -258,7 +264,7 @@ class Explorer:
 # --------------------------------------------------------------------------
 # what came of it
 
-def _curve(record):
+def curve_of(record):
     """The error score of a disc all over the part that was burned: [(share of the disc, score)]."""
     return sorted((s["at"], max(1.0, s["score"])) for s in record.get("stripes", ()) if s.get("score") is not None)
 
@@ -274,7 +280,7 @@ def _at(curve, place):
 def ratio(record, other):
     """How many times the errors of the other disc this one has, in the places that both of them
     have something. None if there are none."""
-    mine, theirs = _curve(record), _curve(other)
+    mine, theirs = curve_of(record), curve_of(other)
     if not mine or not theirs:
         return None
     start, end = max(mine[0][0], theirs[0][0]), min(mine[-1][0], theirs[-1][0])
@@ -285,31 +291,53 @@ def ratio(record, other):
 
 
 def verdict(record, before):
-    """How a disc came out against the ones before it: {"title", "reason", ...}."""
+    """How a disc came out against the ones before it: {"title", "reason", ...}. "short" is the reason for
+    where the score can be seen anyway."""
     others = [(r, other) for other in before if other.get("test") == "burn" and (r := ratio(record, other)) is not None]
     score, against = record["score"], ""
+    last = round(others[-1][0], 3) if others else None
+    wrong = next((test["reason"] for test in record.get("after", ()) if test["title"] == "Not the same"), None)
+    if wrong:
+        text = f"{wrong} So burn it again on another disc, which goes by what this one showed."
+        return {"title": "This disc is not right", "reason": text, "short": text, "last": last}
     if not others:
         title = "A good start" if score <= learn.LIMIT else "A start"
         against = "It is the first one of its kind, so there is nothing to compare it with yet. "
     else:
-        best = min(others, key=lambda pair: 1 / pair[0])
-        last = others[-1]
-        if best[0] < BETTER:
+        best = max(r for r, _other in others)
+        if best < BETTER:
             title = "Your best one yet"
-        elif last[0] < BETTER:
+        elif last < BETTER:
             title = "Better than the last one"
-        elif best[0] < 1 / BETTER:
+        elif best < 1 / BETTER:
             title = "As good as your best"
         else:
             title = "Not your best one"
-        against = ("It has about as many errors as the last one like it. " if BETTER <= last[0] <= 1 / BETTER else
-                   f"It has {learn.percent(last[0])} than the last one like it. ")
-        if best[0] >= 1 / BETTER and last[0] >= 1 / BETTER:
+        against = ("It has about as many errors as the last one like it. " if BETTER <= last <= 1 / BETTER else
+                   f"It has {learn.percent(last)} than the last one like it. ")
+        if best >= 1 / BETTER and last >= 1 / BETTER:
             against += "Discs differ, even in one pack, so that can happen. "
     limit = ("100 is about as much as a player should have to cope with." if score <= learn.LIMIT else
              "A player should not have to cope with more than about 100, so other discs may suit this drive better.")
-    return {"title": title, "reason": f"{against}Its error score is {score:.0f}. {limit}",
-            "last": round(others[-1][0], 3) if others else None}
+    return {"title": title, "reason": f"{against}Its error score is {score:.0f}. {limit}", "short": against.strip(),
+            "last": last}
+
+
+def advice(stats, score):
+    """What to do with a disc that was scanned: {"title", "reason"}."""
+    if stats["unreadable"]:
+        title, places = "Copy this one now", stats["unreadable"]
+        reason = (f"The drive could not read it in {'one place' if places == 1 else f'{places:,} places'}. What it can "
+                  "still read today may be gone tomorrow.")
+    elif score > learn.LIMIT:
+        title, more = "Copy this one soon", score / learn.LIMIT
+        reason = ("It can still be read, but it has "
+                  + (f"{more:.1f} times the errors that" if more >= 1.95 else f"{learn.percent(more)} than")
+                  + " a player should have to cope with.")
+    else:
+        title = "This one is fine"
+        reason = f"Its error score is {score:.0f}. 100 is about as much as a player should have to cope with."
+    return {"title": title, "reason": reason}
 
 
 def lesson(tests, room):
@@ -336,23 +364,42 @@ def lesson(tests, room):
     return f"No speed is clearly better so far. {said} is slightly ahead, and the next one finds out more."
 
 
+def name_of(test):
+    """What people call a disc that was burned: the image without its ending, or the name of the disc."""
+    return ENDING.sub("", (test.get("image") or {}).get("name") or mmc.short_name(test["disc"]["type"]))
+
+
 def discs_of(tests):
     """Those of these burns that were real discs and were scanned."""
     return [test for test in tests if test.get("test") == "burn" and test.get("score") is not None]
 
 
 def discs(where=None):
-    """Every disc that was burned and scanned, oldest first, for a list of them."""
-    out = []
+    """Every disc that was burned and scanned, or only scanned, oldest first, for a list of them."""
+    out, scans = [], set()              # scans that belong to a burn
     for (drive, kind, code), tests in learn.all_tests(where).items():
         for test in discs_of(tests):
-            image = test.get("image") or {}
+            scans.update(after.get("json") for after in test.get("after", ()))
             out.append({"file": test["file"], "date": test["date"], "drive": drive, "disc": kind, "code": code,
-                        "name": image.get("label") or image.get("name") or kind, "score": test["score"],
-                        "end": test["end"], "room": test.get("room") or test["end"],
+                        "name": name_of(test), "score": test["score"],
+                        "end": test["end"], "room": test.get("room") or test["end"], "burned": True,
                         "speed": (test.get("speed") or {}).get("text"),
-                        "curve": [[at, round(score, 1)] for at, score in _curve(test)],
+                        "curve": [[at, round(score, 1)] for at, score in curve_of(test)],
                         "verdict": (test.get("auto") or {}).get("verdict")})
+    for path in learn.saved("quality", where or learn.folder()):
+        if os.path.basename(path) in scans:
+            continue
+        with contextlib.suppress(OSError, ValueError, LookupError, TypeError), open(path, encoding="utf-8") as f:
+            r = json.load(f)
+            if r.get("score") is None or r.get("stopped"):
+                continue
+            kind, room = mmc.short_name(r["disc"]["type"]), mmc.size_of(r["disc"]["kind"], r["end"])
+            out.append({"file": path, "date": r["date"], "drive": r["drive"], "disc": kind,
+                        "code": r["disc"].get("manufacturer_code"), "name": r.get("label") or kind, "score": r["score"],
+                        "end": r["end"], "room": room, "burned": False, "speed": None,
+                        "curve": [[round((n + 0.5) / len(r["curve"]) * r["end"] / room, 4), score]
+                                  for n, score in enumerate(r["curve"]) if score is not None],
+                        "verdict": r.get("advice")})
     return sorted(out, key=lambda d: d["date"])
 
 
@@ -444,16 +491,19 @@ def is_cold(drive_name):
 
 def set_up_steps(disc, cold=True):
     """What setting a drive up consists of, as [(what, minutes)]."""
-    x = next((x for x, _kbps in writer.offered_speeds(disc)), 4)
-    room = disc.get("room") or USUAL_ROOM
+    speeds, room = writer.offered_speeds(disc)[:forge.MOST_SPEEDS], disc.get("room") or USUAL_ROOM
+    x = speeds[0][0] if speeds else 4
     once = round((min(FIRST, room) / forge.KIND.sectors_1x / min(x, 3.2) + 90) / 60, 1)
-    test = forge.outlook({**disc, "room": room})
-    compared = round(statistics.fmean(m for _x, m in test["speeds"]), 1) if test.get("speeds") else 30.0
-    todo = [("cold", once), ("warm", once)] if cold else [("warm", once)]
+    burned, counted = 25.0, 5.0
+    with contextlib.suppress(DriveError, IndexError):       # it offers no speeds, or the disc is too small
+        stripes = forge.plan(room, forge.ways_to_try(speeds))
+        burned = round(sum(forge.seconds_to_burn(stripes)) / 60, 1)
+        counted = round(len(stripes) * forge.seconds_to_count(stripes) / 60, 1)
+    todo = [*([("cold", once)] if cold else []), ("warm", once)]
     if disc["profile"] not in writer.ERASABLE:
-        return [*todo, ("test", compared)]
-    return [*todo, ("erase", round(room / forge.KIND.sectors_1x / min(x, 4) / 60 * 1.05 + 1, 1)), ("test", compared),
-            ("clear", 1.0)]
+        return [*todo, ("test", burned), ("count", counted)]
+    return [*todo, ("erase", round(room / forge.KIND.sectors_1x / min(x, 4) / 60 * 1.05 + 1, 1)), ("test", burned),
+            ("count", counted), ("clear", 1.0)]
 
 
 def cost_of_a_cold_start(cold, warm):
@@ -474,14 +524,16 @@ def cost_of_a_cold_start(cold, warm):
 # what Auto would do, before anyone starts it
 
 def outlook(drive_name, disc):
-    """What Auto can do with the disc in the drive. "does" is "set up", "burn" or None."""
+    """What Auto can do with the disc in the drive. "does" is "set up", "burn" or None. "full" is how long the
+    steps of a burn take if it fills the disc."""
     before = earlier(drive_name, disc)
     about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else None,
-             "discs": [{"date": t["date"], "score": t["score"], "name": (t.get("image") or {}).get("name")}
-                       for t in discs_of(before)]}
+             "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)]}
     if writer.target(disc)["problem"]:
         return about
-    about.update(does="burn", warm_up=warming(drive_name))
+    speeds, room = writer.offered_speeds(disc), disc.get("room") or USUAL_ROOM
+    about.update(does="burn", warm_up=warming(drive_name),
+                 full=minutes_for(disc["kind"], room, speeds[(len(speeds) - 1) // 2][0] if speeds else None))
     if set_up_problem(disc) is None:
         todo = set_up_steps(disc, is_cold(drive_name))
         about.update(does="set up", minutes=round(sum(m for _k, m in todo)), known=bool(before),

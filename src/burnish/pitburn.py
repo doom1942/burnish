@@ -261,9 +261,10 @@ def _say_plan(args, out, drive, session, what):
     plan = auto.Plan(drive.name, disc, sectors, switches.Switches(session).available)
     minutes = {"warm": args.warm_up, **auto.minutes_for(disc["kind"], sectors, plan.parts()[0][2])}
     wanted = {"warm": args.warm_up, "write": True, "verify": args.compare, "quality": args.after != "none"}
+    before = auto.discs_of(plan.before)
     out.event("plan", steps=[{"key": key, "minutes": minutes[key]} for key in wanted if wanted[key]],
-              text=plan.in_words(), number=len(plan.before) + 1,
-              before=[d["score"] for d in auto.discs_of(plan.before)])
+              text=plan.in_words(), number=len(plan.before) + 1, before=[d["score"] for d in before],
+              last=auto.curve_of(before[-1]) if before else [])
 
 
 def _burn_and_check(args, out, drive, session, what, copy):
@@ -534,7 +535,8 @@ def _write(args, out, drive, session, what, disc, sectors, parts, way, plan):
             out.hint(f"  {gb(found['until'])}: error score {found['score']:.0f}, burned at {found['x']:g}x")
     check = None
     if plan and plan.varies:
-        check = auto.Explorer(session, disc, drive.vendor, plan.choice, sectors, checked, out.say)
+        check = auto.Explorer(session, disc, drive.vendor, plan.choice, sectors, checked, out.say,
+                              learn.reports_errors(drive.name))
         checks = check.stops
     elif args.careful:
         check = careful.Check(session, disc, drive.vendor, parts, checked, out.say)
@@ -618,8 +620,8 @@ def _afterwards(args, out, drive, session, record, what, sectors, save, learn_fr
         b.end = min(b.end, what.sectors)
         return read_through(options, out, b, "verify", note, what)
     code = compare() if args.compare else 0
-    if code or out.stopped or args.after == "none":
-        return code
+    if (code and args.speed != burn.AUTO) or out.stopped or args.after == "none":
+        return code                                 # Auto counts the errors in any case, to learn from what went wrong
     out.event("next", test="quality")
     out.hint("\nScanning the new disc")
     if run_quality(options, out, drive, session, disc, note) == 2:
@@ -627,14 +629,14 @@ def _afterwards(args, out, drive, session, record, what, sectors, save, learn_fr
         if not args.compare:
             out.say("So the disc is compared with what was burned instead.")
             return compare()
-        return 0
+        return code
     found = (record.get("auto") or {}).get("verdict")
     if found:
         out.say(f"{found['title']}. {found['reason']}")
         if record["auto"]["lesson"]:
             out.say(record["auto"]["lesson"])
         out.event("verdict", record=record)
-    return 0
+    return code
 
 
 def cmd_writetest(args, out):

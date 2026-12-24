@@ -160,19 +160,20 @@ def cmd_check(args, out):
 # quality
 
 def cmd_quality(args, out):
-    drive, session = take(args, out)
-    with session:
+    drive = pick_drive(args.device)
+    label = next((os.path.basename(p) for p in mount_points(drive.bsd)), None) if drive.bsd else None
+    with open_drive(drive, args.unmount, out.say) as session:
         out.event("opening", drive=drive.name)
         details = info.gather(session)
         disc = details["disc"]
         if disc and disc.get("disc_status") == "blank":
             return _check_blank(args, out, drive, session, disc)
-        return run_quality(args, out, drive, session, readable_disc(details))
+        return run_quality(args, out, drive, session, readable_disc(details), label=label)
 
 
-def run_quality(args, out, drive, session, disc, after=None):
+def run_quality(args, out, drive, session, disc, after=None, label=None):
     """A quality scan on a drive that is open. `after` takes the record once it is saved,
-    if this is part of something bigger."""
+    if this is part of something bigger. `label` is what the disc is called."""
     kind = scan.KINDS.get(disc["kind"])
     if not kind:
         raise DriveError(f"quality scans do not cover {disc['type']}")
@@ -207,6 +208,8 @@ def run_quality(args, out, drive, session, disc, after=None):
     out.say(f"Looking at {scan.PLACES} places on {gb(end)}" if quick else f"Scanning {gb(end)}")
     out.hint("Ctrl-C stops and saves what there is.")
     record = new_record("quality", drive.name, disc, end, driver=driver.name)
+    if label:
+        record["label"] = label
     if quick:
         record["sampled"] = {"places": scan.PLACES}
     out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
@@ -245,6 +248,8 @@ def run_quality(args, out, drive, session, disc, after=None):
     report.judge(record, result, speed={"requested_x": x, "mode": "CAV" if args.cav else "CLV", "accepted": accepted})
     record.update(score=scan.score_of(result), curve=curve.scores())
     stats, grade = record["stats"], record["grade"]
+    if not result.stopped:
+        record["advice"] = auto.advice(stats, record["score"])
     record["speed"]["text"] = _speed_text(x, args.cav, accepted, stats["speed_x"])
     paths = report.save_scan(report.base_name(args.out_dir, "quality"), record, result)
     if result.stopped:

@@ -276,6 +276,24 @@ class TestVerdict(unittest.TestCase):
         self.assertIn("about as many errors as the last one", self.said(61, 60, 61)["reason"])
         self.assertIn("other discs may suit this drive better", self.said(160, 200)["reason"])
 
+    def test_a_disc_that_is_not_the_same(self):
+        """However few errors it has, it is no good."""
+        compared = {"test": "verify", "title": "Not the same", "reason": "1 sector is not right."}
+        said = auto.verdict({**self.disc(20), "after": [compared]}, [self.disc(90)])
+        self.assertEqual(said["title"], "This disc is not right")
+        self.assertTrue(said["reason"].startswith("1 sector is not right."))
+
+    def test_advice_about_a_disc(self):
+        def said(score, unreadable=0):
+            found = auto.advice({"unreadable": unreadable}, score)
+            return found["title"], found["reason"]
+        self.assertEqual(said(38)[0], "This one is fine")
+        self.assertEqual(said(175)[0], "Copy this one soon")
+        self.assertIn("it has 75% more errors than a player should have to cope with", said(175)[1])
+        self.assertIn("it has 3.4 times the errors that a player should have to cope with", said(340)[1])
+        self.assertEqual(said(38, 2)[0], "Copy this one now")
+        self.assertIn("could not read it in one place.", said(38, 1)[1])
+
     def test_only_what_both_have_is_compared(self):
         """The edge is the worst part of a full disc, which must not count against it."""
         full = {"stripes": [{"at": n / 10, "score": 50 if n < 6 else 160} for n in range(1, 10)]}
@@ -335,13 +353,14 @@ class TestAutoBurns(Discs):
         # and what is known about it now
         rows = self.cli("discs")[1].splitlines()
         self.assertEqual(len(rows), 3)
-        self.assertRegex(rows[2], r"^\d{4}-\d\d-\d\d +\d+  DVD\+R FAKEDISC-R01-001  image\.iso$")
+        self.assertRegex(rows[2], r"^\d{4}-\d\d-\d\d +\d+  DVD\+R FAKEDISC-R01-001  image$")
         told = self.events("discs")[1][0]["discs"]
-        self.assertEqual([d["score"] for d in told], scores)
+        self.assertEqual([(d["score"], d["burned"]) for d in told], [(s, True) for s in scores])
         self.assertGreater(len(told[0]["curve"]), 8)
         self.new_disc()
         about = self.events("info", "--shared")[1][-1]
         self.assertEqual(about["auto"]["does"], "burn")
+        self.assertEqual(list(about["auto"]["full"]), ["write", "verify", "quality"])
         self.assertEqual([d["score"] for d in about["auto"]["discs"]], scores)
         self.assertEqual(about["known"]["best"]["name"], "4x")
         self.assertIn("From 3 burns", self.cli("learned")[1])
@@ -354,7 +373,7 @@ class TestAutoBurns(Discs):
         self.assertEqual([names.count(n) for n in ("plan", "verdict", "error")], [1, 1, 0])
         plan = events[names.index("plan")]
         self.assertEqual([s["key"] for s in plan["steps"]], ["write", "verify", "quality"])
-        self.assertEqual((plan["number"], plan["before"]), (1, []))
+        self.assertEqual((plan["number"], plan["before"], plan["last"]), (1, [], []))
         start = next(e for e in events if e["event"] == "start")
         checks = [e["check"] for e in events if e["event"] == "checked"]
         self.assertEqual([c["until"] for c in checks], start["stops"])
@@ -401,19 +420,40 @@ class TestAutoBurns(Discs):
                 self.assertEqual(self.auto("--erase")[0], 0)
 
     def test_drives_that_count_no_errors(self):
-        """One that wants the disc closed first, and one that never does."""
-        self.put_in("dvd+r", FAKE_DRIVE="closed")
-        code, out, _err = self.auto()
-        self.assertEqual(code, 0)
-        self.assertIn("only shows at the end which speeds were best", out)
-        self.assertEqual(len(self.result("burn")["ways"]), 3)
-        self.assertIn("A good start", out)
+        """One that wants the disc closed first, and one that never does. Other speeds are only of use if the
+        drive is known to count errors in the end."""
+        for ways, words in ((1, "the speed that is most likely to be good"), (3, "at the end which speeds were best")):
+            self.new_disc(FAKE_DRIVE="closed")
+            code, out, _err = self.auto()
+            self.assertEqual(code, 0)
+            self.assertIn(words, out)
+            self.assertEqual(len(self.result("burn")["ways"]), ways)
+            self.assertIn("Its error score is", out)
         self.new_disc(FAKE_DRIVE="plain")
         code, out, _err = self.auto()
         self.assertEqual(code, 0)
         self.assertIn("Identical", out)
         record = self.result("burn")
         self.assertEqual(("score" in record, "verdict" in record["auto"]), (False, False))
+
+    def test_a_disc_that_came_out_wrong(self):
+        """The next one goes by it all the same."""
+        self.put_in("dvd+r", FAKE_DRIVE="flips")
+        code, out, _err = self.auto()
+        self.assertEqual(code, 2)
+        self.assertIn("This disc is not right. 1 sector on the disc is not what it should be.", out)
+        self.assertGreater(self.result("burn")["score"], 0)
+        self.assertIn("The next one", out.splitlines()[-1])
+
+    def test_discs_that_were_only_scanned(self):
+        """They are listed too, but not those that Burnish has burned itself."""
+        self.put_in("dvd+r")
+        self.assertEqual(self.auto()[0], 0)
+        self.assertEqual(self.cli("quality", "--out-dir", self.folder)[0], 0)
+        burned, scanned = self.events("discs")[1][0]["discs"]
+        self.assertEqual((burned["burned"], scanned["burned"], scanned["disc"]), (True, False, "DVD+R"))
+        self.assertEqual((scanned["verdict"]["title"], len(scanned["curve"])), ("This one is fine", 48))
+        self.assertAlmostEqual(scanned["curve"][-1][0], self.SIZE / 2048 / 2295104, delta=0.001)
 
     def test_a_speed_that_ruins_a_disc_is_not_used_again(self):
         self.put_in("dvd+r", FAKE_DRIVE="breaks")
@@ -499,7 +539,7 @@ class TestSetUp(Discs):
         self.assertEqual(code, 0)
         names = [e["event"] for e in events]
         steps = [e["key"] for e in events if e["event"] == "step"]
-        self.assertEqual(steps, ["cold", "warm", "erase", "test", "clear"])
+        self.assertEqual(steps, ["cold", "warm", "erase", "test", "count", "clear"])
         self.assertEqual(steps, [s["key"] for s in events[names.index("plan")]["steps"]])
         done = events[names.index("set_up")]
         self.assertFalse(done["cold_start"]["helps"])
@@ -508,7 +548,8 @@ class TestSetUp(Discs):
         self.assertEqual(shared.warm_up(FAKE)["verdict"]["title"], "No need to warm up")
         # A drive that has just burned something is not cold, so that is left out the next time
         code, events = self.events("auto", "--yes")
-        self.assertEqual([e["key"] for e in events if e["event"] == "step"], ["warm", "erase", "test", "clear"])
+        self.assertEqual([e["key"] for e in events if e["event"] == "step"],
+                         ["warm", "erase", "test", "count", "clear"])
         self.assertIsNone(events[-1]["cold_start"])
         self.assertFalse(shared.warm_up(FAKE)["helps"])
 
@@ -539,7 +580,7 @@ class TestSetUp(Discs):
         self.put_in("dvd")
         about = self.events("info")[1][-1]["auto"]
         self.assertEqual((about["does"], about["known"], about["discs"]), ("set up", False, []))
-        self.assertEqual([s["key"] for s in about["steps"]], ["cold", "warm", "erase", "test", "clear"])
+        self.assertEqual([s["key"] for s in about["steps"]], ["cold", "warm", "erase", "test", "count", "clear"])
         self.put_in("dvd+r")
         self.assertEqual(self.events("info")[1][-1]["auto"]["does"], "burn")
         self.fill()

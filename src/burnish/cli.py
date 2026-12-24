@@ -133,6 +133,9 @@ def build_parser():
     c.add_argument("--copies", type=int, default=1, help="how many discs to burn, one after the other")
     c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
     c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0, help="start right away")
+    c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N",
+                   help=f"warm the drive up for this long first (default: {warmth.MINUTES}, unless it is still warm or "
+                        "does not need it)")
     c.add_argument("--mb", type=int, default=0, help=argparse.SUPPRESS)
     c.add_argument("--out-dir", help="where to save the results (default: with those of the app, where Auto looks)")
     c.add_argument("--yes", action="store_true", help="required: this writes to the disc")
