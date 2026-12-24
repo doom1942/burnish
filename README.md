@@ -25,7 +25,7 @@ into the next one.
 It only measures, so there is no artificial intelligence in it, and it needs no account.
 [How Auto works](docs/tuning.md#auto), and what to expect.
 
-<img src="docs/images/set-up.png" width="49%" alt="A DVD-RW with rings burned at three speeds. Next to it, the steps of getting to know a drive"> <img src="docs/images/all-discs.png" width="49%" alt="Seven discs, each at the height of its error score. The later ones are lower">
+<img src="docs/images/set-up.png" width="49%" alt="A DVD-RW with rings burned at three speeds. Next to it, the steps of getting to know a drive"> <img src="docs/images/all-discs.png" width="49%" alt="Five discs, each at the height of its error score. The later ones are lower">
 
 Put in a disc that is already burned, and Burnish counts its errors and says whether to copy it soon.
 
