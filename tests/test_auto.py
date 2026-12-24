@@ -95,6 +95,17 @@ class TestWhatABurnSays(unittest.TestCase):
                          {(8.0, 20), (4.0, 40)})
         self.assertIsNone(found["stripes"][0]["real_x"])
 
+    def test_the_curve_of_a_scan(self):
+        """It grows with the scan, and says the same as the error score."""
+        scanned = self.scanned(lambda at: 7 if at < ROOM // 2 else 14)
+        curve, half = scan.Curve(scan.KINDS["dvd"], ROOM), len(scanned.samples) // 2
+        first = curve.add(scanned.samples[:half])
+        self.assertEqual((first[0], len(first)), ([0, 20.0], 24))
+        self.assertIsNone(curve.scores()[30])
+        curve.add(scanned.samples[half:])
+        self.assertEqual((curve.scores()[0], curve.scores()[-1], len(curve.scores())), (20.0, 40.0, 48))
+        self.assertAlmostEqual(sum(curve.scores()) / 48, scan.score_of(scanned), delta=0.5)
+
     def test_the_way_it_ended_with_comes_last(self):
         self.assertEqual([w["x"] for w in learn.ways_of([(0, 1, 8.0), (9, 2, 4.0), (20, 1, 8.0)], 0)], [4.0, 8.0])
 

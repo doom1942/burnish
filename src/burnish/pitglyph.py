@@ -212,10 +212,12 @@ def run_quality(args, out, drive, session, disc, after=None):
     out.event("start", record=record, columns=COLUMNS, rings=RINGS, classes=CLASSES,
               speed_accepted=accepted, requested_x=x, **_measures(kind))
     picture = ScanPicture(kind, end, info.layer_break(disc), quick) if args.events else None
+    curve = scan.Curve(kind, end)
 
     def show(running, new):
         if not running.samples:
             return
+        scores = curve.add(new)
         at, seconds = running.samples[-1][0], running.samples[-1][3]
         back = running.samples[-min(len(running.samples), 200)]
         pace = (at - back[0]) / (seconds - back[3]) if seconds > back[3] else 0
@@ -225,7 +227,8 @@ def run_quality(args, out, drive, session, disc, after=None):
         x_now = None if quick else round(pace / kind.sectors_1x, 2)     # in a quick scan it says how fast it gets on
         out.progress(share, f"{gb(at)}  {'' if quick else f'{pace / kind.sectors_1x:.1f}x'}  "
                             f"{minutes(left) if left is not None else ''}",
-                     sector=at, speed_x=x_now, remaining_s=round(left) if left is not None else None, **changes)
+                     sector=at, speed_x=x_now, remaining_s=round(left) if left is not None else None, curve=scores,
+                     **changes)
     result = (scan.run_quick if quick else scan.run_scan)(session, driver, end, on_batch=show)
     if driver.jitter_sectors and not result.stopped:
         _measure_jitter(session, driver, end, result, out)
@@ -240,6 +243,7 @@ def run_quality(args, out, drive, session, disc, after=None):
     if len(result.samples) < 2:
         raise DriveError(result.stopped or "the drive returned no readings")
     report.judge(record, result, speed={"requested_x": x, "mode": "CAV" if args.cav else "CLV", "accepted": accepted})
+    record.update(score=scan.score_of(result), curve=curve.scores())
     stats, grade = record["stats"], record["grade"]
     record["speed"]["text"] = _speed_text(x, args.cav, accepted, stats["speed_x"])
     paths = report.save_scan(report.base_name(args.out_dir, "quality"), record, result)

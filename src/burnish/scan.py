@@ -350,6 +350,35 @@ def score_of(scan):
     return round(100 * (first + second + (1 if lost else 0) + 4 * lost / (lost + len(scan.samples))), 1)
 
 
+class Curve:
+    """The error score all over the part of a disc that is scanned, in so many equal parts, while the
+    scan goes on. As score_of(), but without what could not be read."""
+    PARTS = 48
+
+    def __init__(self, kind, end):
+        self.kind, self.end = kind, end
+        self.sums = [[0, 0, 0] for _ in range(self.PARTS)]          # readings, first-stage and second-stage errors
+
+    def add(self, samples):
+        """Take in more readings. Returns what that changes: [[part, score], ...]"""
+        changed = set()
+        for sector, first, second, _t in samples:
+            part = min(self.PARTS - 1, sector * self.PARTS // self.end)
+            mine = self.sums[part]
+            mine[0] += 1
+            mine[1] += first
+            mine[2] += second
+            changed.add(part)
+        return [[part, self.score(part)] for part in sorted(changed)]
+
+    def score(self, part):
+        count, first, second = self.sums[part]
+        return round(100 * (self.kind.group * first / self.kind.first_limit + second) / count, 1) if count else None
+
+    def scores(self):
+        return [self.score(part) for part in range(self.PARTS)]
+
+
 def trouble_spots(scan):
     """Every reading that breaks a limit or could not be read, worst first."""
     kind = scan.kind

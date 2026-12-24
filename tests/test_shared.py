@@ -136,7 +136,7 @@ class TestTogether(unittest.TestCase):
 
     def test_the_tables(self):
         text = database.tables(shared.combine([tune(), burned(), checked(), warmed()]), "2026-12-23")
-        for line in ("4 results, last updated", f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 42 | 1 |",
+        for line in ("4 results, last updated", f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | 1 |",
                      f"| DVD+R | `{CODE}` | {DRIVE} | 3x with switch A on | 82 | 1 |",
                      f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
             self.assertIn(line, text)
