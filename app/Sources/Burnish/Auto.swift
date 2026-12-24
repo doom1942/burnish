@@ -158,9 +158,15 @@ extension AppModel {
         }
     }
 
-    /// Opens the window with the tools at one of them.
+    /// Goes to a screen of the advanced view.
     func show(_ tab: Tab) {
         self.tab = tab
-        openTools?()
+        isAdvanced = true
+    }
+
+    /// Between the two views. What was started in the simple one goes on in Auto.
+    func turn(toAdvanced advanced: Bool) {
+        if advanced, !isAdvanced, job != nil, startedIn == .auto { tab = .auto }
+        isAdvanced = advanced
     }
 }

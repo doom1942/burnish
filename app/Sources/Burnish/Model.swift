@@ -7,8 +7,9 @@ import DiskArbitration
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The tools in the menu bar, which share a window.
+/// The screens of the advanced view.
 enum Tab: String, CaseIterable, Identifiable {
+    case auto = "Auto"
     case burn = "Burn"
     case copy = "Copy"
     case compare = "Compare"
@@ -29,19 +30,21 @@ enum Tab: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    /// Which part of the app it belongs to.
-    var part: String {
+    /// What it is called next to the others of the same entry in the sidebar.
+    var shortName: String {
         switch self {
-        case .burn, .copy, .compare: return "PitBurn"
-        case .quality, .benchmark, .surface, .info, .check: return "PitGlyph"
-        case .tune, .warmth, .learned, .strategies, .database: return "PitForge"
-        case .saved: return ""
+        case .quality: return "Quality"
+        case .benchmark: return "Speed"
+        case .info: return "Info"
+        case .warmth: return "Warm-up"
+        default: return rawValue
         }
     }
 
     /// The tool's name for what this screen does.
     var command: String {
         switch self {
+        case .auto: return "auto"
         case .burn: return "burn"
         case .copy: return "copy"
         case .compare: return "verify"
@@ -63,6 +66,51 @@ enum Tab: String, CaseIterable, Identifiable {
     init(test: String) {
         self = test == "blank" ? .quality : Tab.allCases.first { $0.command == test } ?? .benchmark
     }
+}
+
+/// The sidebar of the advanced view. An entry can have a few screens, to choose from at the top.
+enum Entry: String, CaseIterable, Identifiable {
+    case auto = "Auto"
+    case burn = "Burn"
+    case copy = "Copy and compare"
+    case disc = "Test a disc"
+    case drive = "Test the drive"
+    case tune = "Tune"
+    case database = "Disc database"
+    case saved = "Results"
+
+    static let parts: [(name: String, entries: [Entry])] = [
+        ("PitBurn", [.burn, .copy]), ("PitGlyph", [.disc, .drive]), ("PitForge", [.tune, .database]), ("Saved", [.saved])]
+
+    var id: Self { self }
+
+    var tabs: [Tab] {
+        switch self {
+        case .auto: return [.auto]
+        case .burn: return [.burn]
+        case .copy: return [.copy, .compare]
+        case .disc: return [.quality, .surface, .benchmark, .info]
+        case .drive: return [.check]
+        case .tune: return [.tune, .warmth, .learned, .strategies]
+        case .database: return [.database]
+        case .saved: return [.saved]
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .auto: return "scope"
+        case .burn: return "flame"
+        case .copy: return "doc.on.doc"
+        case .disc: return "waveform.path.ecg"
+        case .drive: return "externaldrive"
+        case .tune: return "slider.horizontal.3"
+        case .database: return "globe"
+        case .saved: return "clock.arrow.circlepath"
+        }
+    }
+
+    init(_ tab: Tab) { self = Entry.allCases.first { $0.tabs.contains(tab) } ?? .auto }
 }
 
 struct Drive: Identifiable, Hashable {
@@ -323,15 +371,21 @@ struct LogLine: Identifiable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    // The window with the disc
+    /// The simple view is the disc, and the advanced one has every screen.
+    @Published var isAdvanced = Core.defaults?.bool(forKey: "advanced") ?? false {
+        didSet { Core.defaults?.set(isAdvanced, forKey: "advanced") }
+    }
+
+    // The simple view, and Auto in the advanced one
     @Published var job: Job?                // what it was asked to do last, until the result has been seen
     @Published var discs: [JSON] = []       // every one that was burned or scanned
     @Published var showsAll = false         // whether they are on the screen
     @Published var old: JSON?               // or one of them
 
-    // The window with the tools
-    @Published var tab = Tab.burn
-    var openTools: (() -> Void)?
+    // The advanced view
+    @Published var tab = Tab.auto { didSet { lastTabs[Entry(tab)] = tab } }
+    private(set) var lastTabs: [Entry: Tab] = [:]       // the screen that was open last in each part of it
+    private(set) var startedIn = Entry.auto             // where the last job was started
 
     @Published var drives: [Drive] = []
     @Published var driveID = "" {
@@ -462,7 +516,7 @@ final class AppModel: ObservableObject {
     var canStart: Bool {
         guard running == nil, !drives.isEmpty, !ejecting else { return false }
         switch tab {
-        case .saved, .learned, .database: return false
+        case .auto, .saved, .learned, .database: return false
         case .burn: return plan.isReady
         case .tune: return canTest && results[.tune]?.record.ways.exists != true
         case .warmth: return canTestWarmth && results[.warmth]?.record.test.exists != true
@@ -495,6 +549,7 @@ final class AppModel: ObservableObject {
     /// Runs a test of the tool behind one of the tabs. `job` is what the window with the disc makes of it.
     func launch(_ test: Tab, _ arguments: [String], saying what: String, for job: Job? = nil) {
         self.job = job ?? .tool(test)
+        startedIn = isAdvanced ? Entry(tab) : .auto
         old = nil
         showsAll = false
         if test == .burn { results[.compare] = nil; results[.quality] = nil }       // those of the last disc
@@ -689,10 +744,10 @@ final class AppModel: ObservableObject {
                for: job)
     }
 
-    /// The window in front as a picture, to post or to send to someone.
+    /// The window as a picture, to post or to send to someone.
     func savePicture() {
-        let window = NSApp.keyWindow, name = window == Windows.tools ? tab.rawValue.lowercased() : page.title.lowercased()
-        let picture = window.flatMap { Self.picture(of: $0) }       // before the panel covers it
+        let name = isAdvanced && tab != .auto ? tab.rawValue.lowercased() : page.title.lowercased()
+        let picture = Windows.main.flatMap { Self.picture(of: $0) }     // before the panel covers it
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "Burnish \(name.filter { $0.isLetter || $0.isNumber || $0 == " " }).png"

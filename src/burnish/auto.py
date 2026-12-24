@@ -10,8 +10,8 @@ counts the errors in it and then chooses the speed for the next one. It goes by 
 discs of the same kind and by this one so far, which learn.py takes apart. Mostly that is the
 speed with the fewest errors to be expected there. Now and then it is another one that could
 turn out to be better, because nobody knows yet. The more there is to go by, the less often
-that happens. On made-up discs, the first one of a kind came out 12 to 15% above the fewest
-errors that were possible, the second one 5% and the fourth one 2%.
+that happens. On made-up discs, the first one of a kind mostly came out about 15% above the
+fewest errors that were possible, the second one 5% and the fourth one 2 to 3%.
 
 Other discs are burned in one go, so each of them can only have one speed. One disc can be a third
 better than the next whatever it was burned at, so it would take a lot of them to tell two speeds

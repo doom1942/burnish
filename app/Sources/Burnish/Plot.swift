@@ -63,6 +63,9 @@ struct Plot: View {
     /// Leaves the room of a right scale empty, to line up with a graph that has one.
     var linesUp = false
     var limit: Double?
+    var limitName = ""
+    /// How far a burn or a scan is, as a share of the graph.
+    var now: Double?
     /// Columns to mark because something in them could not be read.
     var lost = Set<Int>()
     var ticks: [(share: Double, text: String)]
@@ -224,6 +227,15 @@ struct Plot: View {
             line.move(to: CGPoint(x: box.minX, y: height(limit)))
             line.addLine(to: CGPoint(x: box.maxX, y: height(limit)))
             pen.stroke(line, Ink.tick, width: 1.5, dash: [6, 4])
+            pen.write(limitName, x: box.maxX - 4, y: height(limit) - 9, .right)
+        }
+        if let now, (0...1).contains(now) {
+            let x = box.minX + now * box.width, isLeft = now > 0.15
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: box.minY))
+            line.addLine(to: CGPoint(x: x, y: box.maxY))
+            pen.stroke(line, Ink.label, width: 1.5, dash: [3, 4])
+            pen.write("here now", x: isLeft ? x - 8 : x + 8, y: box.minY + 10, isLeft ? .right : .left, Ink.label, weight: .semibold)
         }
         if let column = hovered(pointer, box) {
             var line = Path()

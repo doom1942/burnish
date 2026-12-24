@@ -5,10 +5,26 @@
 import AppKit
 import SwiftUI
 
-/// The windows of the app, for what SwiftUI has no words for.
+/// The window of the app, for what SwiftUI has no words for.
 enum Windows {
-    static weak var disc: NSWindow?
-    static weak var tools: NSWindow?
+    static weak var main: NSWindow?
+}
+
+/// Everything there is to see: the disc, or the advanced view with a screen for each thing.
+struct MainWindow: View {
+    @State private var isAdvanced = AppModel.shared.isAdvanced
+
+    var body: some View {
+        Group {
+            if isAdvanced { Workbench().environmentObject(AppModel.shared) } else { DiscView() }
+        }
+        .frame(minWidth: isAdvanced ? 1100 : 1000, minHeight: 640)
+        .onReceive(AppModel.shared.$isAdvanced) { isAdvanced = $0 }
+        .background(InWindow { window in
+            window.titleVisibility = .hidden
+            Windows.main = window
+        })
+    }
 }
 
 /// Tells which window a view is in.
@@ -35,12 +51,11 @@ struct InWindow: NSViewRepresentable {
     }
 }
 
-/// The disc in the drive, and what can be done with it. The window has the colours of the disc.
-struct DiscWindow: View {
+/// The simple view: the disc in the drive, and what can be done with it. The window has the colours of the disc.
+struct DiscView: View {
     private let model = AppModel.shared
     @StateObject private var stage = Stage(AppModel.shared)
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var isCalm
     @State private var isTarget = false
 
@@ -87,22 +102,18 @@ struct DiscWindow: View {
         .dropDestination(for: URL.self) { urls, _ in model.putOnDisc(urls) } isTargeted: { isTarget = $0 }
         .toolbar {
             ToolbarItem(placement: .principal) { Spacer() }             // so that the button is at the far end
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button(action: turn) {
                     Label(stage.showsAll ? "Back to the disc" : "All discs", systemImage: stage.showsAll ? "chevron.left" : "clock")
                         .labelStyle(.titleAndIcon)
                 }
                 .help(stage.showsAll ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
+                ViewSwitch()
             }
         }
         .toolbarBackground(.hidden, for: .windowToolbar)
-        .background(InWindow { window in
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.isMovableByWindowBackground = true
-            Windows.disc = window
-        })
-        .onAppear { model.openTools = { openWindow(id: "tools") } }
+        .onAppear { Windows.main?.isMovableByWindowBackground = true }
+        .onDisappear { Windows.main?.isMovableByWindowBackground = false }
     }
 
     /// Between the disc in the drive and all of them.
@@ -389,7 +400,7 @@ private struct AllDiscs: View {
         let colours = Look(Medium(disc.disc.string), isDark: scheme == .dark), name = disc.name.string ?? ""
         let score = Int((disc.score.double ?? 0).rounded())
         return VStack(spacing: 3) {
-            DiscPicture(face: face(disc), look: colours).equatable().frame(width: size, height: size)
+            DiscPicture(face: face(disc), look: colours, hole: look.ground).equatable().frame(width: size, height: size)
             Text("\(score)").font(.system(size: 17, weight: .semibold)).monospacedDigit().padding(.top, 5)
             Text(name).font(.system(size: 13)).foregroundColor(look.muted).lineLimit(1).truncationMode(.middle)
                 .frame(width: apart - 14)

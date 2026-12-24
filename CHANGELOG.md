@@ -3,6 +3,36 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.11.0 (24 December 2026)
+
+**Drop something on the disc, and Burnish does the rest.** Every disc that it burns shows it how to
+burn the next one better.
+
+- **Auto.** It warms the drive up, burns the disc, compares every byte, counts the errors, and says
+  how good the disc is next to the ones before it. A DVD+R or DVD+RW is burned in up to 16 parts,
+  each at the speed that should leave the fewest errors there, or at one that is worth a try. What
+  comes of it is kept for the next disc of the same kind, whatever is on that. It only measures.
+  There is no artificial intelligence in it, and it needs no account.
+- **Get to know your drive** once with a DVD-RW or DVD+RW, in about 50 minutes. It finds out whether
+  the drive burns better once it is warm, and compares the speeds. The disc is empty again
+  afterwards.
+- **A new window that is the disc.** It has its colours, and shows its errors from the hub to the edge.
+  It only offers what can be done with the disc in the drive. All the tools are now in the menu bar,
+  and have a second window: Disc quality, Surface, Burn by hand, Test burn and the others.
+- **Discs that are already burned.** Count the errors, and Burnish says whether a disc is fine or
+  should be copied soon. It can copy it to a new disc in one go.
+- **All discs** shows every disc that you have burned or checked, at the height of its errors.
+- **Nobody has tried this on a real drive yet.** On made-up discs, the first one mostly had about 15%
+  more errors than the best possible one, and the fourth 2 to 3%.
+- Every scan now has an error score. A burn that was scanned also counts for Best settings, and one
+  in parts can be shared like a test burn.
+- A burn reads up to 128 MB ahead, so that a busy Mac does not make the drive pause.
+- The disc database says so if there is no clear winner among the speeds.
+- Fixed: the app went on saying that it counts errors after a burn had checked itself for the first
+  time.
+- On the command line, `burnish auto` does the same, and `burnish discs` lists every disc.
+  `burn --speed auto` chooses the speeds in the same way.
+
 ## 0.10.0 (23 December 2026)
 
 Pit Tools is now **Burnish**. PitBurn, PitGlyph and PitForge keep their names inside it. Your

@@ -9,14 +9,13 @@ import AppKit
 @MainActor
 enum Tour {
     /// The window that pictures are taken of.
-    private static var window: NSWindow? { showsTools ? Windows.tools : Windows.disc }
-    private static var showsTools = false
+    private static var window: NSWindow? { Windows.main }
 
     static func beginIfAsked() {
         let asked = ProcessInfo.processInfo.environment
         guard let folder = asked["BURNISH_TOUR"].map({ URL(fileURLWithPath: $0, isDirectory: true) }) else { return }
         Task {
-            // There are two of them: around the window with the disc, and past all the tools
+            // There are two of them: around the simple view with the disc, and past everything in the advanced one
             let isAboutDisc = asked["BURNISH_TOUR_OF"] == "disc"
             let failures = isAboutDisc ? await DiscTour.walk(folder) : await walk(folder)
             for failure in failures { print("FAILED: \(failure)") }
@@ -41,9 +40,8 @@ enum Tour {
         guard await wait(seconds: 30, until: { !model.drives.isEmpty }) else {
             return ["no drive was found. The log says: \(model.log.map(\.text))"]
         }
+        guard await wait(seconds: 20, until: { window?.isVisible ?? false }) else { return ["there is no window"] }
         model.show(.burn)
-        guard await wait(seconds: 20, until: { Windows.tools?.isVisible ?? false }) else { return ["the tools have no window"] }
-        showsTools = true
         await picture("0 at first", folder)
 
         // Results that are already in the folder, if someone put any there

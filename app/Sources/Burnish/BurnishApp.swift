@@ -11,27 +11,14 @@ struct BurnishApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Window("Burnish", id: "disc") {
-            DiscWindow()
-                .tint(Ink.accent)
-                .frame(minWidth: 1000, minHeight: 640)
-        }
-        .defaultSize(width: 1280, height: 800)
-        .windowStyle(.hiddenTitleBar)
-        .commands { Menus(model: model) }
-
-        Window("Tools", id: "tools") {
-            ToolWindow()
-                .environmentObject(model)
-                .tint(Ink.accent)
-                .frame(minWidth: 940, minHeight: 660)
-        }
-        .defaultSize(width: 1120, height: 780)
-        .commandsRemoved()
+        Window("Burnish", id: "main") { MainWindow().tint(Ink.accent) }
+            .defaultSize(width: 1280, height: 800)
+            .windowStyle(.hiddenTitleBar)
+            .commands { Menus(model: model) }
     }
 }
 
-/// The menu bar. What is not about the disc in the window is only here.
+/// The menu bar. It has everything that both views have.
 struct Menus: Commands {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
@@ -49,6 +36,13 @@ struct Menus: Commands {
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(isBusy)
             Button("Save Picture…") { model.savePicture() }
+        }
+        CommandGroup(before: .sidebar) {
+            Toggle("Simple", isOn: Binding(get: { !model.isAdvanced }, set: { _ in model.turn(toAdvanced: false) }))
+                .keyboardShortcut("1")
+            Toggle("Advanced", isOn: Binding(get: { model.isAdvanced }, set: { _ in model.turn(toAdvanced: true) }))
+                .keyboardShortcut("2")
+            Divider()
         }
         CommandMenu("Disc") {
             Group {
@@ -101,6 +95,7 @@ struct Menus: Commands {
         CommandGroup(before: .windowList) {
             Button("All Discs") {
                 onDisc {
+                    model.turn(toAdvanced: false)
                     model.old = nil
                     model.showsAll = true
                     model.reloadDiscs()
@@ -119,17 +114,18 @@ struct Menus: Commands {
 
     private var isBusy: Bool { model.running != nil }
 
-    /// Something that happens in the window with the disc.
+    /// Something with the disc in the drive, which the simple view shows, and Auto in the advanced one.
     private func onDisc(_ what: () -> Void) {
-        openWindow(id: "disc")
+        openWindow(id: "main")
+        model.tab = .auto
         what()
     }
 
-    /// One that has the other window.
+    /// A screen of the advanced view.
     private func tool(_ name: String, _ tab: Tab) -> some View {
         Button(name) {
-            model.tab = tab
-            openWindow(id: "tools")
+            openWindow(id: "main")
+            model.show(tab)
         }
     }
 }

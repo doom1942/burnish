@@ -487,7 +487,9 @@ extension AppModel {
             page.face.burned = shown.record.exists ? Double(shown.end) / whole : shareInUse
             let words: [Tab: String] = [.compare: "comparing here", .quality: "counting here", .copy: "copying here"]
             if let sector { page.mark = DiscMark(place: sector / whole, text: words[running] ?? "reading here") }
-            if running == .quality { errors(&page, (0..<48).map { shown.curve[$0] }, sectors: shown.end, name: "this disc") }
+            if running == .quality {
+                errors(&page, (0..<48).map { shown.curve[$0] }, lost: shown.lost, sectors: shown.end, name: "this disc")
+            }
             return
         }
         if shown.stage == "erase" { page.face.burned = shareInUse }
@@ -507,12 +509,9 @@ extension AppModel {
     }
 
     /// Draws the errors that a scan found on the disc. It has a score for each of so many equal parts.
-    private func errors(_ page: inout Page, _ parts: [Double?], sectors: Int, name: String) {
-        let share = Double(sectors) / Double(max(page.sectors, 1)) / Double(max(parts.count, 1))
-        for (n, score) in parts.enumerated() {
-            guard let score else { continue }
-            page.face.rings.append(DiscFace.Ring(from: Double(n) * share, to: Double(n + 1) * share, shade: .score(score)))
-        }
+    private func errors(_ page: inout Page, _ parts: [Double?], lost: Set<Int>, sectors: Int, name: String) {
+        let scanned = Double(sectors) / Double(max(page.sectors, 1)), share = scanned / Double(max(parts.count, 1))
+        page.face.show(parts, lost: lost, on: scanned)
         // As a line it is a little smoother than it was measured. With little on the disc, all of it would be a scribble
         let whole = max(share * Double(parts.count), 0.01), step = min(8, max(1, Int((0.6 / whole).rounded(.up))))
         var means: [DiscLine.Point] = []
@@ -605,8 +604,9 @@ extension AppModel {
 
         let last = shown.plan.last.array.compactMap(point)
         if !last.isEmpty { page.lines.append(DiscLine(name: "the last disc", points: last, isMain: false)) }
-        let scan = results[.quality]?.record ?? JSON(nil)
-        if scan.curve.exists { errors(&page, scan.curve.array.map(\.double), sectors: scan.end.int ?? shown.end, name: "this disc") }
+        if let scan = results[.quality], scan.record.curve.exists {
+            errors(&page, scan.record.curve.array.map(\.double), lost: scan.lost, sectors: scan.end, name: "this disc")
+        }
         return page
     }
 
@@ -654,7 +654,7 @@ extension AppModel {
         page.about = name.map { "\($0), a \(holds)" } ?? holds
         page.title = record.advice.title.string ?? "Not finished"
         page.text = record.advice.reason.string ?? "The errors were only counted on a part of the disc."
-        errors(&page, record.curve.array.map(\.double), sectors: shown.end, name: "")
+        errors(&page, record.curve.array.map(\.double), lost: shown.lost, sectors: shown.end, name: "")
         let copy = Deed("Copy to a new disc") { self.copyToAnotherDisc() }
         let isFine = !record.advice.exists || record.advice.title.string == "This one is fine"
         page.main = isFine ? takingOut : copy
@@ -731,7 +731,7 @@ extension AppModel {
     // MARK: - sizes
 
     /// About how many sectors fit on a disc like this. A finished one only says how many it has.
-    private func room(for sectors: Int, on type: String? = nil) -> Int {
+    func room(for sectors: Int, on type: String? = nil) -> Int {
         let type = type ?? (plan.disc == nil ? disc : plan.kind) ?? ""
         let sizes = type.hasPrefix("CD") ? [359_844] : type.hasPrefix("BD") ? [12_219_392, 24_438_784] : [2_295_104, 4_173_824]
         return max(sectors, sizes.first { Double(sectors) <= 1.01 * Double($0) } ?? 0)

@@ -85,6 +85,7 @@ struct DiscFace: Equatable {
     enum Shade: Equatable {
         case score(Double)          // how many errors there are
         case way(Int)               // which of the speeds in a test it was burned at
+        case lost                   // it could not be read
     }
 
     struct Ring: Equatable {
@@ -97,19 +98,32 @@ struct DiscFace: Equatable {
     var burnedFrom = 0.0
     var burned = 0.0
     var rings: [Ring] = []
+
+    /// Adds what a scan has found: an error score for each of so many equal parts, and the columns of a graph that
+    /// have something unreadable in them. `share` is how much of the disc was scanned.
+    mutating func show(_ scores: [Double?], lost: Set<Int>, on share: Double) {
+        let part = share / Double(max(scores.count, 1)), column = share / Double(Plot.columns)
+        for (n, score) in scores.enumerated() {
+            if let score { rings.append(Ring(from: Double(n) * part, to: Double(n + 1) * part, shade: .score(score))) }
+        }
+        for n in lost.sorted() {
+            rings.append(Ring(from: Double(n) * column, to: Double(n + 1) * column, shade: .lost))
+        }
+    }
 }
 
 /// A disc from below, as large as its view.
 struct DiscPicture: View, Equatable {
     let face: DiscFace
     let look: Look
+    var hole: Color?                // what is behind it, if that should not show through
 
     var body: some View {
-        Drawing { pen, size in Self.draw(face, look, pen, size) }
+        Drawing { pen, size in Self.draw(face, look, hole, pen, size) }
             .accessibilityHidden(true)
     }
 
-    private static func draw(_ face: DiscFace, _ look: Look, _ pen: Pen, _ size: CGSize) {
+    private static func draw(_ face: DiscFace, _ look: Look, _ hole: Color?, _ pen: Pen, _ size: CGSize) {
         let radius = Double(min(size.width, size.height)) / 2
         let x = Double(size.width) / 2, y = Double(size.height) / 2
         func circle(_ share: Double) -> Path {
@@ -119,19 +133,28 @@ struct DiscPicture: View, Equatable {
         func ring(_ from: Double, _ to: Double, _ colour: Color) {
             if to > from { pen.stroke(circle((from + to) / 2), colour, width: (to - from) * radius) }
         }
+        var round = Path(CGRect(origin: .zero, size: size))
+        round.addPath(circle(0.127))
+        pen.context.saveGState()
+        pen.context.addPath(round.cgPath)
+        pen.context.clip(using: .evenOdd)
+        defer {
+            pen.context.restoreGState()
+            if let hole { pen.fill(circle(0.127), hole) }
+            if face.medium == .none { pen.stroke(circle(0.127), look.rim, width: 1.5) }
+        }
         if face.medium == .none {               // only where a disc would be
             pen.fill(circle(1), look.clear.opacity(0.45))
             pen.stroke(circle(Place.last), look.rim, width: 1.5, dash: [5, 6])
             pen.stroke(circle(Place.first), look.rim, width: 1.5, dash: [5, 6])
-            pen.fill(circle(0.127), look.ground)
-            pen.stroke(circle(0.127), look.rim, width: 1.5)
             return
         }
         pen.fill(circle(1), look.rim)
         pen.fill(circle(Place.last), look.base)
         ring(Place.radius(face.burnedFrom), Place.radius(face.burned), look.burned)
         for part in face.rings {                // each a little wider, so that no line shows between them
-            ring(Place.radius(part.from), Place.radius(part.to) + 0.4 / radius, colour(part.shade, look))
+            let from = Place.radius(part.from), to = Place.radius(part.to) + 0.4 / radius
+            ring(from, part.shade == .lost ? max(to, from + 2 / radius) : to, colour(part.shade, look))
         }
         if radius > 100 {
             for n in 1..<12 {
@@ -150,7 +173,6 @@ struct DiscPicture: View, Equatable {
         }
         pen.fill(circle(Place.first - 0.012), look.clear)
         pen.stroke(circle(0.27), look.rim, width: max(1, 0.008 * radius))
-        pen.fill(circle(0.127), look.ground)
     }
 
     /// The more errors, the lighter. Above what a player should have to cope with it is orange.
@@ -161,6 +183,7 @@ struct DiscPicture: View, Equatable {
             return Color(hex: 0xE4DEFF).opacity(min(0.36, max(0, (score - 35) / 180)))
         case .way(let n):
             return n % 3 == 0 ? look.burned : n % 3 == 1 ? look.burnedToo : look.burned.opacity(0.6)
+        case .lost: return Ink.bad
         }
     }
 
@@ -257,6 +280,10 @@ struct DiscReading: View, Equatable {
                         inked.append(CGPoint(x: Double(one.x) + t * wide, y: Double(one.y) + rise * high))
                     }
                 }
+            }
+            if let mark = reading.mark {            // and the line that goes up to what the mark says
+                let x = x0 + Place.radius(mark.place) * radius, tall = 160 * radius / 470
+                for up in stride(from: 6, through: tall, by: 6) { inked.append(CGPoint(x: x, y: y0 - up)) }
             }
             self.inked = inked
             self.curves = curves

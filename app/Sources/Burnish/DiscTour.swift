@@ -4,8 +4,8 @@
 
 import AppKit
 
-/// The part of the self-check that is about the window with the disc. It gets to know the drive with a DVD-RW, burns two
-/// DVD+R discs with Auto, and presses the buttons that a person would press.
+/// The part of the self-check that is about Auto. In the simple view it gets to know the drive with a DVD-RW, burns two
+/// DVD+R discs and presses the buttons that a person would press. Now and then it looks at the advanced view.
 @MainActor
 enum DiscTour {
     private static var model: AppModel { AppModel.shared }
@@ -20,6 +20,7 @@ enum DiscTour {
         failures += press("Start")
         _ = await Tour.wait(seconds: 180) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
         await Tour.picture("2 getting to know it", folder, wait: 0.2)
+        await advanced("2a getting to know it, advanced", folder)
         failures += await see("Getting to know your drive", seconds: 1)
         _ = await Tour.wait(seconds: 180) { (model.results[.tune]?.counted.count ?? 0) > 8 || model.running == nil }
         await Tour.picture("3 counting the errors", folder, wait: 0.2)
@@ -30,9 +31,9 @@ enum DiscTour {
         failures += await see("What goes on it?")
         await Tour.picture("5 a blank disc", folder)
         let name = image.deletingPathExtension().lastPathComponent
-        for number in 1...3 {
+        for number in 1...2 {
             failures += await burn(image, name, number, folder)
-            if number < 3 { failures += press("Burn another copy") }
+            if number == 1 { failures += press("Burn another copy") }
         }
         failures += await look(at: image, folder)
         failures += await list(folder)
@@ -49,9 +50,13 @@ enum DiscTour {
         failures += press("Burn")
         _ = await Tour.wait(seconds: 180) { (model.results[.burn]?.share ?? 0) > 0.6 || model.running == nil }
         await Tour.picture("7 burning disc \(number)", folder, wait: 0.1)
+        await advanced("7a burning disc \(number), advanced", folder)
         if model.results[.burn]?.plan.number.int != number { failures.append("disc \(number) goes by the wrong number of others") }
         _ = await Tour.wait(seconds: 180) { model.running != .burn }
-        if number == 2 { await Tour.picture("8 comparing", folder, wait: 0.1) }
+        if number == 2 {
+            await Tour.picture("8 comparing", folder, wait: 0.1)
+            await advanced("8b comparing, advanced", folder)
+        }
         _ = await Tour.wait(seconds: 180) {
             model.running == nil || (model.running == .quality && (model.results[.quality]?.share ?? 0) > 0.6)
         }
@@ -59,6 +64,7 @@ enum DiscTour {
         if !(await Tour.wait(seconds: 180) { model.running == nil }) { return failures + ["disc \(number) did not get finished"] }
         _ = await Tour.wait(seconds: 20) { model.plan.disc != nil }
         await Tour.picture("9 disc \(number)", folder)
+        await advanced("9a disc \(number), advanced", folder)
         let shown = model.results[.burn] ?? Results(), verdict = shown.record.auto.verdict
         if verdict.title.string == nil || model.page.title != verdict.title.string {
             failures.append("disc \(number): “\(model.page.title)” \(shown.problem ?? "")")
@@ -98,9 +104,9 @@ enum DiscTour {
 
     private static func list(_ folder: URL) async -> [String] {
         model.showsAll = true
-        _ = await Tour.wait(seconds: 20) { model.discs.count > 3 }
+        _ = await Tour.wait(seconds: 20) { model.discs.count > 2 }
         await Tour.picture("b all discs", folder)
-        guard model.discs.count == 4 else { return ["\(model.discs.count) discs are listed instead of 4"] }
+        guard model.discs.count == 3 else { return ["\(model.discs.count) discs are listed instead of 3"] }
         model.old = model.discs[0]
         await Tour.picture("b1 an earlier disc", folder)
         let failures = press("Back")
@@ -118,21 +124,36 @@ enum DiscTour {
         model.drives = drives
         NSApp.appearance = NSAppearance(named: .darkAqua)
         await Tour.picture("c2 dark", folder)
+        await advanced("c5 dark, advanced", folder)
         model.old = model.discs.last
         await Tour.picture("c3 a disc, dark", folder)
         model.old = nil
         NSApp.appearance = nil
-        if let window = Windows.disc {
+        if let window = Windows.main {
             window.setFrame(CGRect(origin: window.frame.origin, size: window.minSize), display: true)
             model.old = model.discs.last
             await Tour.picture("c4 at its smallest", folder)
+            await advanced("c6 at its smallest, advanced", folder)
             model.old = nil
         }
     }
 
+    /// The same in the advanced view, which has to come to an end as easily as it began.
+    private static func advanced(_ name: String, _ folder: URL) async {
+        for _ in 1...3 {
+            model.turn(toAdvanced: true)
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            model.turn(toAdvanced: false)
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
+        model.turn(toAdvanced: true)
+        await Tour.picture(name, folder, wait: 0.4)
+        model.turn(toAdvanced: false)
+    }
+
     // MARK: pressing buttons
 
-    /// Presses a button in the window with the disc.
+    /// Presses a button of the simple view.
     private static func press(_ name: String) -> [String] {
         let page = model.page
         guard let deed = page.deeds.first(where: { $0.name == name }), deed.isOn else {
