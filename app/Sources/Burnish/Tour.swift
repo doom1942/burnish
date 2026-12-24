@@ -61,7 +61,7 @@ enum Tour {
                                                                       includingPropertiesForKeys: nil)
             model.tab = .burn
             model.addToBurn((chosen ?? []).sorted { $0.path < $1.path })
-            _ = await wait(seconds: 30) { model.canStart }
+            _ = await wait(seconds: 30) { model.canStart && !(model.plan.disc?.ways.array.isEmpty ?? true) }
             await picture("given files", folder)
             model.plan.habits.showsAdvanced = true
             await picture("given files, more settings", folder)
