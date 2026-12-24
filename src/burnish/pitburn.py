@@ -365,7 +365,7 @@ def _chosen(args, out, drive, disc):
         out.say("Nothing is known yet about this kind of disc in this drive, so it is burned at full speed.")
         return 0, args.switches
     if known["from"] == "others":
-        out.say("The best way to burn it comes from test burns that others have shared.")
+        out.say(f"The best way to burn it is what others have found {shared.with_what(known)}.")
     best, room = known["best"], disc.get("room")
     speed = [(round(share * room), x) for share, x in best["recipe"]] if best.get("recipe") and room else best["x"]
     return speed, args.switches | switches.named(best["switches"])

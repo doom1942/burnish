@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import inbox  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 
-from burnish import drive, learn, shared, warmth  # noqa: E402
+from burnish import auto, drive, learn, shared, warmth  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("database", HERE.parent / ".github" / "database.py")
 database = importlib.util.module_from_spec(spec)
@@ -161,7 +161,7 @@ class TestTogether(unittest.TestCase):
 
     def test_the_tables(self):
         text = database.tables(shared.combine([tune(), burned(), checked(), warmed()]), "2026-12-23")
-        for line in ("4 results, last updated",
+        for line in ("4 results, the last one from 2026-12-23.",
                      f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | 0 |  | 4x (+48%), 8x (+121%) |",
                      f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
             self.assertIn(line, text)
@@ -184,7 +184,7 @@ class TestAdding(unittest.TestCase):
         fresh, refused = database.add([self.issue(2, burned()), self.issue(3, tune()), self.issue(4, burned()),
                                        self.issue(5, {"test": "tune"})], old)
         self.assertEqual(list(fresh), [2])
-        self.assertEqual({n: settled for n, (_why, settled) in refused.items()}, {3: True, 4: True, 5: False})
+        self.assertEqual({n: "already in" in why for n, why in refused.items()}, {3: True, 4: True, 5: False})
 
     def test_nobody_can_flood_it(self):
         waiting = [self.issue(n, burned(score=float(n))) for n in range(1, 41)]
@@ -337,14 +337,15 @@ class TestTheWorkflow(WithDisc):
         said = self.run_it({7: (tune(), ["shared result"]), 8: ("nonsense", ["shared result"]),
                             9: (warmed(), ["shared result"])})
         self.assertEqual([" ".join(s[1:3]) for s in said],
-                         ["comment 7", "close 7", "comment 9", "close 9", "comment 8", "edit 8"])
+                         ["comment 7", "close 7", "comment 9", "close 9", "comment 8", "close 8"])
         self.assertIn("Thank you", said[0][4])
         self.assertIn("cannot be read", said[4][4])
         self.assertEqual(self.commits(), ["Shared results: #7, #9"])
         self.assertEqual(json.loads(self.pushed("burnish.json"))["results"], 2)
         self.assertIn(CODE, self.pushed("README.md"))
-        # The same again: everything is in already, and what needs a person is left alone
-        self.assertEqual(self.run_it({8: ("nonsense", ["shared result", "needs a look"])}), [])
+        # Nothing new, so nothing changes, on whatever day that is
+        with mock.patch.object(database.time, "strftime", return_value="2027-01-31"):
+            self.assertEqual(self.run_it({}), [])
         self.assertEqual(len(self.commits()), 1)
         # Someone wants theirs back
         self.assertEqual(self.run_it({7: (tune(), ["shared result", "withdrawn"])}), [])
@@ -364,17 +365,17 @@ class TestTheWorkflow(WithDisc):
         out = self.cli("database", "R01")[1]
         self.assertIn("DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE: 6x\n    6x: Nobody has used it yet", out)
         self.assertNotIn("Drives", out)
-        self.assertIn("Test burns by others of this kind of disc: Burns best at 6x", self.cli("info")[1])
+        self.assertIn("What others have found with the same drive: Burns best at 6x", self.cli("info")[1])
         self.assertEqual(shared.warm_up(name)["from"], "others")
         code, out, _err = self.burn("--speed", "best", "--no-warm-up", "--after", "none")
         self.assertEqual(code, 0)
-        self.assertIn("comes from test burns that others have shared", out)
+        self.assertIn("is what others have found with the same drive.", out)
         self.assertIn("at up to 6x", out)
         # and it says what others have done, to choose from
         told = json.loads(self.cli("info", "--shared", "--events")[1].splitlines()[-1])
         self.assertEqual([w["name"] for w in told["ways"]], ["6x", "4x"])       # this drive offers no 8x
         self.assertIn("Nobody has used it yet", told["ways"][0]["said"])
-        self.assertIn("From others with the same drive: Burns best at 6x", told["auto"]["lesson"])
+        self.assertIn("What others have found with the same drive: Burns best at 6x", told["auto"]["lesson"])
         with mock.patch.object(shared, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
             self.assertIsNone(shared.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
 
@@ -390,6 +391,28 @@ class TestTheWorkflow(WithDisc):
             with self.subTest(best), mock.patch.object(shared, "load", return_value={"kinds": [kind]}), \
                     mock.patch.object(shared.writer, "offered_speeds", return_value=[(8.0, 11080), (6.0, 8310)]):
                 self.assertEqual(bool(shared.best_known(DRIVE, disc)), good)
+
+    def test_another_firmware(self):
+        """The same model says something too, as long as nobody has the same firmware."""
+        disc = {"type": "DVD+R", "manufacturer_code": CODE}
+
+        def kind(firmware, x, **more):
+            way = {"x": x, "switches": [], "name": f"{x:g}x"}
+            return {"drive": f"ASUS SDRW-08D2S-U {firmware}", **DISC, "best": way, "tests": 0, "burns": 5, "options": [
+                {**way, "used": 5, "people": 1, "right": 0, "wrong": 0, "score": 50, "more": 0}],
+                    "ways": [{"x": x, "switches": [], "curve": [50, 60, 70]}], **more}
+        older, common, other = kind("AA00", 8.0), kind("AS02", 6.0, burns=40), kind("X", 8.0, drive="ASUS OTHER BA01")
+        for kinds, x, same in (([older, common, other], 6.0, False), ([common, kind("BA01", 4.0, burns=1)], 4.0, True),
+                               ([other], None, None)):
+            with self.subTest(x), mock.patch.object(shared, "load", return_value={"kinds": kinds}), \
+                    mock.patch.object(shared.writer, "offered_speeds",
+                                      return_value=[(8.0, 11080), (6.0, 8310), (4.0, 5540)]):
+                found = shared.others(DRIVE, disc)
+                self.assertEqual(found and (found["best"]["x"], found["same"]), x and (x, same))
+                self.assertEqual([(w["x"], w["same"]) for w in shared.ways(DRIVE, disc)], [(x, same)] if x else [])
+                if found:
+                    self.assertEqual(" and another firmware" in shared.with_what(found), not same)
+                    self.assertEqual(auto.Others(found).near, auto.NEARLY if same else auto.ROUGHLY)
 
     def test_a_download_that_goes_wrong(self):
         mine, bad = os.path.join(self.folder, "mine"), Path(self.folder, "bad.json")

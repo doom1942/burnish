@@ -7,7 +7,7 @@
 They come from two places. Burnish sends most of them to a collector (collector/worker.js),
 which holds them until this fetches them. The others are issues with the label "shared result".
 What is in them comes from anyone on the internet, so it is only ever read as data, and
-shared.problem_with() decides whether it can stay.
+shared.problem_with() decides whether it can stay. Nobody has to look at any of them.
 
 In the branch "database", there is one file in the folder "kinds" for each kind of disc in each
 drive, with its latest results. Older ones are only counted. From those, burnish.json and the
@@ -30,8 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from burnish import rank, shared, switches
 
-LABEL, HELD, WITHDRAWN = "shared result", "needs a look", "withdrawn"
-A_DAY = 25                  # results from one person that go in by themselves in one day
+LABEL, WITHDRAWN = "shared result", "withdrawn"
+A_DAY = 25                  # forms from one person in one day that go in
 AGAIN = 60                  # of one kind of disc from one person that are kept. After that, only the latest are
 KEPT = 250                  # results of one kind of disc that are kept. Older ones are only counted
 COLLECTOR = os.environ.get("COLLECTOR") or None         # its address
@@ -157,15 +157,16 @@ class Store:
                 kind["older"] = rank.counted(rank.ways_used([_as_test(r) for r in gone], kind["older"]))
 
     def write(self, today):
-        """Make everything in the folder anew from these results. A rule can have become stricter since one went in.
-        Then it is left out, but it stays in its file."""
+        """Make everything in the folder anew from these results. Without new ones, nothing changes. A rule can have
+        become stricter since one went in. Then it is left out, but it stays in its file."""
+        latest = max((r["day"] for r in self.everything()), default=today)
         good = [{**r["data"], "by": r["by"]} for r in self.everything() if not shared.problem_with(r["data"])]
         older = {about: kind["older"] for about, kind in self.kinds.items() if kind["older"]}
         data = shared.combine(good, older, COLLECTOR)
-        text = json.dumps({**data, "updated": today}, separators=(",", ":"))
+        text = json.dumps({**data, "updated": latest}, separators=(",", ":"))
         shared.readable(text)                  # Burnish has to be able to read it
         (self.folder / "burnish.json").write_text(text + "\n", "utf-8")
-        (self.folder / "README.md").write_text(tables(data, today), "utf-8")
+        (self.folder / "README.md").write_text(tables(data, latest), "utf-8")
         (self.folder / "state.json").write_text(json.dumps({"last": self.last}) + "\n", "utf-8")
         self._files("reports", {str(number): report for number, report in self.reports.items()})
         self._files("kinds", {_name(*about): {"about": about, **kind} for about, kind in self.kinds.items()})
@@ -186,7 +187,7 @@ def _as_test(result):
 
 def add(waiting, everything):
     """Go through the issues that are waiting. Returns the new results, and what to say about
-    each issue that does not go in: {number: (what, whether that settles it)}."""
+    each issue that does not go in."""
     fresh, refused = {}, {}
     for issue in waiting:
         number, by = issue["number"], issue["author"].get("id") or issue["author"]["login"]
@@ -194,14 +195,15 @@ def add(waiting, everything):
         known = [*everything, *fresh.values()]
         mine = [r for r in known if r["by"] == by]
         if problem:
-            refused[number] = f"This could not go into the database by itself: {problem}.", False
+            refused[number] = f"This could not go into the database: {problem}. If you think that it should, say " \
+                              "so here."
         elif any(r["data"] == data for r in known):
-            refused[number] = "This result is already in the database, so there is nothing to add.", True
+            refused[number] = "This result is already in the database, so there is nothing to add."
         elif sum(r["day"] == issue["createdAt"][:10] for r in mine) >= A_DAY:
-            refused[number] = f"That makes more than {A_DAY} results in one day, so this one waits for a person.", False
+            refused[number] = f"That makes more than {A_DAY} results in one day. Burnish can send them without a " \
+                              "form: turn on Share Results Automatically in the Burnish menu."
         elif sum(_same_kind(r["data"], data) for r in mine) >= AGAIN:
-            refused[number] = "There are many of your results about this kind of disc already, so this one waits " \
-                              "for a person.", False
+            refused[number] = "There are enough of your results about this kind of disc in the database already."
         else:
             fresh[number] = {"by": by, "day": issue["createdAt"][:10], "data": data}
     return fresh, refused
@@ -230,7 +232,7 @@ def _checked(way):
     return f"{way['right']:,} of {count:,}" if count else ""
 
 
-def tables(data, today):
+def tables(data, day):
     """README.md of the branch: everything in burnish.json, for people."""
     best = _table(("Disc", "Maker's code", "Drive", "The best way", "Error score", "Used", "Right", "And then"), (
         (k["disc"], _code(k["code"]), k["drive"], shared.in_short(k), k["options"][0]["score"],
@@ -249,7 +251,7 @@ def tables(data, today):
         for d in data["drives"]))
     return f"""# What people have found with Burnish
 
-{data["results"]:,} {"result" if data["results"] == 1 else "results"}, last updated on {today}. Burnish fetches
+{data["results"]:,} {"result" if data["results"] == 1 else "results"}, the last one from {day}. Burnish fetches
 [burnish.json](burnish.json) and goes by it with the first disc of a kind. After that, everyone's own discs come first.
 
 Burnish sends the results by itself once someone has agreed to that. A program checks them, puts discs that were
@@ -297,7 +299,7 @@ def main(folder):
     sent = collector.fetch(store.last) if collector else []
     count = store.take(sent, today)
     gone = {issue["number"] for issue in issues(WITHDRAWN, "all")}
-    waiting = [i for i in issues(LABEL, "open") if not {label["name"] for label in i["labels"]} & {HELD, WITHDRAWN}]
+    waiting = [i for i in issues(LABEL, "open") if WITHDRAWN not in {label["name"] for label in i["labels"]}]
     fresh, refused = add(waiting, store.everything())
     store.reports = {n: r for n, r in {**store.reports, **fresh}.items() if n not in gone}
     store.write(today)
@@ -314,12 +316,9 @@ def main(folder):
         gh("issue", "comment", number, "--body", f"Thank you. This is in the [database]({shared.PAGE}) now, and "
            "Burnish fetches it within a day. If you want it taken out again, say so here.")
         gh("issue", "close", number, "--reason", "completed")
-    for number, (why, settled) in refused.items():
-        gh("issue", "comment", number, "--body", why + ("" if settled else " Someone will have a look."))
-        if settled:
-            gh("issue", "close", number, "--reason", "not planned")
-        else:
-            gh("issue", "edit", number, "--add-label", HELD)
+    for number, why in refused.items():
+        gh("issue", "comment", number, "--body", why)
+        gh("issue", "close", number, "--reason", "not planned")
     print(f"{count + len(fresh)} added, {len(sent) - count + len(refused)} not, {len(store.everything())} in all")
 
 

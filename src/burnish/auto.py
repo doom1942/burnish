@@ -46,6 +46,7 @@ NOT_FOR = 0.3                   # but only this much of the disc further out
 BELIEF = learn.Belief(speeds=0.7, switches=0.3, scatter=0.17, worth=10)
 MOST = 10                       # earlier discs to go by
 NEARLY = 0.15                   # how far a speed can be from what others have found, as the logarithm of the errors
+ROUGHLY = 0.3                   # and from what they have found with another firmware
 ENOUGH = 4                      # discs of others that save trying everything on the first one
 TRIED = switches.named(["a"])   # the only switch with a hint that it does any good
 AGAIN = 4                       # discs until something that seemed worse gets another chance
@@ -75,6 +76,7 @@ class Others:
 
     def __init__(self, found=None):
         self.curves, self.discs = {}, 0
+        self.near = NEARLY if (found or {}).get("same", True) else ROUGHLY
         with contextlib.suppress(LookupError, TypeError, ValueError):
             for way in (found or {}).get("ways", ()):
                 if not way["switches"]:
@@ -131,7 +133,7 @@ class Choice:
     def _model(self, speeds, bits=()):
         """How this disc and the ones before it differ from what others have found."""
         stripes = [{**s, "score": s["score"] / math.exp(self.others(s["x"], s["at"]))} for s in self.known + self.mine]
-        return learn.Model(stripes, BELIEF, speeds, bits, dict.fromkeys(self.others.curves, NEARLY))
+        return learn.Model(stripes, BELIEF, speeds, bits, dict.fromkeys(self.others.curves, self.others.near))
 
     # -- switches
 
@@ -560,7 +562,8 @@ def outlook(drive_name, disc):
     before = earlier(drive_name, disc)
     theirs = None if before else shared.others(drive_name, disc)
     about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else
-             theirs and f"From others with the same drive: {theirs['verdict']['title']}. {theirs['verdict']['reason']}",
+             theirs and f"What others have found {shared.with_what(theirs)}: {theirs['verdict']['title']}. "
+                        f"{theirs['verdict']['reason']}",
              "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)]}
     if writer.target(disc)["problem"]:
         return about

@@ -121,8 +121,9 @@ def cmd_info(args, out):
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
         if known and not args.json:
-            whose = "Test burns" if known["from"] == "own" else "Test burns by others"
-            print(f"\n{whose} of this kind of disc: {known['verdict']['title']}. {known['verdict']['reason']}")
+            whose = "Your own discs of this kind" if known["from"] == "own" else \
+                f"What others have found {shared.with_what(known)}"
+            print(f"\n{whose}: {known['verdict']['title']}. {known['verdict']['reason']}")
     return 0
 
 

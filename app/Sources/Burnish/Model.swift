@@ -408,7 +408,7 @@ final class AppModel: ObservableObject {
     @Published var database = JSON(nil)     // and what those of others have
     @Published var isFetching = false
     @Published var sharing = JSON(nil)      // whether results are shared by themselves, and whether that is possible
-    var hasAskedAboutSharing = false
+    var mayAskAboutSharing = Core.tour == nil           // once, and in the self-check only when it is time for that
     @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
         didSet {
             Core.defaults?.set(keepsUpToDate, forKey: "database")

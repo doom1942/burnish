@@ -10,8 +10,6 @@ import AppKit
 enum Tour {
     /// The window that pictures are taken of.
     private static var window: NSWindow? { Windows.main }
-    /// Whether it is time to be asked about sharing. At any other time, that would be in the way.
-    static private(set) var isAsked = false
 
     static func beginIfAsked() {
         let asked = ProcessInfo.processInfo.environment
@@ -330,7 +328,7 @@ enum Tour {
     private static func sharingEverything(_ folder: URL) async -> [String] {
         let model = AppModel.shared
         if model.sharesResults != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results without having asked"] }
-        isAsked = true
+        model.mayAskAboutSharing = true
         model.shareResults()
         guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
             return ["it did not ask whether to share the results"]

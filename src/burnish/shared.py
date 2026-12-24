@@ -555,25 +555,41 @@ def _can(disc, way):
     return in_order and {way["x"], *(x for _share, x in way.get("recipe", ()))} <= offered
 
 
+def _model(drive_name):
+    """The name without the firmware: "ASUS SDRW-08D2S-U" of "ASUS SDRW-08D2S-U BA01"."""
+    return drive_name.rsplit(" ", 1)[0]
+
+
 def others(drive_name, disc):
-    """What others have found, if this drive can do it."""
-    code = (disc or {}).get("manufacturer_code")
+    """What others have found, if this drive can do it. If nobody had the same firmware, it is what most people have
+    found with another one. "same" says which it is."""
+    code, found = (disc or {}).get("manufacturer_code"), []
     kind = mmc.short_name(disc["type"]) if code else None
-    for found in (load() or {}).get("kinds", ()) if code else ():
+    for one in (load() or {}).get("kinds", ()) if code else ():
         with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
-            if (found["drive"], found["disc"], found["code"]) == (drive_name, kind, code) and _can(disc, found["best"]):
-                return {**found, "from": "others"}
-    return None
+            if (_model(one["drive"]), one["disc"], one["code"]) == (_model(drive_name), kind, code) \
+                    and _can(disc, one["best"]):
+                count = one.get("tests", 0) + one.get("burns", 0)
+                found.append((one["drive"] == drive_name, count, len(found), one))
+    if not found:
+        return None
+    same, _count, _n, best = max(found)
+    return {**best, "from": "others", "same": same}
+
+
+def with_what(found):
+    """What drive others have found it with, in words."""
+    return "with the same drive" + ("" if found["same"] else " and another firmware")
 
 
 def ways(drive_name, disc):
     """Every way that others have burned this kind of disc in, the best one first, with what came of it in words."""
-    out = []
-    for way in (others(drive_name, disc) or {}).get("options", ()):
+    found, out = others(drive_name, disc) or {}, []
+    for way in found.get("options", ()):
         with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
             if _can(disc, way):
                 out.append({**{k: way[k] for k in ("name", "x", "switches", "used", "score", "more")},
-                            "recipe": way.get("recipe"), "said": rank.in_words(way)})
+                            "recipe": way.get("recipe"), "said": rank.in_words(way), "same": found["same"]})
     return out
 
 

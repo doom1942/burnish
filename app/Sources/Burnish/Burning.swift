@@ -681,7 +681,9 @@ private struct BurnOptions: View {
                 Text(Recipe(model.plan.habits.recipe)?.meaning ?? "6, 4@2300 is 6x, and 4x from 2,300 MB on.")
             } else {
                 if let recipe = bestRecipe { Text(recipe) }
-                Text(known.from.string == "others" ? "From what others have shared." : "From your own discs.")
+                Text(known.from.string != "others" ? "From your own discs."
+                     : known.same.bool ? "From what others have shared."
+                     : "From what others have shared, with another firmware in the same drive.")
             }
         }
         .foregroundStyle(.secondary)
@@ -764,6 +766,9 @@ private struct WaysToBurn: View {
         if !ways.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("What has worked for others").font(.headline)
+                if !ways[0].same.bool {
+                    Text("Their drives are like yours, but have another firmware.").foregroundStyle(.secondary)
+                }
                 ForEach(Array(ways.prefix(5).enumerated()), id: \.offset) { n, way in
                     Button { choose(way, isBest: n == 0) } label: { row(way, isBest: n == 0) }.buttonStyle(.plain)
                 }

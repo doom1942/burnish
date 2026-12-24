@@ -43,10 +43,9 @@ extension AppModel {
 
     /// Once, when there is something to share for the first time.
     private func askAboutSharing() {
-        guard Core.tour == nil || Tour.isAsked, !hasAskedAboutSharing, sharing.possible.bool, sharesResults == nil,
-              running == nil, saved.contains(where: \.isWorthSharing), let window = Windows.main, window.attachedSheet == nil
-        else { return }
-        hasAskedAboutSharing = true
+        guard mayAskAboutSharing, sharing.possible.bool, sharesResults == nil, running == nil,
+              saved.contains(where: \.isWorthSharing), let window = Windows.main, window.attachedSheet == nil else { return }
+        mayAskAboutSharing = false
         let alert = NSAlert()
         alert.messageText = "Share your results automatically?"
         alert.informativeText = "After each disc, Burnish then sends which drive and which kind of disc it was, how it was burned, "
