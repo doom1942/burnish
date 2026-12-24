@@ -121,6 +121,8 @@ class Choice:
         broke = learn.broke_down(tests)
         offered = writer.offered_speeds(disc)[:forge.MOST_SPEEDS]
         self.speeds = [s for s in offered if s[0] not in broke] or offered[-1:]
+        if not self.tests and self.others.discs >= ENOUGH:      # a speed that nobody has used can wait for the next one
+            self.speeds = [s for s in self.speeds if s[0] in self.others.curves] or self.speeds
         self.known = learn.flatten(self.tests)
         self.number = len(self.tests)   # of this disc in the model
         self.mine = []                  # the stripes of this one so far

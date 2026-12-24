@@ -384,7 +384,8 @@ disc is worse than this, because it does not have it on.
 **What others have found** about a kind of disc is a first guess, as the curve of each speed in
 [burnish.json](#what-is-in-it). The model then only has to find out how this drive differs from that.
 It expects 15% or so, and 30% if theirs have another firmware. If at least four discs stand behind it,
-the first disc only gets as many tries as a second one would. Here 12 other people had burned four
+the first disc only gets as many tries as a second one would, and only at speeds that others have
+used. Here 12 other people had burned four
 discs each, in drives that differ from this one by about 8%. Each row is 50 made-up drives:
 
 | | 1st disc | 2nd | 3rd | 4th | 5th | 6th |

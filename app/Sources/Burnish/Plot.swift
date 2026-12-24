@@ -179,11 +179,15 @@ struct Plot: View {
             pen.write(value.short + unit, x: box.minX - 8, y: y, .right)
             if let right { pen.write((value * right).formatted(.number.precision(.fractionLength(1))), x: box.maxX + 8, y: y) }
         }
-        for tick in ticks {
-            let x = (box.minX + tick.share * box.width).rounded() + 0.5
+        var free = Double(size.width)                   // up to where there is room below the graph
+        for tick in ticks.reversed() {
+            let x = (box.minX + tick.share * box.width).rounded() + 0.5, wide = pen.width(of: tick.text, size: 11, weight: .regular)
             grid.move(to: CGPoint(x: x, y: box.minY))
             grid.addLine(to: CGPoint(x: x, y: box.maxY))
-            pen.write(tick.text, x: x, y: box.maxY + 13, tick.share > 0.97 ? .right : tick.share < 0.01 ? .left : .middle)
+            let left = tick.share > 0.97 ? x - wide : tick.share < 0.01 ? x : x - wide / 2
+            if left + wide > free { continue }
+            pen.write(tick.text, x: left, y: box.maxY + 13)
+            free = left - 6
         }
         pen.stroke(grid, Ink.grid, width: 1)
 
@@ -249,7 +253,8 @@ struct Plot: View {
             pen.fill(Path(roundedRect: CGRect(x: x, y: 13, width: 9, height: 9), cornerRadius: 2), name.colour)
             x += pen.write(name.text, x: x + 15, y: 17.5, .left, Ink.label, size: 12, weight: .semibold) + 34
         }
-        pen.write(note, x: Double(size.width) - 14, y: 17.5, .right, size: 12)
+        let end = Double(size.width) - 14
+        if end - pen.width(of: note, size: 12, weight: .regular) > x - 8 { pen.write(note, x: end, y: 17.5, .right, size: 12) }
     }
 
     // MARK: the readout under the pointer

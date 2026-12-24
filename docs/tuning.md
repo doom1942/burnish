@@ -137,6 +137,8 @@ drive has to be left alone until then. If warming up helps, Burnish does it by i
 on. [Getting to know a drive](#getting-to-know-a-drive) looks at the same thing with only two
 burns.
 
+![A warm-up test: after a rest, the errors climb far above those of the burns after other work or after warming up](images/warm-up-test.png)
+
 ## Burns that check themselves
 
 Turn on **Check itself on the way** in Burn by hand. Every 400 MB, the drive finishes what it is

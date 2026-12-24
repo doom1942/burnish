@@ -94,6 +94,7 @@ private struct DriveBox: View {
                         .disabled(model.running != nil)
                 } else {
                     Text(model.drive?.name ?? "No drive connected").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 if let drive = model.drive {
                     Text(drive.disc.map { Medium.name($0) } ?? "No disc").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -141,8 +142,8 @@ struct Choices: View {
     }
 }
 
-/// What can be done at the moment: all the discs in the simple view, and Start or Stop in the advanced one. Auto has its
-/// buttons next to what it says, so there is only Stop for it here.
+/// What can be done at the moment: all the discs in the simple view, and Start or Stop in the advanced one. Some of its
+/// screens have nothing to start, and Auto has its buttons next to what it says, so there is only Stop for them.
 struct MainButton: View {
     @ObservedObject private var model = AppModel.shared
 
@@ -154,7 +155,7 @@ struct MainButton: View {
                     .labelStyle(.titleAndIcon)
             }
             .help(isOpen ? "Show the disc in the drive" : "Every disc that you have burned, and how good it is")
-        } else if model.running != nil || model.tab == .auto {
+        } else if model.running != nil || [.auto, .learned, .database, .saved].contains(model.tab) {
             Button { model.stop() } label: { Text(model.stopping ? "Stopping" : "Stop").frame(minWidth: 52) }
                 .disabled(!model.canStop)
                 .help(model.isWriting ? "Stop. The disc cannot be read after that"

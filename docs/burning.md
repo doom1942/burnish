@@ -66,6 +66,8 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 same kind of disc in the same drive, it lists [what has worked for them](database.md) first, with how
 often it was used and how good those discs are. Click on one of them to burn like that.
 
+![Burn by hand: the files and folders that go on the disc, how much room they take, and every setting next to them](images/burn-by-hand.png)
+
 | Setting | |
 |---|---|
 | Speed | The fastest it may go. Burnish offers what the drive says it can do with this disc, and what is known to be best. On a DVD+R or DVD+RW, you can also write [a recipe](tuning.md#recipes) with a speed for each part |

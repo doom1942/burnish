@@ -60,10 +60,11 @@ enum Tour {
             let chosen = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: files),
                                                                       includingPropertiesForKeys: nil)
             model.tab = .burn
-            model.plan.habits.showsAdvanced = true
             model.addToBurn((chosen ?? []).sorted { $0.path < $1.path })
             _ = await wait(seconds: 30) { model.canStart }
             await picture("given files", folder)
+            model.plan.habits.showsAdvanced = true
+            await picture("given files, more settings", folder)
             exit(0)
         }
 

@@ -206,6 +206,17 @@ class TestChoice(unittest.TestCase):
         choice = auto.Choice({**DISC, "write_speeds_kbps": []}, [self.burned(6.0, 50)])
         self.assertEqual((choice.speeds, choice.switches(0x2E)), ([], (0, False)))
 
+    def test_what_nobody_has_used_waits(self):
+        """The first disc keeps to speeds that others have used. The next one can find out about another one."""
+        def choose(tests, burns=20, speeds=(6.0, 4.0)):
+            ways = [{"x": x, "switches": [], "curve": [40, 50, 60]} for x in speeds]
+            others = auto.Others({"tests": 0, "burns": burns, "ways": ways})
+            return [x for x, _kbps in auto.Choice(DISC, tests, others).speeds]
+        self.assertEqual(choose([]), [6.0, 4.0])
+        self.assertEqual(choose([self.burned(6.0, 50)]), [8.0, 6.0, 4.0])
+        self.assertEqual(choose([], burns=1), [8.0, 6.0, 4.0], "that is not much to go by")
+        self.assertEqual(choose([], speeds=(16.0,)), [8.0, 6.0, 4.0], "this drive cannot do that")
+
     def test_the_switch(self):
         def choose(*scores, available=0x2E):
             """What comes after discs with these scores, where a negative one had the switch on."""
