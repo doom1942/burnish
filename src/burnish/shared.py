@@ -28,7 +28,7 @@ import subprocess
 import time
 import urllib.parse
 
-from . import VERSION, learn, mmc, rank, report, switches, warmth, writer
+from . import VERSION, explore, learn, mmc, rank, report, signs, switches, warmth, writer
 from .drive import DriveError
 
 FORMAT = 1
@@ -90,8 +90,37 @@ KINDS = {"tune": ("tune", "test burn", _of_test_burn), "burn": ("disc", "burn", 
          "check": ("check", "drive check", _of_check), "warmth": ("warmth", "warm-up test", _of_warmth)}
 
 
+def _is_about_a_drive(path):
+    return os.path.basename(os.path.dirname(path)) == signs.FOLDER
+
+
+def _of_drive(path):
+    """What a drive says about itself, and which of its switches have shown what they are. How it is set stays out."""
+    with open(path, encoding="utf-8") as f:
+        kept = json.load(f)
+    about = kept.get("about")
+    if not about:
+        raise DriveError("the drive has not been asked yet what it can do")
+    found = {key: sign["is"] for key, sign in (kept.get("signs") or {}).items() if sign["is"]}
+    data = {"burnish": VERSION, "test": "drive", "date": about["date"], "drive": kept["drive"],
+            **{k: about[k] for k in ("made_by", "buffer_kb", "burns", "pages")}, "features": about["own_features"],
+            "switches": ",".join(about["has"]), "signs": found}
+    maker = f", made by {data['made_by']}" if data["made_by"] else ""
+    said = ["What the drive can do", f"Drive: {data['drive']}{maker}", f"Settings: {len(data['pages'])} pages"]
+    if found:
+        said.append("Burn switches: " + learn.listed([switches.FEATURES[name].name for name in found.values()]))
+    return data, "\n".join(said)
+
+
 def contents(path):
-    """What would be shared of a saved result. Returns (data for a program, text for people)."""
+    """What would be shared of a saved result, or of what a drive has said about itself. Returns (data for a program,
+    text for people)."""
+    if _is_about_a_drive(path):
+        data, text = _of_drive(path)
+        problem = problem_with(data)
+        if problem:
+            raise DriveError(f"this cannot be shared: {problem}")
+        return data, text
     record, _data = report.load(path)
     if record["test"] not in KINDS:
         raise DriveError("only test burns, warm-up tests, burns and drive checks can be shared")
@@ -126,8 +155,9 @@ def link_for(path):
     """A link to the form on GitHub with this result filled in, and what is in it. For someone who does not want to
     share everything by itself."""
     data, text = contents(path)
-    name = next(said for kind, said, _pick in KINDS.values() if kind == data["test"])
-    disc = f" of {data['disc']} {data['code'] or ''}".rstrip() + " in" if data["test"] != "check" else " of"
+    name = next((said for kind, said, _pick in KINDS.values() if kind == data["test"]), "settings")
+    disc = f" of {data['disc']} {data['code'] or ''}".rstrip() + " in" if "disc" in data and data["test"] != "check" \
+        else " of"
     fields = {"template": "share.yml", "title": f"Shared: {name}{disc} {data['drive']}", "result": text,
               "data": json.dumps(data, separators=(",", ":"))}
     link = f"{HOME}/issues/new?" + urllib.parse.urlencode(fields, quote_via=urllib.parse.quote, safe=",:/")
@@ -208,9 +238,20 @@ def send(path):
     return settled
 
 
+def _called(path):
+    """What to remember it by. What is known about a drive can change, and then it goes out again."""
+    if not _is_about_a_drive(path):
+        return os.path.basename(path)
+    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, DriveError):
+        data = {k: v for k, v in _of_drive(path)[0].items() if k not in ("date", "burnish")}
+        mark = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+        return f"{os.path.basename(path)}#{mark}"
+    return None
+
+
 def _settle(path):
     now = settings()
-    _keep({**now, "sent": [*now["sent"], os.path.basename(path)][-MOST_SENT:]})
+    _keep({**now, "sent": [*now["sent"], _called(path)][-MOST_SENT:]})
 
 
 def waiting():
@@ -218,8 +259,9 @@ def waiting():
     sent, found = set(settings()["sent"]), []
     for test in KINDS:
         for path in learn.saved(test, learn.folder()):
-            if os.path.basename(path) not in sent:
+            if _called(path) not in sent:
                 found.append(path)
+    found += [path for path in signs.files() if _called(path) and _called(path) not in sent]
     return sorted(found, key=lambda path: os.path.getmtime(path))
 
 
@@ -355,12 +397,31 @@ def _check_warmth(d):
     _expect(warmth.work_out(_as_burns(d)), "too few burns")
 
 
+def _check_drive(d):
+    makers = {maker for _start, maker in explore.MAKERS} | set(explore.USB.values())
+    _expect(d["made_by"] is None or d["made_by"] in makers, "made_by")
+    _expect(d["buffer_kb"] is None or _whole(d["buffer_kb"], "buffer_kb", 1, 65536) is not None, "buffer_kb")
+    _expect(set(_list(d["burns"], "burns", 0, 20)) <= set(explore.WRITABLE), "burns")
+    has = set(_switch_names(d["switches"], "switches").split(","))
+    _expect(isinstance(d["signs"], dict) and set(d["signs"]) <= has & set(signs.LETTERS), "signs")
+    names = list(d["signs"].values())
+    _expect(set(names) <= set(switches.FEATURES) and len(set(names)) == len(names), "signs")
+    for number in _list(d["features"], "features", 0, 32):
+        _whole(number, "a feature", mmc.OWN_FEATURES, 0xFFFF)
+    for page in _list(d["pages"], "pages", 0, 64):
+        number, size, mask = _list(page, "a page", 3, 3)
+        _whole(number, "a page", 0, 62)
+        _whole(size, "a page", 0, 255)
+        _expect(isinstance(mask, str) and re.fullmatch(r"([0-9a-f]{2})*", mask) and len(mask) <= 2 * size, "a page")
+
+
 RULES = {"tune": (_check_test_burn, {"sectors", "failed", "ways", "stripes"}),
          "disc": (_check_disc, {"sectors", "room", "failed", "ways", "stripes", "parts", "score", "verified", "warm_up",
                                 "auto"}),
          "burn": (_check_burn, {"sectors", "x", "real_x", "recipe", "switches", "warm_up", "careful", "quick", "score",
                                 "grade", "pi_errors", "pi_failures"}),
          "check": (_check_check, {"connection", "mac", "counts", "works"}),
+         "drive": (_check_drive, {"made_by", "buffer_kb", "burns", "pages", "features", "switches", "signs"}),
          "warmth": (_check_warmth, {"x", "rest", "minutes", "burns"})}
 
 
@@ -371,8 +432,8 @@ def problem_with(data):
         _expect(isinstance(data, dict), "it is not a result")
         _expect(data.get("test") in RULES, "test")
         check, fields = RULES[data["test"]]
-        about = {"burnish", "test", "date", "drive"} | ({"disc", "code"} if data["test"] != "check" or "disc" in data
-                                                        else set())
+        about = {"burnish", "test", "date", "drive"} | (
+            {"disc", "code"} if data["test"] not in ("check", "drive") or "disc" in data else set())
         _expect(set(data) == fields | about, "what is in it")
         _text(data["burnish"], "burnish", 12, r"\d{1,3}\.\d{1,3}\.\d{1,3}")
         _text(data["date"], "date", 10, r"20\d\d-[01]\d-[0-3]\d")
@@ -453,6 +514,25 @@ def _came_out(about, said, kind):
             for (x, keys, recipe), same in _grouped(burned, "x", "switches", "recipe")]
 
 
+def _what_it_is(said):
+    """What drives of one kind have said about themselves. Of every person only the latest counts."""
+    latest = list({r.get("by"): r for r in said}.values())
+    newest, votes = said[-1], {}
+    for r in latest:
+        for key, name in r["signs"].items():
+            votes.setdefault(key, []).append(name)
+    agreed = {}
+    for key, names in sorted(votes.items()):
+        name = statistics.mode(names)
+        if 2 * names.count(name) > len(names):          # and not when it is anyone's guess
+            agreed[key] = {"is": name, "drives": names.count(name)}
+    has = [key for key in newest["switches"].split(",") if key]
+    pages = {number: (bytes(size), bytes.fromhex(mask).ljust(size, b"\0")) for number, size, mask in newest["pages"]}
+    return {**{k: newest[k] for k in ("made_by", "buffer_kb", "burns", "features", "pages")},
+            "asked": len(latest), "switches": has, "signs": agreed,
+            "not_known": [explore.in_words(s) for s in explore.not_known(pages, switches.named(has))]}
+
+
 def combine(reports, older=None, collector_at=None):
     """The database: what these results say together. They have all been checked. `older` is what rank.counted() made
     of discs that are not kept any more, for each (drive, disc, code)."""
@@ -465,8 +545,8 @@ def combine(reports, older=None, collector_at=None):
         if kind:
             kinds.append(kind)
     drives = []
-    for (drive,), mine in _grouped(by_test["check"] + by_test["warmth"], "drive"):
-        checks, warm = ([r for r in mine if r["test"] == name] for name in ("check", "warmth"))
+    for (drive,), mine in _grouped(by_test["check"] + by_test["warmth"] + by_test["drive"], "drive"):
+        checks, warm, asked = ([r for r in mine if r["test"] == name] for name in ("check", "warmth", "drive"))
         said = [warmth.work_out(_as_burns(r), r["minutes"], r["rest"]) for r in warm]
         helps = [w for w in said if w["helps"]]
         drives.append({
@@ -477,7 +557,8 @@ def combine(reports, older=None, collector_at=None):
                       for name in CHECKS if any(r["works"].get(name) is not None for r in checks)},
             "warm_up": {"tests": len(warm), "helps": len(helps) > len(warm) / 2,
                         "minutes": statistics.median(r["minutes"] for r in warm),
-                        "verdict": (helps or said)[-1]["verdict"]} if warm else None})
+                        "verdict": (helps or said)[-1]["verdict"]} if warm else None,
+            **(_what_it_is(asked) if asked else {})})
     count = len(reports) + sum(old["used"] for ways in older.values() for old in ways)
     return {"format": FORMAT, "results": count, "kinds": kinds, "burns": burns, "drives": drives,
             **({"collector": collector_at} if collector_at else {})}
@@ -555,11 +636,6 @@ def _can(disc, way):
     return in_order and {way["x"], *(x for _share, x in way.get("recipe", ()))} <= offered
 
 
-def _model(drive_name):
-    """The name without the firmware: "ASUS SDRW-08D2S-U" of "ASUS SDRW-08D2S-U BA01"."""
-    return drive_name.rsplit(" ", 1)[0]
-
-
 def others(drive_name, disc):
     """What others have found, if this drive can do it. If nobody had the same firmware, it is what most people have
     found with another one. "same" says which it is."""
@@ -567,7 +643,7 @@ def others(drive_name, disc):
     kind = mmc.short_name(disc["type"]) if code else None
     for one in (load() or {}).get("kinds", ()) if code else ():
         with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
-            if (_model(one["drive"]), one["disc"], one["code"]) == (_model(drive_name), kind, code) \
+            if (learn.model_of(one["drive"]), one["disc"], one["code"]) == (learn.model_of(drive_name), kind, code) \
                     and _can(disc, one["best"]):
                 count = one.get("tests", 0) + one.get("burns", 0)
                 found.append((one["drive"] == drive_name, count, len(found), one))

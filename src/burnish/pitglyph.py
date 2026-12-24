@@ -22,6 +22,7 @@ from . import (
     report,
     scan,
     shared,
+    signs,
     strategies,
     switches,
     warmth,
@@ -89,10 +90,11 @@ def cmd_list(args, out):
 
 def cmd_info(args, out):
     drive = pick_drive(args.device)
+    out.names = signs.names(drive.name)
     if args.shared:
         with Session(drive.selector, shared=True) as session:
             details = info.gather(session)
-            details["switches"] = switches.Switches(session).describe()
+            details["switches"] = switches.Switches(session).describe(signs.known(drive.name))
     else:
         try:
             session = open_drive(drive, args.unmount, out.say)
@@ -106,7 +108,7 @@ def cmd_info(args, out):
             return 0
         with session:
             details = info.gather(session)
-            details["switches"] = switches.Switches(session).describe()
+            details["switches"] = switches.Switches(session).describe(signs.known(drive.name))
             if args.timing and details["disc"]:
                 details["spindle"] = bench.spin_test(session)
     disc = details["disc"]
@@ -697,6 +699,10 @@ def cmd_show(args, out):
     elif test == "tune":
         out.event("start", record=record, columns=COLUMNS,
                   plan=forge.layout(((s["start"], s["sectors"], s["way"]) for s in record["stripes"]), end))
+    elif test == "settings":
+        out.event("start", record=record)
+        for n, made in enumerate(record["tries"]):
+            out.event("try", n=n, count=len(record["tries"]), made=made)
     elif test == "warmth":
         out.event("start", record=record, columns=COLUMNS)
         for n, burned in enumerate(record["burns"]):
@@ -710,7 +716,7 @@ def cmd_show(args, out):
         if seeks:
             out.event("progress", share=1, seeks=[[round(abs(b - a) / end, 4), ms, n]
                                                   for n, rows in seeks.items() for a, b, ms in rows])
-    if test in ("tune", "warmth"):
+    if test in ("tune", "warmth", "settings"):
         out.hint(f"{record['date']}  {record['drive']}\n{record['verdict']['title']}. {record['verdict']['reason']}")
     elif test not in ("check", "quality"):
         out.hint(f"{record['date']}  {record['drive']}\n{record['summary']}")
@@ -724,12 +730,12 @@ def cmd_report(args, out):
     """Rebuild the HTML page of a saved result."""
     record, data = _open_result(args.result, out)
     draw = {"check": lambda: pages.check_page(record), "tune": lambda: pages.tune_page(record),
-            "warmth": lambda: pages.warmth_page(record),
+            "warmth": lambda: pages.warmth_page(record), "settings": lambda: pages.signs_page(record),
             "quality": lambda: pages.quality_page(record, data),
             "burn": lambda: pages.burn_page(record, data), "blank": lambda: pages.blank_page(record, data)}
     page = draw.get(record["test"], lambda: pages.benchmark_page(record, *data))()
     path = args.out or os.path.splitext(args.result)[0] + ".html"
     with open(path, "w", encoding="utf-8") as f:
-        f.write(page)
+        f.write(switches.translate(page, record.get("names")))
     out.say(path)
     return 0

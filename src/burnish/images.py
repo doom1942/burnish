@@ -210,3 +210,12 @@ class NewImage:
             self.f.close()
         with contextlib.suppress(OSError):
             os.remove(self.part)
+
+
+def dump(data, start=0):
+    """Bytes as people look at them: where they are, in hexadecimal and as text, 16 in a line."""
+    for at in range(0, len(data), 16):
+        row = data[at:at + 16]
+        pairs = " ".join(f"{b:02x}" for b in row)
+        text = "".join(chr(b) if 32 <= b < 127 else "." for b in row)
+        yield f"{start + at:04x}  {pairs:47}  {text}"

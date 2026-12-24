@@ -553,6 +553,11 @@ def folder():
         os.path.expanduser("~/Library/Application Support/Burnish/Results")
 
 
+def model_of(drive_name):
+    """The name without the firmware: "ASUS SDRW-08D2S-U" of "ASUS SDRW-08D2S-U BA01"."""
+    return drive_name.rsplit(" ", 1)[0]
+
+
 def kind_of(drive_name, disc):
     """What a test burn is about: the drive, and the kind of disc."""
     return drive_name, mmc.short_name(disc["type"]), disc["manufacturer_code"]

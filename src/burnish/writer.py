@@ -32,6 +32,7 @@ DVD_PLUS_RW, DVD_PLUS_R, DVD_PLUS_R_DL = 0x1A, 0x1B, 0x2B
 CDS = {CD_R, CD_RW}
 IN_ONE_GO = CDS | {DVD_R, DVD_RW, DVD_R_DL}             # told in advance how much is coming
 PLUS_R = {DVD_PLUS_R, DVD_PLUS_R_DL}
+ONCE = PLUS_R | {DVD_R, DVD_R_DL}                       # DVDs that can only be written once
 WITHOUT_GAPS = PLUS_R | {DVD_PLUS_RW}                   # can pause anywhere and go on from there
 ERASABLE = {CD_RW, DVD_RW_FORMATTED, DVD_RW}
 BURNABLE = IN_ONE_GO | PLUS_R | ERASABLE | {DVD_PLUS_RW}
@@ -67,7 +68,8 @@ def target(disc):
               "erasable": profile in ERASABLE, "erases_first": profile in ERASABLE and not blank,
               "replaces": profile in ERASABLE | {DVD_PLUS_RW} and not blank, "problem": None,
               "simulates": profile in IN_ONE_GO | ERASABLE, "two_layers": profile == DVD_PLUS_R_DL,
-              "sets_book_type": booktype.can_be_set(profile), "checks_itself": profile in WITHOUT_GAPS}
+              "sets_book_type": booktype.can_be_set(profile), "checks_itself": profile in WITHOUT_GAPS,
+              "is_open": is_open(disc)}
     if disc["kind"] == "bd" and profile != 0x40:
         result["problem"] = "Burnish cannot burn Blu-ray discs yet"
     elif profile not in BURNABLE:
@@ -75,6 +77,13 @@ def target(disc):
     elif profile not in ERASABLE | {DVD_PLUS_RW} and not blank:
         result["problem"] = f"this {name} already has something on it, and it can only be written once"
     return result
+
+
+def is_open(disc):
+    """Whether some program has burned something on this disc and never closed it."""
+    if disc["profile"] == DVD_PLUS_RW:
+        return disc.get("background_format") in ("running", "stopped") and disc.get("disc_status") != "blank"
+    return disc["profile"] in BURNABLE and disc.get("disc_status") == "incomplete"
 
 
 def sectors_for(size, kind):
@@ -146,6 +155,7 @@ class Writer:
     def __init__(self, session, disc, way=Way()):       # noqa: B008 - it cannot be changed
         self.session, self.disc, self.profile, self.way = session, disc, disc["profile"], way
         self.formatting = False     # a DVD+RW is being prepared while it is written
+        self.laser_seconds = None   # how long the drive took to set its laser, the last time that it was asked to
 
     # -- before
 
@@ -230,14 +240,18 @@ class Writer:
 
     def calibrate(self):
         """Have the drive set its laser for this disc. If it does not do that when asked,
-        it does it by itself once it has to."""
+        it does it by itself once it has to. Returns False if the disc has no room left for
+        trying that."""
         if not self.way.calibrate:
-            return
+            return True
+        began = time.monotonic()
         r = self.session.insist(mmc.CALIBRATE, direction="none", timeout_ms=PATIENCE * 1000)
         used_up = r.asc == 0x73 and r.ascq in (0x01, 0x02, 0x10, 0x11)      # so it keeps the last result
         if not r.ok and r.sense_key == 0x03 and not used_up:
             raise DriveError(f"setting the laser failed: {r.why}")
         settle(self.session, "setting the laser", PATIENCE)
+        self.laser_seconds = time.monotonic() - began
+        return not used_up
 
     def _format(self):
         state = self.disc.get("background_format")
@@ -345,6 +359,20 @@ class Writer:
             return
         self._close((mmc.CLOSE_TRACK,), "closing the track", on_wait, self.disc.get("last_track") or 1)
         self._close((mmc.CLOSE_DISC_SHORT, mmc.CLOSE_DISC, mmc.CLOSE_SESSION), "closing the disc", on_wait)
+
+    def finish_open(self, on_wait=None):
+        """Close a disc that some program left open. Its last track may be closed already."""
+        if self.profile in IN_ONE_GO:
+            cdb, data = mmc.write_parameters(cd=self.profile in CDS)        # says that no more is coming
+            self.session.insist(cdb, direction="out", data=data)
+        self.flush(on_wait)
+        if self.profile == DVD_PLUS_RW:
+            self._close((mmc.STOP_FORMATTING,), "closing the disc", on_wait)
+        else:
+            with contextlib.suppress(DriveError):
+                self._close((mmc.CLOSE_TRACK,), "closing the track", on_wait, self.disc.get("last_track") or 1)
+        self._close((mmc.CLOSE_DISC_SHORT, mmc.CLOSE_DISC, mmc.CLOSE_SESSION) if self.profile in PLUS_R else
+                    (mmc.CLOSE_SESSION,), "closing the disc", on_wait)
 
     def _close(self, ways, what, on_wait, track=0):
         """Drives differ in what they call closing a disc, so try the ways in turn. Being

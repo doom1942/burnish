@@ -8,7 +8,22 @@ import contextlib
 import json
 import time
 
-from . import burn, drivers, forge, learn, mmc, rank, report, shared, strategies, switches, warmth, writer
+from . import (
+    burn,
+    drivers,
+    forge,
+    learn,
+    mmc,
+    pitdrive,
+    rank,
+    report,
+    shared,
+    signs,
+    strategies,
+    switches,
+    warmth,
+    writer,
+)
 from .drive import INTERRUPTED, DriveError
 from .output import disc_line, duration, finish, gb, minutes, new_record, take
 from .picture import COLUMNS
@@ -36,7 +51,11 @@ def cmd_tune(args, out):
         if forge.needs_erasing(disc):
             out.say("Erasing all of the disc first. That takes about as long as filling it.")
             disc = erase(out, session, True)
-        tune(args, out, drive, session, disc, bits)
+        tried = ()
+        if bits & switches.UNNAMED and signs.problem_with(disc) is None:        # first without burning anything
+            tried = pitdrive.tell_apart(out, drive, session, disc, args.out_dir)[0]["tries"]
+            disc = disc_to_write(session)
+        tune(args, out, drive, session, disc, bits, tried=tried)
     return 0
 
 
@@ -68,12 +87,13 @@ class Countdown:
         return max(0.0, self.whole - done) * pace
 
 
-def tune(args, out, drive, session, disc, bits, more=None):
-    """A test burn on a disc that is ready for it. `more` is what else to keep with the result. Returns
-    the record."""
+def tune(args, out, drive, session, disc, bits, more=None, tried=()):
+    """A test burn on a disc that is ready for it. `more` is what else to keep with the result, and `tried` is what
+    the switches of the drive did before it. Returns the record."""
     ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits)
     test = forge.Test(session, disc, drive.vendor, ways, out.say)
-    burning, counting = forge.seconds_to_burn(test.plan), forge.seconds_to_count(test.plan)
+    burning = forge.seconds_to_burn(test.plan, disc["profile"] in writer.ONCE)
+    counting = forge.seconds_to_count(test.plan)
     clock = Countdown(sum(burning) + counting * len(test.plan))
     out.say(f"Comparing {', '.join(way.name for way in ways)}\n"
             f"Burning {len(test.plan)} stripes on {gb(test.end)}, and then counting the errors in them. "
@@ -136,12 +156,18 @@ def tune(args, out, drive, session, disc, bits, more=None):
         raise DriveError("the test was stopped before there was enough to learn anything from it" if stopped else
                          "too few stripes could be burned to learn anything from them")
     record["verdict"] = record["learned"]["verdict"]
+    if bits & switches.UNNAMED:
+        found = signs.judge([*tried, *signs.of_test_burn(record)], switches.keys(bits & switches.UNNAMED))
+        record["signs"] = signs.remember(drive.name, found)
+        record["names"] = out.names = signs.names(drive.name)
     earlier = learn.all_tests(args.out_dir).get(learn.kind_of(drive.name, disc)) if disc["manufacturer_code"] else None
     if earlier:
         known = learn.work_out([*earlier, record])
         record["together"] = {k: known[k] for k in ("tests", "burns", "best", "verdict")}
     paths = report.save_tune(base, record)
     _say_learned(out, record["learned"], record.get("together"))
+    if record.get("signs"):
+        out.say("{title}. {reason}".format(**signs.verdict(record["signs"])))
     finish(out, record, paths)
     return record
 

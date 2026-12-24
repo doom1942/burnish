@@ -7,7 +7,7 @@ import html
 import json
 import math
 
-from . import VERSION, bench, files, learn, mmc
+from . import VERSION, bench, files, learn, mmc, signs, switches
 from .drive import DriveError
 from .info import layer_break
 from .output import sentence
@@ -611,6 +611,10 @@ def tune_page(record):
         more += (f"<p><b>Together with earlier ones, that is {learn.made_from(together)}: "
                  f"{html.escape(together['verdict']['title'])}.</b> {html.escape(together['verdict']['reason'])}</p>")
     more = f"<section><h2>Also</h2>{more}</section>" if more else ""
+    if record.get("signs"):
+        told = signs.verdict(record["signs"])
+        more += (f"<section><h2>The drive's hidden switches</h2><p><b>{html.escape(told['title'])}.</b> "
+                 f"{html.escape(told['reason'])}</p></section>")
     about = _about({**record, "disc": {**record["disc"], "blocks": end}})
     body = (f"{notice}{drawn}<section><h2>How each came out</h2>{rows}</section>{more}"
             f'<section><h2>Details</h2>{_table([*about, ("Stripes", len(record["stripes"]))])}</section>'
@@ -688,6 +692,56 @@ def check_page(record):
             '<section class="soft"><p style="max-width:70ch">The .json file next to this page also holds what the '
             "drive answered, without its serial number or anything from the disc.</p></section>")
     return _page("Drive check", record["summary"], body)
+
+
+def signs_page(record):
+    """What each burn switch made the drive do."""
+    rows = _by_switch(record["tries"])
+    times = [(name, [t["laser_s"] for t in tries if t["laser_s"] is not None and not t.get("first")])
+             for name, tries in rows]
+    drawn = _seconds_plot(times) if any(seconds for _name, seconds in times) else ""
+    table = _grid_table(["Switched on", "Time to set the laser", "Fastest speed offered"], (
+        (name, ", ".join(f"{s:.1f}" for s in seconds) + " s" if seconds else "Not measured",
+         ", ".join(dict.fromkeys(f"{max(t['speeds']):g}x" for t in tries if t["speeds"])) or "None")
+        for (name, tries), (_name, seconds) in zip(rows, times)))
+    notes = "".join(f"<p>{html.escape(text)}</p>" for text in record.get("notes", ()))
+    body = (f"{drawn}<section><h2>What the drive did</h2>{table}</section>"
+            + (f"<section><h2>Also</h2>{notes}</section>" if notes else "")
+            + f"<section><h2>Details</h2>{_table(_about(record))}</section>"
+            '<section class="soft"><p style="max-width:70ch">Nothing was burned for this. A drive sets its laser in an '
+            "area next to the data that is there for that, so the disc is still blank. HyperTuning works out how to "
+            "burn the disc first, which takes longer. OverSpeed offers a faster speed. Online HyperTuning only shows "
+            "during a burn. The first try is left out, because it also gets the drive going. A difference only counts "
+            "if the chance that it is luck is below 2%.</p></section>")
+    return _page(record["verdict"]["title"], record["verdict"]["reason"], body)
+
+
+def _by_switch(tries):
+    """The tries in rows: nothing on first, and then each switch."""
+    found = {}
+    for made in tries:
+        found.setdefault(switches.in_words(switches.named(made["switches"])), []).append(made)
+    return [(name[0].upper() + name[1:], found[name]) for name in found]
+
+
+def _seconds_plot(rows):
+    """A dot for each try, in a row for each switch."""
+    top, apart, left = axis_top(1.05 * max(s for _name, seconds in rows for s in seconds)), 38, 190
+    base, span = TOP + apart * len(rows), WIDTH - left - RIGHT
+    out = [f'<svg viewBox="0 0 {WIDTH} {base + 22}" role="img" aria-label="How long the drive took to set its laser">']
+    for n in range(5):
+        x = left + span * n / 4
+        out.append(f'<line class="grid" x1="{x:.1f}" x2="{x:.1f}" y1="{TOP}" y2="{base}"/>'
+                   f'<text x="{x:.1f}" y="{base + 17}" text-anchor="{"end" if n == 4 else "middle"}">'
+                   f'{num(top * n / 4)}{" seconds" if n == 4 else ""}</text>')
+    for n, (name, seconds) in enumerate(rows):
+        y, colour = TOP + apart * (n + 0.5), "var(--first)" if n else "var(--soft)"
+        out.append(f'<text x="{left - 14}" y="{y + 4:.1f}" text-anchor="end" style="font-size:13px">'
+                   f'{html.escape(name)}</text><g fill="{colour}" fill-opacity=".7">'
+                   + "".join(f'<circle cx="{left + s / top * span:.1f}" cy="{y:.1f}" r="5"/>' for s in seconds)
+                   + "</g>")
+    return ('<div class="chart"><header><h2>How long the drive took to set its laser</h2>'
+            f'<span class="soft">each dot is one try</span></header>{"".join(out)}</svg></div>')
 
 
 def compare_page(loaded):

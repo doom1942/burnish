@@ -204,7 +204,7 @@ class TestChoice(unittest.TestCase):
 
     def test_a_drive_that_does_not_list_its_speeds(self):
         choice = auto.Choice({**DISC, "write_speeds_kbps": []}, [self.burned(6.0, 50)])
-        self.assertEqual((choice.speeds, choice.switches(0x2E)), ([], (0, False)))
+        self.assertEqual((choice.speeds, choice.switches(0x02)), ([], (0, False)))
 
     def test_what_nobody_has_used_waits(self):
         """The first disc keeps to speeds that others have used. The next one can find out about another one."""
@@ -218,14 +218,15 @@ class TestChoice(unittest.TestCase):
         self.assertEqual(choose([], speeds=(16.0,)), [8.0, 6.0, 4.0], "this drive cannot do that")
 
     def test_the_switch(self):
-        def choose(*scores, available=0x2E):
+        on = switches.named(["a"])
+
+        def choose(*scores, bits=on):
             """What comes after discs with these scores, where a negative one had the switch on."""
             tests = [self.burned(6.0, abs(score), ["a"] if score < 0 else []) for score in scores]
-            return auto.Choice(DISC, tests).switches(available)
-        on = switches.named(["a"])
+            return auto.Choice(DISC, tests).switches(bits)
         self.assertEqual(choose(), (0, False))
         self.assertEqual(choose(60), (on, True))
-        self.assertEqual(choose(60, available=0x20), (0, False))
+        self.assertEqual(choose(60, bits=0), (0, False))
         self.assertEqual(choose(60, -30), (on, False))
         self.assertEqual(choose(60, -120), (0, False))
         self.assertEqual(choose(60, -30, -30, -30, -30, -30), (on, False))
@@ -358,7 +359,7 @@ class TestAutoBurns(Discs):
         self.assertEqual(titles[:2], ["A good start", "Your best one yet"])
         self.assertIn("burns best at 4x", record["auto"]["lesson"])
         self.assertIn("This goes by 2 earlier discs of the same kind.", out)
-        self.assertIn("switch A is on, because that was better so far", out)
+        self.assertIn("A hidden switch that is probably HyperTuning is on, because that was better so far", out)
         with connect() as session:
             self.assertEqual(switches.Switches(session).now, 0)
         # and what is known about it now
@@ -383,7 +384,7 @@ class TestAutoBurns(Discs):
         names = [e["event"] for e in events]
         self.assertEqual([names.count(n) for n in ("plan", "verdict", "error")], [1, 1, 0])
         plan = events[names.index("plan")]
-        self.assertEqual([s["key"] for s in plan["steps"]], ["write", "verify", "quality"])
+        self.assertEqual([s["key"] for s in plan["steps"]], ["switches", "write", "verify", "quality"])
         self.assertEqual((plan["number"], plan["before"], plan["last"]), (1, [], []))
         start = next(e for e in events if e["event"] == "start")
         checks = [e["check"] for e in events if e["event"] == "checked"]
@@ -510,6 +511,21 @@ class TestAutoBurns(Discs):
         with mock.patch.object(shared, "others", return_value=found):
             plan = auto.Plan(FAKE, about, ROOM)
         self.assertEqual(plan.parts(), [(0, 2770, 2.0)])
+
+    def test_somebody_who_knows_better(self):
+        """A switch that is always on, or never, whatever the discs have shown."""
+        def burn(*args):
+            self.new_disc(FAKE_LASER="a")
+            code, out, _err = self.auto(*args)
+            self.assertEqual(code, 0)
+            return {h & 16 for h in self.how()}, out
+        on, out = burn("--switches", "hypertuning")
+        self.assertEqual(on, {16})
+        self.assertIn("It has switch A on, because you chose that.", out)
+        self.assertEqual(burn("--without", "a")[0], {0})        # it was better with it, but still
+        self.assertEqual(burn()[0], {16})
+        self.new_disc(FAKE_MAKER="lg")
+        self.assertIn("no burn switches", self.auto("--switches", "a")[2])
 
     def test_it_needs_a_yes(self):
         self.put_in("dvd+r")

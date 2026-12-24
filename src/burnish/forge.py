@@ -117,14 +117,15 @@ def layout(stripes, end):
     return [[round(start / end, 4), round((start + sectors) / end, 4), way] for start, sectors, way in stripes]
 
 
-def seconds_to_burn(stripes):
+def seconds_to_burn(stripes, afresh=False):
     """Roughly how long each of them takes. A fast speed is only reached further out, and the
-    drive needs a moment around each stripe, more for a switch, and most to set its laser."""
+    drive needs a moment around each stripe, more for a switch, and most to set its laser. `afresh` is
+    whether it looks at the disc again for every switch."""
     out, tuned, bits = [], set(), 0
     for s in stripes:
         average = s.way.x if s.way.x <= 4 else (s.way.x + 4) / 2
         out.append(s.sectors / KIND.sectors_1x / average + 6 + (0 if s.way.x in tuned else 20)
-                   + (12 if s.way.switches != bits else 0))
+                   + ((35 if afresh else 12) if s.way.switches != bits else 0))
         tuned.add(s.way.x)
         bits = s.way.switches
     return out
@@ -213,6 +214,7 @@ class Test:
         self.notes = []
         self.failed = None              # the way, as a number, that the burn broke down with
         self.stuck = False              # the switches of the drive cannot be changed any more
+        self.fresh = False              # the laser was set anew for the next stripe, because of a switch
         self.tuned = set()              # speeds that the drive has set its laser at
         self.closed = False
         self.counter = Counter(session, maker)
@@ -263,7 +265,8 @@ class Test:
             start, left = self.writer.goes_on_at()
             if left < stripe.sectors:
                 raise DriveError("the disc is full")
-        going, number = writer.Burn(start), self.ways.index(way)
+        going, number, anew = writer.Burn(start), self.ways.index(way), self.fresh
+        self.fresh, before = False, drive.stops()
         try:
             self.writer.write(start + stripe.sectors, source, going,
                               on_batch=show and (lambda now, _new: show((now.written - start) / stripe.sectors)))
@@ -271,11 +274,13 @@ class Test:
         except DriveError:
             self.failed = number
             raise
-        stats = writer.stats_of(going, "dvd")
+        stats, after = writer.stats_of(going, "dvd"), drive.stops()
         self.stripes.append({
             "way": number, "start": start, "sectors": stripe.sectors,
             "real_x": stats.get("average", {}).get("x"), "ready_s": stats["ready_s"],
-            "pauses": stats["pauses"], "lowest_buffer_pct": stats["lowest_buffer_pct"]})
+            "pauses": stats["pauses"], "lowest_buffer_pct": stats["lowest_buffer_pct"],
+            **({"laser_s": round(self.writer.laser_seconds, 1)} if anew and self.writer.laser_seconds else {}),
+            **({} if after is None else {"stops": after - before if before and after >= before else after})})
 
     def _switch(self, drive, way):
         """Change the drive's switches between two stripes. It may look at the disc afresh over
@@ -290,7 +295,12 @@ class Test:
             self.note(f"The drive will not change its switches part-way through this disc ({e}), so the rest is "
                       "burned without them.")
             self.stuck, way = True, way._replace(switches=0)
+        if self.disc["profile"] in writer.ONCE and not self.stuck:
+            # HyperTuning works something out about these when they go in, so as if this one just had
+            writer.look_afresh(self.session)
+            drive.keep(way.switches)
         self.writer.prepare_steps(way.kbps)
+        self.fresh = True
         return way
 
     def count(self, on_result=lambda stripe: None):

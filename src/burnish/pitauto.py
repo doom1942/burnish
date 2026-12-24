@@ -26,7 +26,7 @@ def cmd_auto(args, out):
         args.out_dir = args.out_dir or learn.folder()
         args.what = [*filter(None, [args.device]), *args.what]
         rest = {"speed": burn.AUTO, "compare": True, "after": "quick", "copies": args.copies, "simulate": False,
-                "careful": False, "switches": 0, "book_type": None, "layer_break": None, "calibrate": True,
+                "careful": False, "book_type": None, "layer_break": None, "calibrate": True,
                 "underrun_protection": True, "tool": None, "cdrecord_dev": None}
         return cmd_burn(argparse.Namespace(**{**vars(args), **rest}), out)
     confirm(args, "replaces what is on the disc")

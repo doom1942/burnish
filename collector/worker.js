@@ -21,7 +21,7 @@ const LONGEST = 16_000;                 // bytes of one result. The longest real
 const WAITING = 20_000;                 // results that can wait
 const AN_HOUR = 40;                     // results from one address in an hour
 const AT_ONCE = 200;                    // that the workflow gets in one go
-const TESTS = new Set(["disc", "tune", "warmth", "check"]);
+const TESTS = new Set(["disc", "tune", "warmth", "check", "drive"]);
 const GITHUB = "https://token.actions.githubusercontent.com";
 const FOR = "burnish-collector";
 

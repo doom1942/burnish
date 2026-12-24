@@ -17,8 +17,8 @@ Other discs are burned in one go, so each of them can only have one speed. One d
 better than the next whatever it was burned at, so it would take a lot of them to tell two speeds
 apart. There it takes a test burn, or what others have found.
 
-The hidden switch that is probably HyperTuning only does something when a burn starts, so it is
-tried on every other disc in the same way.
+HyperTuning only does something when a burn starts, so it is tried on every other disc in the same
+way. Which of the drive's hidden switches that is comes out with the first blank disc (signs.py).
 
 None of this needs anything but counting. What counts as better is what the drive says about
 the errors on the disc.
@@ -32,7 +32,7 @@ import random
 import re
 import time
 
-from . import careful, forge, learn, mmc, shared, switches, warmth, writer
+from . import careful, forge, learn, mmc, shared, signs, switches, warmth, writer
 from .drive import DriveError
 
 MB = 512                        # sectors
@@ -48,7 +48,7 @@ MOST = 10                       # earlier discs to go by
 NEARLY = 0.15                   # how far a speed can be from what others have found, as the logarithm of the errors
 ROUGHLY = 0.3                   # and from what they have found with another firmware
 ENOUGH = 4                      # discs of others that save trying everything on the first one
-TRIED = switches.named(["a"])   # the only switch with a hint that it does any good
+TO_TELL_APART = 5                # minutes that it takes to find out which switch is which
 AGAIN = 4                       # discs until something that seemed worse gets another chance
 UNSURE = 0.4                    # standard errors within which it does
 WARM_FOR = 20                   # minutes that a drive stays warm after a burn
@@ -139,9 +139,8 @@ class Choice:
 
     # -- switches
 
-    def switches(self, available):
-        """Which switches of the drive to have on, and whether that is only a try."""
-        bits = available & TRIED
+    def switches(self, bits):
+        """Whether to have this switch of the drive on, and whether that is only a try."""
         if not bits or not self.tests or not self.speeds:
             return 0, False                 # the first disc is what the next one is compared with
         used = [self._had(test, bits) for test in self.tests]
@@ -441,12 +440,19 @@ def discs(where=None):
 class Plan:
     """How Auto goes about a disc, before it starts."""
 
-    def __init__(self, drive_name, disc, sectors, available=0):
+    def __init__(self, drive_name, disc, sectors, available=0, always=0, never=0):
+        """`always` and `never` are switches that somebody wants on or off, whatever the discs have shown."""
         self.before, self.sectors = earlier(drive_name, disc), sectors
         self.counts = learn.reports_errors(drive_name)
         self.others = Others(shared.others(drive_name, disc))
         self.look_at(disc)
-        self.bits, self.new_switch = self.choice.switches(available)
+        # HyperTuning is the only switch with a hint that it does any good
+        self.tuner = signs.tuner(drive_name, available)
+        self.is_sure = "HyperTuning" in signs.names(drive_name).values()
+        self.always = always
+        self.bits, self.new_switch = self.choice.switches(self.tuner & ~(always | never))
+        self.bits |= always
+        self.to_find_out = signs.to_find_out(drive_name, disc, available)
 
     def look_at(self, disc):
         """Go by what the drive says about the disc now. That can change once it is erased, or with a
@@ -478,11 +484,14 @@ class Plan:
         elif self.choice.speeds:
             x, _kbps, new = self.choice.one(self.sectors, self.bits)
             said.append(f"It is burned at {x:g}x" + (", because the last one came out badly." if new else "."))
+        name = "HyperTuning" if self.is_sure else "a hidden switch that is probably HyperTuning"
+        found = self.bits & ~self.always
         if self.new_switch:
-            said.append("It also tries " + ("the drive's hidden switch A, which is probably HyperTuning."
-                                            if self.bits else "it again without the drive's hidden switch A."))
-        elif self.bits:
-            said.append("The drive's hidden switch A is on, because that was better so far.")
+            said.append(f"It also tries {name}." if found else f"It also tries going without {name} again.")
+        elif found:
+            said.append(f"{name[0].upper()}{name[1:]} is on, because that was better so far.")
+        if self.always:
+            said.append(f"It has {switches.in_words(self.always)}, because you chose that.")
         return " ".join(said)
 
 

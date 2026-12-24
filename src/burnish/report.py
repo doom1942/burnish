@@ -10,7 +10,7 @@ import json
 import os
 import time
 
-from . import VERSION, bench, mmc, pages
+from . import VERSION, bench, mmc, pages, switches
 from .drive import DriveError
 from .scan import KINDS, Scan, grade_of, jitter_stats, statistics_of, trouble_spots
 
@@ -140,7 +140,7 @@ def _write_both(paths, record, page):
     with open(paths["json"], "w", encoding="utf-8") as f:
         json.dump(record, f, indent=2)
     with open(paths["html"], "w", encoding="utf-8") as f:
-        f.write(page)
+        f.write(switches.translate(page, record.get("names")))
     return paths
 
 
@@ -157,6 +157,11 @@ def save_tune(base, record):
 def save_warmth(base, record):
     """Write a test of warming up as .json and .html. Returns the paths."""
     return _write_both({"json": base + ".json", "html": base + ".html"}, record, pages.warmth_page(record))
+
+
+def save_signs(base, record):
+    """Write what trying the burn switches showed, as .json and .html. Returns the paths."""
+    return _write_both({"json": base + ".json", "html": base + ".html"}, record, pages.signs_page(record))
 
 
 def _load_old(path):
@@ -202,7 +207,7 @@ def load(path):
         if isinstance(after, dict):                     # version 0.7.0 could only do one thing after a burn
             title, _, reason = after["summary"].partition(". ")
             record["after"] = [{**after, "title": title, "reason": reason}]
-        if record["test"] in ("check", "tune", "warmth"):
+        if record["test"] in ("check", "tune", "warmth", "settings"):
             return record, None
         rows = []
         if record.get("csv"):

@@ -249,6 +249,11 @@ def tables(data, day):
          *(_works(d["works"].get(n)) for n in names),
          "" if not d["warm_up"] else "helps" if d["warm_up"]["helps"] else "does not help", d["checks"])
         for d in data["drives"]))
+    told = [d for d in data["drives"] if "switches" in d]
+    settings = _table(("Drive", "Made by", "Burns", "Buffer", "Burn switches", "Settings that nobody knows yet"), (
+        (d["drive"], d["made_by"], ", ".join(d["burns"]), f"{d['buffer_kb']:,} KB" if d["buffer_kb"] else "",
+         ", ".join(_switch(key, d["signs"].get(key)) for key in d["switches"]), ", ".join(d["not_known"]))
+        for d in told))
     return f"""# What people have found with Burnish
 
 {data["results"]:,} {"result" if data["results"] == 1 else "results"}, the last one from {day}. Burnish fetches
@@ -272,7 +277,25 @@ from different drives cannot be compared, because every drive counts in its own 
 ## Drives
 
 {drives if data["drives"] else "Nobody has shared a drive check yet."}
+
+## What the drives say about themselves
+
+{settings if told else "Nobody has shared this yet."}
+
+Some drives have settings that their maker never explained. The last column says where they are. If you find out what
+one of them does, [say so]({shared.HOME}/issues/new/choose), and Burnish can learn to use it.
 """
+
+
+def _switch(key, sign):
+    """A burn switch of a drive: what it has shown to be, or else what it is called."""
+    if sign:
+        return f"{switches.FEATURES[sign['is']].name} ({key}, {_drives(sign['drives'])})"
+    return next(s.name for s in switches.SWITCHES if s.key == key)
+
+
+def _drives(count):
+    return "1 drive" if count == 1 else f"{count:,} drives"
 
 
 def _speed(b):
