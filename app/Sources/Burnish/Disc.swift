@@ -236,6 +236,7 @@ struct DiscReading: View, Equatable {
         let radius: Double, x0: Double, y0: Double
         let unit: Double                // how high one point of the error score is
         let curves: [[CGPoint]]         // the lines, in the order of `reading.lines`
+        let inked: [CGPoint]            // where they go between those points too, to keep words clear of them
 
         init(_ reading: DiscReading, _ pen: Pen, _ size: CGSize) {
             self.reading = reading
@@ -244,9 +245,17 @@ struct DiscReading: View, Equatable {
             let x0 = Double(size.width) / 2, y0 = Double(size.height) / 2
             let highest = reading.lines.flatMap(\.points).map(\.score).max() ?? 0
             let unit = min(1.4 * radius / 470, 0.6 * radius / max(highest, 1))
-            curves = reading.lines.map { line in
+            let curves = reading.lines.map { line in
                 line.points.map { CGPoint(x: x0 + Place.radius($0.place) * radius, y: y0 - $0.score * unit) }
             }
+            inked = curves.flatMap { curve in
+                zip(curve, curve.dropFirst()).flatMap { one, next in
+                    stride(from: 0.0, through: 1.0, by: 0.1).map { t in
+                        CGPoint(x: Double(one.x) + t * Double(next.x - one.x), y: Double(one.y) + t * t * (3 - 2 * t) * Double(next.y - one.y))
+                    }
+                }
+            }
+            self.curves = curves
             self.radius = radius
             self.x0 = x0
             self.y0 = y0
@@ -371,7 +380,7 @@ struct DiscReading: View, Equatable {
                 let left = spot.2 == .left ? spot.0 : spot.2 == .middle ? spot.0 - width / 2 : spot.0 - width
                 let box = CGRect(x: left - 3, y: spot.1 - 9, width: width + 6, height: 18)
                 var cost = n
-                cost += 10 * curves.joined().filter { box.insetBy(dx: 0, dy: -3).contains($0) }.count
+                cost += min(90, 5 * inked.filter { box.insetBy(dx: 0, dy: -3).contains($0) }.count)
                 cost += 100 * written.filter { $0.intersects(box) }.count
                 let corners = [box.minX, box.maxX].flatMap { x in [box.minY, box.maxY].map { CGPoint(x: x, y: $0) } }
                 cost += 50 * corners.filter { hypot(Double($0.x) - x0, Double($0.y) - y0) > edge }.count

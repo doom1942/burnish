@@ -85,6 +85,7 @@ struct DiscWindow: View {
         .foregroundColor(look.ink)
         .dropDestination(for: URL.self) { urls, _ in model.putOnDisc(urls) } isTargeted: { isTarget = $0 }
         .toolbar {
+            ToolbarItem(placement: .principal) { Spacer() }             // so that the button is at the far end
             ToolbarItem(placement: .primaryAction) {
                 Button(action: turn) {
                     Label(model.showsAll ? "Back to the disc" : "All discs", systemImage: model.showsAll ? "chevron.left" : "clock")
@@ -323,15 +324,16 @@ private struct AllDiscs: View {
     @Environment(\.colorScheme) private var scheme
     let look: Look
 
-    private static let apart: CGFloat = 148, size: CGFloat = 84
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("All discs").font(.system(size: 38, weight: .semibold)).tracking(-0.8).accessibilityAddTraits(.isHeader)
             Text(model.discs.isEmpty ? "Every disc that you burn or check ends up here, so that you can see them get better."
                  : "The lower a disc is, the fewer errors it has. Click on one to look at it.")
                 .font(.system(size: 16)).foregroundColor(look.muted)
-            GeometryReader { space in shelf(Double(space.size.height)) }
+            GeometryReader { space in
+                // With only a few of them they are larger
+                shelf(Double(space.size.height), apart: min(230, max(148, space.size.width / CGFloat(max(model.discs.count, 5)))))
+            }
         }
         .padding(EdgeInsets(top: 72, leading: 44, bottom: 24, trailing: 0))
     }
@@ -342,23 +344,35 @@ private struct AllDiscs: View {
         return 60 + (1 - score / top) * (height - 160)
     }
 
-    private func shelf(_ tall: Double) -> some View {
-        let discs = Array(model.discs.enumerated()), limit = height(100, in: tall)
+    private func shelf(_ tall: Double, apart: CGFloat) -> some View {
+        let discs = Array(model.discs.enumerated()), limit = height(100, in: tall), size = 0.57 * apart
         return ScrollViewReader { scroller in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(discs, id: \.offset) { n, disc in
                         ZStack(alignment: .topLeading) {
-                            Drawing { pen, size in lines(n, tall, pen, size) }
-                            Button { model.old = disc } label: { cell(disc) }
+                            Drawing { pen, room in lines(n, tall, pen, room) }
+                            Button { model.old = disc } label: { cell(disc, size, apart) }
                                 .buttonStyle(.plain)
-                                .offset(y: height(disc.score.double ?? 0, in: tall) - Self.size / 2)
+                                .offset(y: height(disc.score.double ?? 0, in: tall) - size / 2)
                         }
-                        .frame(width: Self.apart, height: tall)
+                        .frame(width: apart, height: tall)
                     }
                 }
             }
             .onAppear { scroller.scrollTo(discs.count - 1, anchor: .trailing) }
+        }
+        .background(alignment: .top) {
+            if !discs.isEmpty {
+                Drawing { pen, room in
+                    var line = Path()
+                    line.move(to: CGPoint(x: 0, y: 1))
+                    line.addLine(to: CGPoint(x: room.width, y: 1))
+                    pen.stroke(line, look.muted.opacity(0.7), width: 1, dash: [4, 4])
+                }
+                .frame(height: 2)
+                .offset(y: limit - 1)
+            }
         }
         .overlay(alignment: .topTrailing) {
             if !discs.isEmpty {
@@ -370,16 +384,16 @@ private struct AllDiscs: View {
         }
     }
 
-    private func cell(_ disc: JSON) -> some View {
+    private func cell(_ disc: JSON, _ size: CGFloat, _ apart: CGFloat) -> some View {
         let colours = Look(Medium(disc.disc.string), isDark: scheme == .dark), name = disc.name.string ?? ""
         let score = Int((disc.score.double ?? 0).rounded())
         return VStack(spacing: 3) {
-            DiscPicture(face: face(disc), look: colours).equatable().frame(width: Self.size, height: Self.size)
+            DiscPicture(face: face(disc), look: colours).equatable().frame(width: size, height: size)
             Text("\(score)").font(.system(size: 17, weight: .semibold)).monospacedDigit().padding(.top, 5)
             Text(name).font(.system(size: 13)).foregroundColor(look.muted).lineLimit(1).truncationMode(.middle)
-                .frame(width: Self.apart - 14)
+                .frame(width: apart - 14)
         }
-        .frame(width: Self.apart)
+        .frame(width: apart)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), error score \(score)")
@@ -396,14 +410,9 @@ private struct AllDiscs: View {
         return face
     }
 
-    /// The limit, and the way from the disc before it and to the one after it, if they are of the same kind.
-    private func lines(_ n: Int, _ tall: Double, _ pen: Pen, _ size: CGSize) {
-        let width = Double(size.width), half = width / 2
-        var limit = Path()
-        limit.move(to: CGPoint(x: 0, y: height(100, in: tall)))
-        limit.addLine(to: CGPoint(x: width, y: height(100, in: tall)))
-        pen.stroke(limit, look.muted.opacity(0.7), width: 1, dash: [4, 4])
-
+    /// The way from the disc before it and to the one after it, if they are of the same kind.
+    private func lines(_ n: Int, _ tall: Double, _ pen: Pen, _ room: CGSize) {
+        let width = Double(room.width), half = width / 2
         func place(_ n: Int, _ x: Double) -> CGPoint {
             CGPoint(x: x, y: height(model.discs[n].score.double ?? 0, in: tall))
         }

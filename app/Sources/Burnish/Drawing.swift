@@ -25,6 +25,7 @@ struct Drawing: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             guard let context = NSGraphicsContext.current?.cgContext else { return }
+            context.clip(to: bounds)                                    // from macOS 14 on, that is up to each view
             paint?(Pen(context: context), bounds.size)
         }
     }

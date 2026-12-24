@@ -456,18 +456,29 @@ extension AppModel {
             page.face.rings.append(DiscFace.Ring(from: start / whole, to: until / whole, shade: .score(score)))
         }
         if !points.isEmpty { page.lines = [DiscLine(name: "", points: points)] }
-        let text = shown.stage == "close" ? "closing the disc" : shown.stage == "count" ? "counting the errors" : "burning here"
+        let speed = shown.stretches.last?.next_x.double ?? shown.start.requested_x.double
+        let burning = speed.map { "burning here at \($0.short)x" } ?? "burning here"
+        let text = shown.stage == "close" ? "closing the disc" : shown.stage == "count" ? "counting the errors" : burning
         page.mark = DiscMark(place: page.face.burned, text: text)
     }
 
     /// Draws the errors that a scan found on the disc. It has a score for each of so many equal parts.
     private func errors(_ page: inout Page, _ parts: [Double?], sectors: Int, name: String) {
         let share = Double(sectors) / Double(max(page.sectors, 1)) / Double(max(parts.count, 1))
-        var points: [DiscLine.Point] = []
         for (n, score) in parts.enumerated() {
             guard let score else { continue }
-            points.append(DiscLine.Point(place: (Double(n) + 0.5) * share, score: score))
             page.face.rings.append(DiscFace.Ring(from: Double(n) * share, to: Double(n + 1) * share, shade: .score(score)))
+        }
+        // As a line it is a little smoother than it was measured. With little on the disc, all of it would be a scribble
+        let step = min(8, max(1, Int((0.6 / max(share * Double(parts.count), 0.01)).rounded(.up))))
+        let means = stride(from: 0, to: parts.count, by: step).compactMap { start -> (place: Double, score: Double)? in
+            let found = parts[start..<min(start + step, parts.count)].compactMap { $0 }
+            guard !found.isEmpty else { return nil }
+            return (place: (Double(start) + Double(step) / 2) * share, score: found.reduce(0, +) / Double(found.count))
+        }
+        let points = means.enumerated().map { n, mean -> DiscLine.Point in
+            let around = means[max(0, n - 1)...min(means.count - 1, n + 1)].map(\.score)
+            return DiscLine.Point(place: mean.place, score: (mean.score + around.reduce(0, +)) / Double(around.count + 1))
         }
         if !points.isEmpty { page.lines.append(DiscLine(name: name, points: points)) }
     }

@@ -84,6 +84,7 @@ enum DiscTour {
         failures += await see("It is the same")
         await Tour.picture("a3 compared", folder)
         failures += press("Done")
+        failures += await see("How good is it?")
         failures += press("Copy to a new disc")
         _ = await Tour.wait(seconds: 180) { model.running == nil }
         failures += await see("Copy of a disc")             // the next one is blank, and the copy can go on it
