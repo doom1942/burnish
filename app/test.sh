@@ -61,7 +61,7 @@ cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
 # The drive check, the test burn and the burn that was scanned were shared. Nothing else says anything to others
-ls build/tour/sent
+grep -ho '"test": "[a-z]*"' build/tour/sent/*.json
 test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 3
 
 # Auto: a DVD-RW to get to know the drive with, and then one blank DVD+R after the other

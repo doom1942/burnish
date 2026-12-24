@@ -25,8 +25,7 @@ class Inbox(http.server.BaseHTTPRequestHandler):
         self.send_response(self.server.answer or (400 if shared.problem_with(about) else 202))
         self.end_headers()
         if self.server.folder and not shared.problem_with(about):
-            name = f"{len(self.server.got):03} {data['test']}.json"
-            Path(self.server.folder, name).write_text(json.dumps(data), "utf-8")
+            Path(self.server.folder, f"{len(self.server.got):03}.json").write_text(json.dumps(data), "utf-8")
 
     def log_message(self, *args):
         pass

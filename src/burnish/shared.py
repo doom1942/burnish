@@ -374,7 +374,7 @@ def problem_with(data):
         about = {"burnish", "test", "date", "drive"} | ({"disc", "code"} if data["test"] != "check" or "disc" in data
                                                         else set())
         _expect(set(data) == fields | about, "what is in it")
-        _text(data["burnish"], "burnish", 12, r"\d+\.\d+\.\d+")
+        _text(data["burnish"], "burnish", 12, r"\d{1,3}\.\d{1,3}\.\d{1,3}")
         _text(data["date"], "date", 10, r"20\d\d-[01]\d-[0-3]\d")
         _expect(data["date"] <= time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400)), "date")
         _text(data["drive"], "drive", 30)
