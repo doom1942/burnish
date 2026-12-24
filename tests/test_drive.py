@@ -290,6 +290,19 @@ class TestTellingApart(test_forge.Small):
         self.assertNotIn("switch", plan["text"])
 
 
+    def test_a_burn_goes_on_if_that_goes_wrong(self):
+        self.put_in("dvd+r")
+        with mock.patch.multiple(auto, SHORTEST=4096), \
+                mock.patch.object(signs.Trial, "run", side_effect=drive.DriveError("the laser would not have it")):
+            code, out, err = self.cli("auto", self.image, "--yes", "--no-warm-up", "--out-dir", self.folder)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("could not be found out: the laser would not have it. It goes on without that.", out)
+        with open(self.disc, "rb") as f:
+            self.assertEqual(f.read(self.SIZE), self.content)
+        self.assertIn("went wrong: the laser would not have it", signs.known(DRIVE)["a"]["why"])
+        self.assertFalse(signs.to_find_out(DRIVE, {"profile": 0x1B, "disc_status": "blank"}, 0x2E), "once is enough")
+
+
 class TestSoFar(test_forge.Small):
     """What Burnish has found out about a drive until now."""
 

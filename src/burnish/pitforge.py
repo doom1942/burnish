@@ -53,7 +53,7 @@ def cmd_tune(args, out):
             disc = erase(out, session, True)
         tried = ()
         if bits & switches.UNNAMED and signs.problem_with(disc) is None:        # first without burning anything
-            tried = pitdrive.tell_apart(out, drive, session, disc, args.out_dir)[0]["tries"]
+            tried = pitdrive.tell_apart_first(out, drive, session, disc, args.out_dir)
             disc = disc_to_write(session)
         tune(args, out, drive, session, disc, bits, tried=tried)
     return 0

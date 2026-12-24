@@ -48,6 +48,19 @@ def tell_apart(out, drive, session, disc, out_dir=None):
     return record, paths
 
 
+def tell_apart_first(out, drive, session, disc, out_dir=None):
+    """The same as the first step of something else, which goes on if this goes wrong. Returns the tries."""
+    try:
+        return tell_apart(out, drive, session, disc, out_dir)[0]["tries"]
+    except DriveError as e:
+        out.end_progress()
+        out.say(f"What the switches do could not be found out: {e}. It goes on without that.")
+        unnamed = switches.keys(switches.Switches(session).available & switches.UNNAMED)
+        signs.remember(drive.name, {key: {"is": None, "why": f"Finding out what it is went wrong: {e}."}
+                                    for key in unnamed})        # so that the next disc is not held up by it too
+        return []
+
+
 # --------------------------------------------------------------------------
 # everything about the drive
 
