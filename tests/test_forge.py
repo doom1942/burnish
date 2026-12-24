@@ -549,7 +549,7 @@ class TestTestBurns(Small):
         kinds = json.loads(self.cli("learned", "--json")[1])
         self.assertEqual([(k["disc"], k["best"]["x"], k["tests"]) for k in kinds], [("DVD+R", 4.0, 2)])
         self.new_disc()
-        self.assertIn("Test burns of this kind of disc: Burns best at 4x", self.cli("info")[1])
+        self.assertIn("Your own discs of this kind: Burns best at 4x", self.cli("info")[1])
         told = self.events("info", "--shared")[1][-1]
         self.assertEqual(told["known"]["best"]["x"], 4.0)
         self.assertEqual([s["key"] for s in told["info"]["switches"]], ["smartburn-off", "a", "b", "c"])

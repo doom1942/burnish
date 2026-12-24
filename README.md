@@ -112,7 +112,8 @@ view. The tools are in three parts, and all of them also run from the
 
 - [Burning](docs/burning.md): the easy way, every setting, and how to get a good disc
 - [Tuning](docs/tuning.md): how Auto learns, test burns, recipes, warming up, and hidden switches
-- [The disc database](docs/database.md): what is shared, and what Burnish does with it
+- [The disc database](docs/database.md): what everyone's discs have shown, what is shared, and how
+  the best way is found
 - [What the results mean](docs/results.md), and how discs are graded
 - [Drives](docs/drives.md) that should work, and what has been tried
 - [Troubleshooting](docs/troubleshooting.md)
@@ -121,10 +122,10 @@ view. The tools are in three parts, and all of them also run from the
 
 ## Taking part
 
-What you find out helps everyone with the same drive or the same discs. After a burn, choose
-**Share what it found**. The form that opens is already filled in, and
-[a program does the rest](docs/database.md). A drive check is just as useful, and only takes two
-minutes.
+Your discs can help everyone with the same drive, and theirs can help you. Burnish asks once whether
+it may [share your results](docs/database.md) automatically. They say how a kind of disc was burned in
+your drive and how good it is, but not what is on it or who you are. A drive check is just as useful,
+and only takes two minutes.
 
 Code is welcome too. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md)
 for anything that should stay private.

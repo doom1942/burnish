@@ -117,14 +117,18 @@ errors. `--untested` does without. `warmth` has `--rest` and `--minutes` for oth
 [What it is](database.md).
 
 ```sh
-burnish share result.json                         # a link that shares a saved result
 burnish database --update                         # fetch the latest, and show it
 burnish database OPTODISC                         # only what has this in it
+burnish sharing on                                # share every result from now on, or off
+burnish sharing now                               # send what others do not have yet
+burnish share result.json --send                  # share only this one
 ```
 
-`share` sends nothing. It prints what would be shared, and a link to a form with that in it.
 `database` only goes online with `--update`, or with `--update-if-old`, which looks at most once
-a day. `burn` and `info` go by the copy on your Mac.
+a day. `burn` and `info` go by the copy on your Mac. The command line never sends anything by itself.
+It takes `sharing now`, which only does something after `sharing on`. The app has the same setting.
+Without `--send`, `share` only prints what would be shared, and a link to a form on GitHub with that
+in it.
 
 ## Write strategies of a Plextor
 

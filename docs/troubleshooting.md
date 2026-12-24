@@ -92,8 +92,8 @@ old app in the Trash.
 
 That is what it is for: it burns each part of a disc at the speed that left the fewest errors so
 far, or at one that is worth a try. To choose yourself, use **Burn by hand** in the advanced view. That
-offers the best speed that is known, from your own burns or from those that [others have shared](database.md),
-and keeps to any other one that you choose.
+offers the best way that is known, lists [what has worked for others](database.md), and keeps to
+any speed that you choose.
 
 ## "The database could not be fetched"
 

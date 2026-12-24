@@ -62,11 +62,13 @@ Burnish cannot burn music CDs, or CDs with more than one track, yet.
 
 ## Burn by hand
 
-**Burn by hand** in the advanced view lets you choose everything yourself.
+**Burn by hand** in the advanced view lets you choose everything yourself. If others have burned the
+same kind of disc in the same drive, it lists [what has worked for them](database.md) first, with how
+often it was used and how good those discs are. Click on one of them to burn like that.
 
 | Setting | |
 |---|---|
-| Speed | The fastest it may go. Burnish offers what the drive says it can do with this disc, and what [test burns](tuning.md) found best. On a DVD+R or DVD+RW, you can also write [a recipe](tuning.md#recipes) with a speed for each part |
+| Speed | The fastest it may go. Burnish offers what the drive says it can do with this disc, and what is known to be best. On a DVD+R or DVD+RW, you can also write [a recipe](tuning.md#recipes) with a speed for each part |
 | Copies | One disc after the other. The drive opens after each, and the next one starts by itself once a blank disc is in. A disc with something on it is never touched |
 | Warm the drive up first | Keeps the drive busy for ten minutes before it burns, without writing anything. [Some drives burn better that way](tuning.md#warming-up) |
 | Check itself on the way | Counts errors every 400 MB, and goes on slower if there are too many. For DVD+R and DVD+RW. [More about it](tuning.md#burns-that-check-themselves) |

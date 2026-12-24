@@ -367,8 +367,9 @@ def cmd_sharing(args, out):
     sent = shared.send_all() if args.what in ("on", "now") else 0
     on, there = shared.settings()["on"], bool(shared.collector())
     out.event("sharing", on=on, possible=there, sent=sent)
-    out.hint("Every result is shared by itself, so that everyone's first disc of a kind is a good one. What you burned "
-             "and who you are is never in it. To stop that: burnish sharing off" if on else
+    out.hint("Every result is shared, so that everyone's first disc of a kind is a good one. What you burned and who "
+             "you are is never in it. The app sends them by itself, and here it takes: burnish sharing now\n"
+             "To stop that: burnish sharing off" if on else
              "Nothing is shared by itself. To have every result shared: burnish sharing on")
     if on and not there:
         out.hint("There is nowhere to send them yet. Look for that with: burnish database --update")

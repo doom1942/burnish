@@ -7,7 +7,8 @@ Help > Report This Drive. It fills in the form for you, and a program adds it to
 [the disc database](docs/database.md). Drives that do not work are as useful to know about as
 those that do.
 
-**Share what you find.** After a burn, choose Share what it found.
+**Share what you find.** Say yes when Burnish asks, or turn on Share Results Automatically in the
+Burnish menu.
 
 **Report a problem** with Help > Report a Problem.
 

@@ -521,6 +521,17 @@ class TestSharing(WithDisc):
             shared.link_for(path)
 
 
+class TestCollector(unittest.TestCase):
+    def test_without_cloudflare(self):
+        """collector.test.mjs has the tests. They need SQLite, which Node has had since 22.13."""
+        node = shutil.which("node")
+        version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout if node else "v0.0"
+        if [int(n) for n in version.strip()[1:].split(".")[:2]] < [22, 13]:
+            self.skipTest("there is no Node 22.13 or later")
+        done = subprocess.run([node, "--test", HERE / "collector.test.mjs"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
 class TestSending(WithDisc):
     """What goes out by itself once someone has agreed to it."""
 

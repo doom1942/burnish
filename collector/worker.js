@@ -13,17 +13,21 @@
  *
  * It does not decide what is a good result. shared.py does, once the workflow has fetched it. Nothing here says who
  * sent something: addresses are only counted, in memory, for an hour.
+ *
+ * Cloudflare only takes this file if nothing but the handler and the class is exported from it.
  */
 
-export const LONGEST = 16_000;          // bytes of one result. The longest real ones have about 4,000
-export const WAITING = 20_000;          // results that can wait
-export const AN_HOUR = 40;              // results from one address in an hour
-const AT_ONCE = 500;                    // that the workflow gets in one go
+const LONGEST = 16_000;                 // bytes of one result. The longest real ones have about 4,000
+const WAITING = 20_000;                 // results that can wait
+const AN_HOUR = 40;                     // results from one address in an hour
+const AT_ONCE = 200;                    // that the workflow gets in one go
 const TESTS = new Set(["disc", "tune", "warmth", "check"]);
 const GITHUB = "https://token.actions.githubusercontent.com";
 const FOR = "burnish-collector";
 
-const say = (status, what) => Response.json(what, { status, headers: { "cache-control": "no-store" } });
+const say = (status, what) => answer(status, JSON.stringify(what));
+const answer = (status, text) =>
+    new Response(text, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export default {
     async fetch(request, env) {
@@ -50,7 +54,9 @@ export class Inbox {
         if (request.method === "GET") {
             const after = Number(asked.get("after")) || 0;
             const rows = this.sql.exec("SELECT n, data FROM results WHERE n > ? ORDER BY n LIMIT ?", after, AT_ONCE).toArray();
-            return say(200, { results: rows.map((row) => ({ n: row.n, data: JSON.parse(row.data) })), more: rows.length === AT_ONCE });
+            // Each is JSON already, and taking it apart again would only cost time
+            const list = rows.map((row) => `{"n":${row.n},"data":${row.data}}`).join(",");
+            return answer(200, `{"more":${rows.length === AT_ONCE},"results":[${list}]}`);
         }
         if (request.method === "DELETE") {
             this.sql.exec("DELETE FROM results WHERE n <= ?", Number(asked.get("until")) || 0);
@@ -72,8 +78,10 @@ export class Inbox {
             return [400, { error: "this is not a result" }];
         }
         if (typeof data !== "object" || !TESTS.has(data?.test)) return [400, { error: "this is not a result" }];
-        const [{ waiting }] = this.sql.exec("SELECT COUNT(*) AS waiting FROM results").toArray();
-        if (waiting >= WAITING) return [503, { error: "too many results are waiting, try again later" }];
+        // They are only ever deleted from the first one on. Counting them would read every one each time
+        const [{ first, last }] = this.sql.exec(
+            "SELECT (SELECT MIN(n) FROM results) AS first, (SELECT MAX(n) FROM results) AS last").toArray();
+        if (first !== null && last - first + 1 >= WAITING) return [503, { error: "too many results are waiting, try again later" }];
         this.sql.exec("INSERT INTO results (data) VALUES (?)", JSON.stringify(data));
         return null;
     }
@@ -92,14 +100,19 @@ export class Inbox {
 
 /** The body as text, or null if it is longer than this. */
 async function atMost(request, bytes) {
-    const parts = [];
-    let length = 0;
-    for await (const part of request.body ?? []) {
-        length += part.byteLength;
-        if (length > bytes) return null;
-        parts.push(part);
+    const reader = request.body?.getReader(), decoder = new TextDecoder();
+    let text = "", length = 0;
+    while (reader) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        if (length > bytes) {
+            await reader.cancel();
+            return null;
+        }
+        text += decoder.decode(value, { stream: true });
     }
-    return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+    return text + decoder.decode();
 }
 
 const unpacked = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -109,7 +122,7 @@ const read = (text) => JSON.parse(new TextDecoder().decode(unpacked(text)));
  * GitHub gives every run of a workflow a signed note that says which one it is. So nobody has to look after a password
  * for it. The repository goes by its number, because its name can change.
  */
-export async function isFromTheWorkflow(request, env) {
+async function isFromTheWorkflow(request, env) {
     const parts = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "").split(".");
     if (parts.length !== 3) return false;
     try {

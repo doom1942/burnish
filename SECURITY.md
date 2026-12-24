@@ -23,15 +23,17 @@ Fixes go into the newest release only.
   disc change anything. In the app, each of them takes a button that says so, and a second question
   if there is something on the disc. The command line needs `--yes`, and `--erase` to replace what is
   on a disc.
-- It goes online for two things. Once a day, the app fetches the
+- It goes online for three things. Once a day, the app fetches the
   [disc database](docs/database.md) from GitHub, unless you turn that off under Disc database.
   Check for Updates asks GitHub for the newest version number. Neither sends anything about you.
-- Sharing a result opens a form in your browser, and nothing is sent until you send it there.
-  What is in it is public.
+- The third is sharing results, and only after you have said yes to it. They go to
+  [a small program at Cloudflare](collector/README.md) that anyone can send something to, and from
+  there to the database, where they are public. [What is in them](docs/database.md#sharing-your-results)
+  does not say who you are or what you burned.
 - What others share is only ever read as data. A program on GitHub lets in what it knows, with
-  numbers that are possible. The most that a false result can do is to have Burnish choose a
-  speed that the drive offers, or one of its own switches, and Burnish says where that comes
-  from.
+  numbers that are possible. The most that false results can do is to have Burnish start with a
+  speed that the drive offers, or with one of its own switches, and Burnish says where that comes
+  from. Your own discs soon count for more.
 - Each download has a checksum next to it, and a signed record of the source it was
   built from. To check one:
   `gh attestation verify Burnish.dmg --repo doom1942/pitglyph`

@@ -239,11 +239,12 @@ def work_out(discs, room, older=()):
         first = next((w for w in ways if w.is_like(best, switches.named(found["best"]["switches"]))), first)
     rest = [way for _rank, way in order if way is not first]
     best = ways.index(first)
+    usual = statistics.median(first.scores) if first.scores else math.exp(views[0][best][1])
 
     def in_short(way):
         levels = [(view[ways.index(way)][1], view[best][1]) for view in views]
         more = max(math.exp(a - b) for a, b in levels if a is not None and b is not None)
-        return _in_short(way, math.exp(levels[0][0]), max(0, round(100 * (more - 1))), room)
+        return _in_short(way, usual * more, max(0, round(100 * (more - 1))), room)
     # A recipe that nobody has used says nothing next to one that people have. Single speeds are still good to know
     unused = [w for w in rest if not w.used and (len(w.parts) == 1 or not first.used)]
     return [in_short(way) for way in [first, *(w for w in rest if w.used), *unused][:SHOWN]], found
@@ -344,8 +345,9 @@ def in_words(way):
     used, checked, word = way["used"], way["right"] + way["wrong"], results(way["score"])
     if not used:
         return f"Nobody has used it yet. The error score should be about {way['score']}"
-    text = "Used once, with a " + word + " result" if used == 1 else f"Used {used:,} times" + (
-        f" by {way['people']:,} people" if way["people"] > 1 else "") + f", with {word} results"
+    text = "Used once, with a " + word + " result" if used == 1 else "Used " + (
+        "twice" if used == 2 else f"{used:,} times") + (f" by {way['people']:,} people" if way["people"] > 1 else "") \
+        + f", with {word} results"
     text += f": error score {way['score']}"
     if not checked:
         return text

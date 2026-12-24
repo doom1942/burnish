@@ -3,6 +3,27 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.12.0 (24 December 2026)
+
+**Everyone's discs make yours better, and nobody has to do anything for it.**
+
+- **Share your results automatically.** Burnish asks once. After a yes, it sends every result by
+  itself: which drive and which kind of disc it was, how it was burned, and how good it came out. It
+  takes no account and no form, and nobody can tell whose a result is. You can change your mind in the
+  Burnish menu. [What is sent](docs/database.md#sharing-your-results)
+- **The best way to burn, out of everyone's discs.** A program on GitHub checks the results every
+  hour, puts discs together that were burned alike, and works out which way leaves the fewest errors.
+  It says how often each way was used, and how many of those discs were right.
+- **Pick a way yourself.** Burn by hand lists what has worked for others with the same drive and the
+  same kind of disc, the best one first. One click sets it. From the simple view, **Choose how to burn
+  it** takes you there.
+- **Auto starts from what others have found**, so your first disc of a kind is already a good one. On
+  made-up discs it had about 4% more errors than the best possible one, instead of 15%.
+- If nobody has a drive with the same firmware, Burnish goes by the same model with another one, and
+  says so.
+- On the command line, `burnish sharing` turns this on and off, and `burnish share --send` sends one
+  result.
+
 ## 0.11.0 (24 December 2026)
 
 **Drop something on the disc, and Burnish does the rest.** Every disc that it burns shows it how to

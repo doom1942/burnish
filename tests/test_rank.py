@@ -115,6 +115,9 @@ class TestOrder(unittest.TestCase):
         ways = self.ways([*nonsense, *(self.disc([(0.0, 6.0), (0.66, 4.0)], f"p{n}", 1, 0.1) for n in range(12))])
         self.assertTrue(ways[0]["name"].startswith("6x"))
         self.assertEqual(next(w for w in ways if w["name"] == "2x")["people"], 1)
+        for way in ways[1:]:                    # and what to expect of the others goes by discs that are real
+            if not way["used"]:
+                self.assertAlmostEqual(way["score"], ways[0]["score"] * (1 + way["more"] / 100), delta=2)
 
     def test_what_nobody_has_used(self):
         tests = [{**self.disc([(0.0, 6.0)], f"p{n}", tries=1.0), "test": "tune", "parts": [], "score": None,
@@ -145,6 +148,8 @@ class TestOrder(unittest.TestCase):
                 ({"right": 200, "wrong": 0, "score": 80}, "Used 200 times by 40 people, with good results: error score "
                                                           "80, and every disc was right"),
                 ({**once, "score": 150}, "Used once, with a poor result: error score 150"),
+                ({"used": 2, "people": 1, "right": 2, "wrong": 0}, "Used twice, with very good results: error score "
+                                                                   "47, and every disc was right"),
                 ({**once, "right": 1}, "Used once, with a very good result: error score 47, and the disc was right"),
                 ({**once, "wrong": 1}, "Used once, with a very good result: error score 47, but the disc was not "
                                        "right")):

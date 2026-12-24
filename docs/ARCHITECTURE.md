@@ -81,6 +81,7 @@ is installed, and says that it did.
 | `src/burnish/switches.py` | The burn switches of some drives |
 | `src/burnish/strategies.py` | The write strategies that some Plextors make |
 | `src/burnish/shared.py` | The shared database: what goes in, what is let in, and going by it |
+| `src/burnish/rank.py` | Which way to burn a kind of disc is best, out of everyone's discs |
 | `src/burnish/picture.py` | Turns readings into what a chart can show, while they arrive |
 | `src/burnish/report.py` | Judges, saves and loads results |
 | `src/burnish/pages.py` | Draws the web pages |
@@ -90,6 +91,7 @@ is installed, and says that it did.
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image people download |
 | `.github/database.py` | Adds what people share to the database. A workflow runs it |
+| `collector/` | Holds what people share until that has fetched it. Runs on Cloudflare |
 
 ### The app
 
@@ -427,33 +429,71 @@ go on without a gap. If it also checks itself, the speed that the checks allow i
 
 ## The shared database
 
-[database.md](database.md) says what it is for. Sharing a result opens the form
-`ISSUE_TEMPLATE/share.yml`. `shared.link_for()` puts the result in the link, which GitHub
-allows up to about 8,000 letters, so a test burn goes in as short lists of numbers.
+[database.md](database.md) says what it is for. `shared.contents()` picks what is shared of a saved
+result, mostly as short lists of numbers. Once someone has said yes, `shared.send_all()` posts every
+result to the collector with `curl`, and remembers its name in `sharing.json`, next to the results.
+The database says where the collector is. If it does not, `shared.link_for()` puts a result in a
+link to the form `ISSUE_TEMPLATE/share.yml`. GitHub allows about 8,000 letters for that.
 
-The form gives the issue the label "shared result", and that starts the workflow
-`database.yml`. It runs `.github/database.py`, which
+[The collector](../collector/README.md) only holds results. Every hour, and whenever someone sends a
+form, the workflow `database.yml` runs `.github/database.py`, which
 
-1. reads every open issue with that label,
+1. fetches what the collector holds, and reads every open issue with the label "shared result",
 2. lets in what `shared.problem_with()` has nothing against. That only knows a fixed set of
-   fields and what each may hold, because anyone on the internet can fill in the form. The text
-   never becomes part of a command, a path or a page,
-3. saves each as `reports/<number of the issue>.json` in the branch `database`,
+   fields and what each may hold, because anyone on the internet can send something. The text
+   never becomes part of a command, and only its letters and digits become part of a file name,
+3. adds each result to the file for its drive and kind of disc in the folder `kinds` of the branch
+   `database`, or saves it as `reports/<number of the issue>.json` if it came from a form. A file
+   keeps the latest 250 results, and at most 60 of one person. Of older ones, `rank.counted()` only
+   keeps how often each way was used and what came of it,
 4. makes `burnish.json` and the tables in `README.md` anew from all of them, with
-   `shared.combine()`, which uses the same sums as for your own results,
-5. answers and closes the issue.
+   `shared.combine()`,
+5. has the collector delete what is in the branch now, and answers and closes the forms. For those
+   that it does not let in, it says why.
 
-What it does not let in gets the label "needs a look". To let it try again, take that label off
-and start the workflow by hand. An issue with the label "withdrawn" is taken out. The branch has
-nothing else in it, and nothing in it is ever run.
+`state.json` has the number of the last result that was fetched. If something goes wrong halfway,
+nothing is lost and nothing is taken twice. An issue with the label "withdrawn" is taken out.
+Nothing in the branch is ever run.
 
-`burnish.json` has `format`, `results`, `updated` and three lists:
+### Which way is best
+
+`rank.work_out()` decides that for each kind of disc:
+
+1. The latest 12 discs of each person, and 120 of everyone, go into the same model as someone's own
+   discs.
+2. `rank.simple()` says what a disc was mostly burned like, in at most three speeds, because Auto
+   tries another one here and there.
+3. Ways with the same switches and the same speeds one after the other become one if they change
+   them within an eighth of the disc, or if they should differ by less than 5%. The one that stands
+   for all of them should leave the fewest errors, but does not change unusually early or late. A
+   way that fewer than 2% of the discs had is left out.
+4. What to expect of a way comes from the model. The discs that were burned that way can have come
+   out better or worse than that, and this moves it. All discs of one person count as one for that,
+   and about four people are needed for half of the difference to count.
+5. The order goes by the logarithm of those errors, plus one standard error, plus one and a half
+   times the chance that a disc goes wrong, which is one in twenty as long as nobody knows.
+6. The same is done again without each person who has sent more than a tenth of the discs. For every
+   way, the worst of these places counts.
+7. Of all ways within 3% of the first one, the one that was used most comes first.
+
+On made-up discs, the way that comes first then leaves 1 to 3% more errors on average than the best
+one there is.
+
+### What is in it
+
+`burnish.json` has `format`, `results`, `updated`, `collector`, where to send results, and three
+lists:
 
 | List | One for each | Holds |
 |---|---|---|
-| `kinds` | drive, kind of disc and maker's code | `best`, `verdict` and `ways`, as in the result of a test burn, `tests`, and `date` of the last one |
+| `kinds` | drive, kind of disc and maker's code | `options`, the ways to burn it, the best one first, with `best` and `verdict` for that one. `ways` are the single speeds, each with its `curve` from the middle to the edge, for Auto to start from. How many `tests`, `burns` and `people`, and the `date` of the last one |
 | `burns` | the same with a speed, switches or a recipe | How many `burns`, and `score` in the middle, `best` and `worst` |
 | `drives` | drive | How many `checks`, what `works` as how many said yes and no, `counts` for whose way of counting errors it knows, `connections`, and `warm_up` |
+
+Each of the `options` has `name`, `x`, `switches` and `recipe`, which is a list of places on the disc
+and speeds. Then come how often it was `used`, by how many `people`, how many discs were `right` or
+`wrong`, the `score` in the middle, the range that it `usually` is in, and how many percent `more`
+errors than with the first one to expect.
 
 Burnish fetches it with `curl`, which comes with macOS, and keeps the copy with the results.
 `shared.best_known()` looks at the results on this Mac first and at the copy after that. It only
@@ -508,7 +548,7 @@ analysis of its own. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives`. `makes_strategies` is whether one makes write strategies of its own |
-| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `ways` are those of others, the best one first, with what came of each in words as `said`, and `same`, whether that was with the same firmware. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by |
 | `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
 | `log` | something worth telling a person happens | `text` |
@@ -529,6 +569,8 @@ analysis of its own. Every object has an `event`:
 | `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |
 | `strategies` | `strategies` | `mode`, `modes` with what each means, `on_request`, whether the drive makes one when it is asked, `strategies`, and those that are `new` |
 | `share` | `share` | `url` of the form, and `text`, what is in it |
+| `shared` | `share --send` | `result`, the file that was sent |
+| `sharing` | `sharing` | `on`, whether results are shared, or `null` if nobody has decided, `possible`, whether there is a collector, and how many were `sent` just now |
 | `database` | `database` | `database`, the same as burnish.json, `page` on GitHub, and whether it was `fetched` just now |
 | `erased` | `erase` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |

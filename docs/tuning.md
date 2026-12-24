@@ -29,7 +29,7 @@ A [test burn](#test-burns) tells you more about these.
 
 | | |
 |---|---|
-| The first disc of a kind | Burnish tries every speed on parts of it, so it is good but not the best. If [others have shared](database.md) what they found, it starts from there |
+| The first disc of a kind | Burnish tries every speed on parts of it, so it is good but not the best. If [others have burned this kind](database.md) in the same drive, it starts from what they found, and is much closer |
 | The next few | Each comes closer to the best that this drive can do with this kind of disc |
 | After that | There is less and less left to gain. A disc can still come out worse than the last one, because discs differ |
 
