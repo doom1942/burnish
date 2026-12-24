@@ -36,7 +36,8 @@ def cmd_tune(args, out):
         if forge.needs_erasing(disc):
             out.say("Erasing all of the disc first. That takes about as long as filling it.")
             disc = erase(out, session, True)
-        return _tune(args, out, drive, session, disc, bits)
+        tune(args, out, drive, session, disc, bits)
+    return 0
 
 
 def _may_use(args, disc):
@@ -67,7 +68,9 @@ class Countdown:
         return max(0.0, self.whole - done) * pace
 
 
-def _tune(args, out, drive, session, disc, bits):
+def tune(args, out, drive, session, disc, bits, more=None):
+    """A test burn on a disc that is ready for it. `more` is what else to keep with the result. Returns
+    the record."""
     ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits)
     test = forge.Test(session, disc, drive.vendor, ways, out.say)
     burning, counting = forge.seconds_to_burn(test.plan), forge.seconds_to_count(test.plan)
@@ -78,7 +81,7 @@ def _tune(args, out, drive, session, disc, bits):
     out.hint("Ctrl-C stops. Nothing is learned if that is before the errors are counted.")
     record = new_record("tune", drive.name, disc, test.end,
                         ways=[{"x": w.x, "kbps": w.kbps, "switches": switches.keys(w.switches), "name": w.name}
-                              for w in ways])
+                              for w in ways], **(more or {}))
     try:
         base = report.base_name(args.out_dir or learn.folder(), "tune")
     except OSError as e:
@@ -135,11 +138,11 @@ def _tune(args, out, drive, session, disc, bits):
     earlier = learn.all_tests(args.out_dir).get(learn.kind_of(drive.name, disc)) if disc["manufacturer_code"] else None
     if earlier:
         known = learn.work_out([*earlier, record])
-        record["together"] = {k: known[k] for k in ("tests", "best", "verdict")}
+        record["together"] = {k: known[k] for k in ("tests", "burns", "best", "verdict")}
     paths = report.save_tune(base, record)
     _say_learned(out, record["learned"], record.get("together"))
     finish(out, record, paths)
-    return 0
+    return record
 
 
 def _say_learned(out, learned, together):
@@ -151,7 +154,7 @@ def _say_learned(out, learned, together):
         out.say(switch["text"])
     out.say(f"{learned['verdict']['title']}. {learned['verdict']['reason']}")
     if together:
-        out.say(f"Together with earlier test burns: {together['verdict']['title']}. {together['verdict']['reason']}")
+        out.say(f"Together with earlier burns: {together['verdict']['title']}. {together['verdict']['reason']}")
 
 
 # --------------------------------------------------------------------------
@@ -319,13 +322,13 @@ def cmd_strategies(args, out):
 
 
 def cmd_learned(args, out):
-    """What all test burns so far have shown."""
+    """What all burns so far have shown."""
     kinds = []
     for (drive, disc, code), tests in learn.all_tests(args.dir).items():
         found = learn.work_out(tests)
         if found:
-            kinds.append({"drive": drive, "disc": disc, "manufacturer_code": code, "tests": len(tests),
-                          "date": tests[-1]["date"], **found})
+            kinds.append({"drive": drive, "disc": disc, "manufacturer_code": code, "date": tests[-1]["date"], **found,
+                          "from": learn.made_from(found)})
     out.event("learned", kinds=kinds)
     if args.json:
         print(json.dumps(kinds, indent=2))
@@ -333,7 +336,7 @@ def cmd_learned(args, out):
     for kind in kinds:
         out.hint(f"{kind['disc']} {kind['manufacturer_code'] or 'without a code'} in {kind['drive']}\n"
                  f"  {kind['verdict']['title']}. {kind['verdict']['reason']}\n"
-                 f"  From {kind['tests']} test burn{'s' if kind['tests'] > 1 else ''}, last on {kind['date'][:10]}")
+                 f"  From {learn.made_from(kind)}, last on {kind['date'][:10]}")
     if not kinds:
         out.hint("Nothing yet. Test burns find out how a drive burns a kind of disc best: burnish tune")
     return 0

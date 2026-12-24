@@ -9,7 +9,23 @@ import os
 import re
 import time
 
-from . import bench, booktype, burn, careful, images, info, mmc, report, shared, switches, warmth, writer
+from . import (
+    ahead,
+    auto,
+    bench,
+    booktype,
+    burn,
+    careful,
+    images,
+    info,
+    learn,
+    mmc,
+    report,
+    shared,
+    switches,
+    warmth,
+    writer,
+)
 from .drive import DriveError, bsd_name, pick_drive
 from .output import disc_line, duration, finish, gb, minutes, new_record, readable_disc, sentence, take
 from .picture import COLUMNS, BurnPicture
@@ -37,11 +53,14 @@ def _what(args, paths):
     return images.opened(paths, args.files, args.name)
 
 
+def names_a_drive(text):
+    return bool(text == "auto" or bsd_name(text) or re.fullmatch(r"id:[0-9a-fA-F]+|IO\w+Services/\d+", text))
+
+
 def _drive_and_paths(args):
     """Tell the drive from the files. Naming the drive is optional, and it comes first."""
     given = args.what
-    if (len(given) > 1 or getattr(args, "paths_from", None)) and given and (
-            given[0] == "auto" or bsd_name(given[0]) or re.fullmatch(r"id:[0-9a-fA-F]+|IO\w+Services/\d+", given[0])):
+    if (len(given) > 1 or getattr(args, "paths_from", None)) and given and names_a_drive(given[0]):
         args.device = given[0]
         return given[1:]
     args.device = None
@@ -217,6 +236,8 @@ def cmd_burn(args, out):
         drive, session = take(args, out)
         with session, burn.awake():
             out.event("opening", drive=drive.name)
+            if args.speed == burn.AUTO:
+                _say_plan(args, out, drive, session, what)
             args.warmed = _warm_up(args, out, drive, session, what)
             for copy in range(1, args.copies + 1):
                 if copy > 1:
@@ -231,14 +252,28 @@ def cmd_burn(args, out):
     return 0
 
 
+def _say_plan(args, out, drive, session, what):
+    """What is going to happen, and how long each part of it takes."""
+    disc = disc_to_write(session)
+    sectors, _target = _check_room(args, disc, what, True)
+    if args.warm_up is None:
+        args.warm_up = auto.warming(drive.name)
+    plan = auto.Plan(drive.name, disc, sectors, switches.Switches(session).available)
+    minutes = {"warm": args.warm_up, **auto.minutes_for(disc["kind"], sectors, plan.parts()[0][2])}
+    wanted = {"warm": args.warm_up, "write": True, "verify": args.compare, "quality": args.after != "none"}
+    out.event("plan", steps=[{"key": key, "minutes": minutes[key]} for key in wanted if wanted[key]],
+              text=plan.in_words(), number=len(plan.before) + 1,
+              before=[d["score"] for d in auto.discs_of(plan.before)])
+
+
 def _burn_and_check(args, out, drive, session, what, copy):
     """One disc, and everything that has to happen with it."""
-    record, sectors, save = _burn(args, out, drive, session, what, copy)
+    record, sectors, save, learn_from = _burn(args, out, drive, session, what, copy)
     if record["stopped"]:
         return 2
     if args.simulate or (args.after == "none" and not args.compare):
         return 0
-    return _afterwards(args, out, drive, session, record, what, sectors, save)
+    return _afterwards(args, out, drive, session, record, what, sectors, save, learn_from)
 
 
 def _ask_for(out, session, what, again, problem, **about):
@@ -295,6 +330,9 @@ def _warm_up(args, out, drive, session, what):
         how = warmth.warm(session, drive.vendor, disc, minutes, show)
     except warmth.NotPossible as e:
         out.end_progress()
+        if args.speed == burn.AUTO:                 # it asks for nothing but the disc to burn
+            out.say(f"{sentence(str(e))[:-1]}, so it starts right away.")
+            return None
         out.say(f"{sentence(str(e))[:-1]}, so another one is needed for that.")
         other = _ask_for(out, session, "Put in any disc with something on it, to warm the drive up.",
                          "Put in one that can be read.",
@@ -316,14 +354,14 @@ def _warm_up(args, out, drive, session, what):
 
 def _chosen(args, out, drive, disc):
     """The speed in x, or one for each part of the disc as [(first sector, x)], and the switches
-    of the drive to have on. If test burns are to decide, that is what they found."""
+    of the drive to have on. If earlier burns are to decide, that is what they found."""
     if args.speed != burn.BEST:
         if isinstance(args.speed, list) and disc["profile"] not in writer.WITHOUT_GAPS:
             raise DriveError(f"a {mmc.short_name(disc['type'])} is burned in one go, so it can only have one speed")
         return args.speed, args.switches
     known = shared.best_known(drive.name, disc)
     if not known:
-        out.say("There has been no test burn of this kind of disc in this drive yet, so it is burned at full speed.")
+        out.say("Nothing is known yet about this kind of disc in this drive, so it is burned at full speed.")
         return 0, args.switches
     if known["from"] == "others":
         out.say("The best way to burn it comes from test burns that others have shared.")
@@ -377,9 +415,13 @@ def _burn(args, out, drive, session, what, copy):
     if problem:
         raise DriveError(problem)
     way = writer.Way(args.simulate, args.calibrate, args.underrun_protection, args.layer_break or about["layer_break"])
-    speed, bits = _chosen(args, out, drive, disc)
-    parts = burn.parts_of(disc, speed, sectors)
-    at = "" if not parts[0][2] else f" at up to {parts[0][2]:g}x" if len(parts) == 1 else f": {burn.in_words(parts)}"
+    plan = None
+    if args.speed == burn.AUTO:
+        plan = auto.Plan(drive.name, disc, sectors, switches.Switches(session).available)
+    speed, bits = (None, plan.bits) if plan else _chosen(args, out, drive, disc)
+    parts = plan.parts() if plan else burn.parts_of(disc, speed, sectors)
+    at = ("" if not parts[0][2] else ", one part after the other" if plan and plan.varies else
+          f" at up to {parts[0][2]:g}x" if len(parts) == 1 else f": {burn.in_words(parts)}")
     out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}\n"
             f"{'Simulating the burn of' if args.simulate else 'Burning'} {gb(sectors)}{at}"
             + (f", copy {copy} of {args.copies}" if args.copies > 1 else ""))
@@ -391,9 +433,13 @@ def _burn(args, out, drive, session, what, copy):
         record["warm_up"] = args.warmed
     if args.copies > 1:
         record["copy"] = [copy, args.copies]
+    if plan:
+        out.say(plan.in_words())
+        record["auto"] = {"number": len(plan.before) + 1, "text": plan.in_words(), "tries_switch": plan.new_switch}
     one_x = writer.one_x(disc["kind"])
     out.event("start", record=record, columns=COLUMNS, requested_x=parts[0][2], mb_s_1x=round(one_x / 1000, 4),
-              parts=[[start, x] for start, _kbps, x in parts])
+              parts=[[start, x] for start, _kbps, x in parts], room=disc.get("room"),
+              stops=auto.stripes_for(disc, sectors) if plan and plan.varies else [])
     with _switched(session, bits) as make_sure:
         if target["erases_first"]:
             out.say("Erasing the disc first")
@@ -404,11 +450,13 @@ def _burn(args, out, drive, session, what, copy):
             burn.ready(disc, sectors, True)         # now the drive knows how much really fits
         elif bits:
             disc = disc_to_write(session)          # with a switch on, it can offer other speeds
-        parts = burn.parts_of(disc, speed, sectors)
+        if plan:
+            plan.look_at(disc)
+        parts = plan.parts() if plan else burn.parts_of(disc, speed, sectors)
         make_sure()
         if args.book_type:
             _ask_book_type(args, out, session, drive, disc)
-        result, check = _write(args, out, drive, session, what, disc, sectors, parts, way)
+        result, check, parts = _write(args, out, drive, session, what, disc, sectors, parts, way, plan)
     out.end_progress()
     out.saving = True
     stats = writer.stats_of(result, disc["kind"])
@@ -420,6 +468,9 @@ def _burn(args, out, drive, session, what, copy):
         record["speed"]["parts"] = [[start, x] for start, _kbps, x in parts]
     if check:
         record["careful"] = {"checks": check.found, "notes": check.notes, "summary": check.summary()}
+    if result.broke and parts[-1][2] and disc["kind"] == "dvd":         # so that no other disc is lost to it
+        ways = learn.ways_of(parts, bits)
+        record.update(ways=ways, stripes=[], failed=len(ways) - 1, room=disc.get("room"))
     if not args.simulate and not result.stopped and disc["profile"] in writer.PLUS_R and writer.fits(session, sectors):
         record["disc"]["book_type"] = booktype.of(session)
     record["summary"] = _burn_summary(record)
@@ -431,12 +482,22 @@ def _burn(args, out, drive, session, what, copy):
         return report.save_burn(base, record, result.steps)
     finish(out, record, save())
     out.saving = out.burning = False
-    return record, sectors, save
+
+    def learn_from(scanned):
+        """Keep what a scan of the disc says about this way of burning, for the next one."""
+        found = learn.of_burn(parts, bits, result.steps, scanned, disc.get("room"), sectors)
+        if not found:
+            return
+        record.update(found, room=disc["room"])
+        if plan:
+            record["auto"].update(verdict=auto.verdict(record, plan.before),
+                                  lesson=auto.lesson([*plan.before, record], disc["room"]))
+    return record, sectors, save, learn_from
 
 
-def _write(args, out, drive, session, what, disc, sectors, parts, way):
-    """The burn itself, and what it shows while it runs. Returns how it went, and what a burn
-    that checks itself has found."""
+def _write(args, out, drive, session, what, disc, sectors, parts, way, plan):
+    """The burn itself, and what it shows while it runs. Returns how it went, what was found on the way
+    if errors were counted, and the speed that each part really had."""
     picture = BurnPicture(sectors) if args.events else None
     one_x, said = writer.one_x(disc["kind"]), set()
 
@@ -471,19 +532,30 @@ def _write(args, out, drive, session, what, disc, sectors, parts, way):
         out.event("checked", check=found, share=round(found["until"] / sectors, 4))
         if found.get("score") is not None:
             out.hint(f"  {gb(found['until'])}: error score {found['score']:.0f}, burned at {found['x']:g}x")
-    check = careful.Check(session, disc, drive.vendor, parts, checked, out.say) if args.careful else None
-    checks, changes = careful.stops_for(sectors) if check else [], {start: kbps for start, kbps, _x in parts[1:]}
+    check = None
+    if plan and plan.varies:
+        check = auto.Explorer(session, disc, drive.vendor, plan.choice, sectors, checked, out.say)
+        checks = check.stops
+    elif args.careful:
+        check = careful.Check(session, disc, drive.vendor, parts, checked, out.say)
+        checks = careful.stops_for(sectors)
+    else:
+        checks = []
+    changes = {start: kbps for start, kbps, _x in parts[1:]}
 
     def at_stop(writing, running):
         if running.written in checks:
             check(writing, running)
         elif check:
-            check.guard.x, slower = check.guard.at(running.written)
-            writing.set_speed(slower)
+            check.go_on(writing, running.written)
         else:
             writing.set_speed(changes[running.written])
-    return writer.run(session, disc, sectors, what.source, parts[0][1], way, stage, show, wait,
-                      sorted({*checks, *changes}), at_stop), check
+    kbps = (check.parts if check else parts)[0][1]
+    with contextlib.closing(ahead.ReadAhead(what.source, sectors)) as source:
+        source.fill()
+        result = writer.run(session, disc, sectors, source, kbps, way, stage, show, wait,
+                            sorted({*checks, *changes}), at_stop)
+    return result, check, check.parts if check else parts
 
 
 def _ask_book_type(args, out, session, drive, disc):
@@ -516,7 +588,7 @@ def _burn_summary(record):
     return text + "."
 
 
-def _afterwards(args, out, drive, session, record, what, sectors, save):
+def _afterwards(args, out, drive, session, record, what, sectors, save, learn_from):
     """Compare and scan the new disc, as far as the burn asked for it."""
     def remember(test, title, reason, **files):
         record.setdefault("after", []).append({"test": test, "title": title, "reason": reason, **files})
@@ -534,6 +606,8 @@ def _afterwards(args, out, drive, session, record, what, sectors, save):
 
     def note(result, paths):
         verdict = result.get("grade") or result["verdict"]
+        if result["test"] == "quality" and not result["stopped"]:
+            learn_from(report.load(paths["json"])[1])
         remember(result["test"], verdict.get("grade") or verdict["title"], verdict["reason"],
                  json=os.path.basename(paths["json"]), html=os.path.basename(paths["html"]))
 
@@ -553,6 +627,13 @@ def _afterwards(args, out, drive, session, record, what, sectors, save):
         if not args.compare:
             out.say("So the disc is compared with what was burned instead.")
             return compare()
+        return 0
+    found = (record.get("auto") or {}).get("verdict")
+    if found:
+        out.say(f"{found['title']}. {found['reason']}")
+        if record["auto"]["lesson"]:
+            out.say(record["auto"]["lesson"])
+        out.event("verdict", record=record)
     return 0
 
 

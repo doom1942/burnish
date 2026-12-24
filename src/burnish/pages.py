@@ -7,7 +7,7 @@ import html
 import json
 import math
 
-from . import VERSION, bench, files, mmc
+from . import VERSION, bench, files, learn, mmc
 from .drive import DriveError
 from .info import layer_break
 from .output import sentence
@@ -480,7 +480,7 @@ def burn_page(record, steps):
         if picture.buffer:
             charts += chart("Drive buffer", f"never below {stats['lowest_buffer_pct']}%", end,
                             lines=[("var(--first)", picture.buffer)], floor=95, unit=" (%)", height=110, tip=tip)
-    charts += _checked_on_the_way(record.get("careful"), end)
+    charts += _checked_on_the_way(record.get("careful"), end) + _parts_bar(record, end)
 
     def seconds(value):
         return None if value is None else f"{value / 60:.1f} minutes" if value >= 90 else f"{value:g} seconds"
@@ -489,6 +489,7 @@ def burn_page(record, steps):
                    + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
                    + "</p>" for a in record.get("after") or ())
     then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
+    then = _how_good(record.get("auto")) + then
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
                     ("Getting the laser ready", seconds(stats["ready_s"])), ("Writing", seconds(stats["write_s"])),
@@ -497,12 +498,34 @@ def burn_page(record, steps):
     about = [*_about_image(record), ("Copy", f"{copy[0]} of {copy[1]}" if copy else None),
              ("Settings", sentence(", ".join(record["settings"])) if record.get("settings") else None),
              *_about({**record, "disc": {**record["disc"], "blocks": end}})]
+    soft = ('<section class="soft"><p style="max-width:70ch">This shows how the burn went, and not how good the disc '
+            "is. Only a scan can tell that.</p></section>") if record.get("score") is None else ""
     body = (f"{notice}{charts}{then}<section><h2>Time</h2>{times}</section>"
-            f"<section><h2>Details</h2>{_table(about)}</section>"
-            '<section class="soft"><p style="max-width:70ch">This shows how the burn went, and not how good the disc '
-            "is. Only a scan can tell that.</p></section>")
+            f"<section><h2>Details</h2>{_table(about)}</section>{soft}")
     title = "Failed burn" if record.get("stopped") else "Simulated burn" if record.get("simulated") else "Burned disc"
     return _page(title, record["summary"], body)
+
+
+COLOURS = ("var(--first)", "var(--second)", "var(--speed)", "var(--ink)")
+
+
+def _parts_bar(record, end):
+    """Which speed each part of a disc was burned at, if there were several."""
+    parts = record["speed"].get("parts") or ()
+    colours = dict(zip(sorted({x for _start, x in parts}, reverse=True), COLOURS))
+    if len(parts) < 2 or len(colours) < len({x for _start, x in parts}):
+        return ""
+    return _recipe_bar([[start / end, x] for start, x in parts], colours, end)
+
+
+def _how_good(auto):
+    """What Auto made of a disc."""
+    found = (auto or {}).get("verdict")
+    if not found:
+        return ""
+    lesson = f"<p>{html.escape(auto['lesson'])}</p>" if auto.get("lesson") else ""
+    return (f"<section><h2>{html.escape(found['title'])}</h2><p>{html.escape(found['reason'])}</p>{lesson}"
+            f'<p class="soft">{html.escape(auto["text"])}</p></section>')
 
 
 def _checked_on_the_way(careful, end):
@@ -555,7 +578,7 @@ def tune_page(record):
     learned, end = record["learned"], record["end"]
     lines, dots, names, tip = [], [], "", {}
     speeds = [w for w in learned["ways"] if not w["switches"]]
-    for way, colour in zip(speeds, ("var(--first)", "var(--second)", "var(--speed)", "var(--ink)")):
+    for way, colour in zip(speeds, COLOURS):
         steps = COLUMNS // (len(way["curve"]) - 1)
         line = {min(COLUMNS - 1, i * steps): v for i, v in enumerate(way["curve"])}
         mine = [s for s in record["stripes"] if record["ways"][s["way"]]["name"] == way["name"]]
@@ -580,10 +603,12 @@ def tune_page(record):
          f"{w['minutes']:.0f} minutes" if w["minutes"] else "") for w in learned["ways"]))
     notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     said = [s["text"] for s in learned["switches"]] + record.get("notes", [])
+    if record.get("cold_start"):
+        said.append(record["cold_start"]["text"])
     more = "".join(f"<p>{html.escape(text)}</p>" for text in said)
     together = record.get("together")
     if together:
-        more += (f"<p><b>Together with earlier ones, that is {together['tests']} test burns: "
+        more += (f"<p><b>Together with earlier ones, that is {learn.made_from(together)}: "
                  f"{html.escape(together['verdict']['title'])}.</b> {html.escape(together['verdict']['reason'])}</p>")
     more = f"<section><h2>Also</h2>{more}</section>" if more else ""
     about = _about({**record, "disc": {**record["disc"], "blocks": end}})

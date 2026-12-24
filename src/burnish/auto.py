@@ -1,0 +1,489 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""Auto: every disc is burned as well as Burnish knows how to, and shows it how to burn the next
+one better.
+
+A real disc can say as much as a test burn, if its parts are burned in different ways. So on a
+DVD+R or a DVD+RW, which can pause and go on exactly where they paused, Auto burns a stretch,
+counts the errors in it and then chooses the speed for the next one. It goes by all earlier
+discs of the same kind and by this one so far, which learn.py takes apart. Mostly that is the
+speed with the fewest errors to be expected there. Now and then it is another one that could
+turn out to be better, because nobody knows yet. The more there is to go by, the less often
+that happens. On made-up discs, the first one of a kind came out 12 to 15% above the fewest
+errors that were possible, the second one 5% and the fourth one 2%.
+
+Other discs are burned in one go, so each of them can only have one speed. One disc can be a third
+better than the next whatever it was burned at, so it would take a lot of them to tell two speeds
+apart. There it takes a test burn, or what others have found.
+
+The hidden switch that is probably HyperTuning only does something when a burn starts, so it is
+tried on every other disc in the same way.
+
+None of this needs anything but counting. What counts as better is what the drive says about
+the errors on the disc.
+"""
+
+import contextlib
+import json
+import math
+import os
+import random
+import statistics
+import time
+
+from . import careful, forge, learn, mmc, shared, switches, warmth, writer
+from .drive import DriveError
+
+MB = 512                        # sectors
+STRIPES = 16                    # that a full disc is burned in
+SHORTEST = 192 * MB             # of one of them
+EAGER = 0.7                     # how far to let luck decide, where 1 is as far as nobody knows better
+SHARES = (1.0, 0.4, 0.25, 0.15, 0.1)    # of a disc that can go to such tries: the first of a kind, the second...
+CHANGE = 0.03                   # what a change of speed costs, as the logarithm of the errors
+NO_GOOD = 1.25                  # a try with this many times the errors to be expected is not repeated right away,
+NOT_FOR = 0.3                   # but only this much of the disc further out
+BELIEF = learn.Belief(speeds=0.7, switches=0.3, scatter=0.17, worth=10)
+MOST = 10                       # earlier discs to go by
+TRIED = switches.named(["a"])   # the only switch with a hint that it does any good
+AGAIN = 4                       # discs until something that seemed worse gets another chance
+UNSURE = 0.4                    # standard errors within which it does
+WARM_FOR = 20                   # minutes that a drive stays warm after a burn
+FIRST = warmth.SIZE             # sectors of each of the two burns that show what a cold start costs
+COLD_FROM = 30                  # minutes of rest from which a drive counts as cold
+USUAL_ROOM = 2295104            # sectors on a DVD, for a drive that only says so once the disc is erased
+BETTER = 0.97                   # a disc has to have less than this share of the errors of another one
+PLACES = 25                     # where to compare two discs
+
+
+# --------------------------------------------------------------------------
+# what is known already
+
+def earlier(drive_name, disc, where=None):
+    """The records of earlier burns of this kind of disc in this drive, oldest first."""
+    if not disc.get("manufacturer_code"):
+        return []
+    return learn.all_tests(where).get(learn.kind_of(drive_name, disc), [])
+
+
+def _from_others(drive_name, disc):
+    """What others have found, as a burn with a stripe near the middle, half-way and near the edge
+    for each way. The database only has averages."""
+    found = shared.others(drive_name, disc)
+    if not found:
+        return []
+    with contextlib.suppress(LookupError, TypeError, ValueError):
+        ways = [{"x": float(w["x"]), "switches": list(w["switches"])} for w in found["ways"]]
+        return [{"ways": ways, "end": disc.get("room") or 1,
+                 "stripes": [{"way": n, "at": at, "score": max(1.0, float(w["score"]))}
+                             for n, w in enumerate(found["ways"]) for at in (0.2, 0.5, 0.8)]}]
+    return []
+
+
+def last_burn(drive_name, where=None):
+    """Minutes since this drive last burned something for Burnish, or None."""
+    newest = None
+    for test in ("burn", "tune", "warmth"):
+        for path in reversed(learn.saved(test, where or learn.folder())[-5:]):
+            with contextlib.suppress(OSError, ValueError, LookupError, TypeError), open(path, encoding="utf-8") as f:
+                if json.load(f)["drive"] == drive_name:
+                    newest = max(newest or 0, os.path.getmtime(path))
+                    break
+    return None if newest is None else max(0.0, (time.time() - newest) / 60)
+
+
+# --------------------------------------------------------------------------
+# choosing how to burn
+
+class Choice:
+    """Chooses the speed for each stretch of a burn, or for all of it, and the switches. `tests` are
+    the earlier burns of this kind of disc."""
+
+    def __init__(self, disc, tests, others=()):
+        self.tests, self.room = list(tests)[-MOST:], disc.get("room") or 0
+        broke = learn.broke_down(tests)
+        offered = writer.offered_speeds(disc)[:forge.MOST_SPEEDS]
+        self.speeds = [s for s in offered if s[0] not in broke] or offered[-1:]
+        self.known = learn.flatten([*others, *self.tests] if not self.tests else self.tests)
+        self.number = len(others) + len(self.tests) + 1     # of this disc in the model
+        self.mine = []                  # the stripes of this one so far
+        self.no_good = {}               # speeds that were tried on this one and did badly, and where
+        self.luck = random.Random(len(self.tests))      # always the same for the same disc, so that it can be explained
+        self.tries = SHARES[min(len(self.tests), len(SHARES) - 1)]
+
+    # -- switches
+
+    def switches(self, available):
+        """Which switches of the drive to have on, and whether that is only a try."""
+        bits = available & TRIED
+        if not bits or not self.tests or not self.speeds:
+            return 0, False                 # the first disc is what the next one is compared with
+        used = [self._had(test, bits) for test in self.tests]
+        if not any(used):
+            return bits, True
+        x = self.speeds[0][0]
+        model = learn.Model(self.known, BELIEF, [x], [bits])
+        gain, unsure = model.apart([model.row(0.5, x, bits)], [model.row(0.5, x, 0)])
+        better, other = (bits, 0) if gain < 0 else (0, bits)
+        since = next((n for n, had in enumerate(reversed(used)) if had is bool(other)), len(used))
+        if since >= AGAIN and abs(gain) < UNSURE * unsure:
+            return other, True
+        return better, False
+
+    @staticmethod
+    def _had(test, bits):
+        return any(switches.named(w["switches"]) & bits for w in test["ways"])
+
+    # -- speeds
+
+    def _ranked(self, places, last=None, bits=0):
+        """The speeds for these places, the most promising one first, as [(x, whether it is the best one as
+        far as anyone knows)].
+
+        How the errors at each speed compare is only known so well. This draws one of the ways in which
+        it could really be, and goes by that. So a speed is tried as often as it is likely to be the best
+        one, which is often as long as nobody knows, and hardly ever once it is clear."""
+        names = [x for x, _kbps in self.speeds]
+        middle = (len(names) - 1) // 2
+        model = learn.Model(self.known + self.mine, BELIEF, names, [bits] if bits else [])
+        rows = {x: [model.row(at, x, bits) for at in places] for x in names}
+        expected, drawn = model.draw([rows[x] for x in names], rows[names[middle]], self.luck, EAGER)
+        order = sorted(range(len(names)), key=lambda n: drawn[n] + (CHANGE if last not in (None, names[n]) else 0))
+        best = min(range(len(names)), key=lambda n: (round(expected[n], 2), abs(n - middle)))
+        return [(names[n], n == best) for n in order]
+
+    def next(self, start, sectors, last=None, may_try=True):
+        """The speed for the stretch from this sector on, as (x, kB/s, whether that is only a try)."""
+        at = (start + sectors / 2) / self.room
+        x, is_best = next(entry for entry in self._ranked([at], last) if entry[1] or (
+            may_try and at - self.no_good.get(entry[0], -1) >= NOT_FOR))
+        return x, dict(self.speeds)[x], not is_best
+
+    def one(self, sectors, bits=0):
+        """The same for a disc that is burned in one go. It would take many of those to tell two speeds
+        apart, so it only tries another one if the last disc came out badly."""
+        ranked = self._ranked([sectors * (n + 0.5) / 8 / self.room for n in range(8)], bits=bits)
+        badly = bool(self.tests) and (self.tests[-1].get("score") or 0) > learn.LIMIT
+        used = {w["x"] for w in self.tests[-1]["ways"]} if badly else ()
+        x, is_best = next((entry for entry in ranked if badly and entry[0] not in used), None) or \
+            next(entry for entry in ranked if entry[1])
+        return x, dict(self.speeds)[x], not is_best
+
+    def note(self, start, sectors, x, score):
+        """Take in what a stretch of this disc was like. Without a score it counts as what was to be
+        expected, so that the next one does not try the same thing again."""
+        at = (start + sectors / 2) / self.room
+        model = learn.Model(self.known + self.mine, BELIEF, [x for x, _kbps in self.speeds] + [x])
+        others = [model.expected(at, y, self.number) for y in model.speeds if y != x]
+        if score and others and score > NO_GOOD * min(others):
+            self.no_good[x] = at
+        self.mine.append({"at": at, "x": x, "bits": 0, "disc": self.number,
+                          "score": score or model.expected(at, x, self.number)})
+
+    def faster_is_no_use(self, x):
+        """The Mac or the drive does not keep up at this speed."""
+        self.speeds = [s for s in self.speeds if s[0] < x - 0.05] or self.speeds[-1:]
+
+
+def can_vary(disc, sectors):
+    """Whether the parts of this burn can have speeds of their own."""
+    return disc["kind"] == "dvd" and disc["profile"] in writer.WITHOUT_GAPS and disc.get("layers", 1) < 2 \
+        and len(writer.offered_speeds(disc)) > 1 and sectors >= 2 * SHORTEST
+
+
+def stripes_for(disc, sectors):
+    """Where a burn stops to choose again."""
+    apart = max(SHORTEST, disc["room"] // STRIPES) // mmc.ECC * mmc.ECC
+    return list(range(apart, sectors - apart // 2, apart))
+
+
+class Explorer:
+    """What happens at each stop of a burn whose parts have speeds of their own. It has what
+    careful.Check has, so that the two can be shown and saved in the same way."""
+
+    def __init__(self, session, disc, maker, choice, sectors, on_check=lambda what: None, say=lambda text: None):
+        self.choice, self.on_check, self.say = choice, on_check, say
+        self.counter = forge.Counter(session, maker)
+        self.stops, self.sectors = stripes_for(disc, sectors), sectors
+        self.found, self.notes, self.working = [], [], True
+        self.left = round(choice.tries * (len(self.stops) + 1))         # stretches that can go to something new
+        x, kbps, new = choice.next(0, self._until(0))
+        self.left -= new
+        self.parts = [(0, kbps, x)]
+        self.now, self.new = x, new
+
+    def _until(self, start):
+        return next((stop for stop in self.stops if stop > start), self.sectors) - start
+
+    def __call__(self, writing, burn):
+        at = burn.written
+        start = self.found[-1]["until"] if self.found else 0
+        levels = [s[3] for s in burn.steps if s[0] >= start and s[3] is not None]
+        what = {"start": start, "until": at, "x": self.now, "new": self.new}
+        if self.working:
+            self.on_check(None)
+            try:
+                with self.counter.on(at):
+                    what.update(forge.figures(self.counter.count(at - forge.CLEAR - careful.SAMPLE, careful.SAMPLE)))
+            except DriveError as e:
+                self.working = False
+                self.note(f"The drive cannot count errors on a disc that is not finished ({e}), so this one only shows "
+                          "at the end which speeds were best.")
+        self.found.append(what)
+        self.choice.note(start, at - start, self.now, what.get("score"))
+        if sum(level < careful.STARVED for level in levels) > len(levels) / 5:
+            self.choice.faster_is_no_use(self.now)
+            self.note(f"After {mmc.size_text(at)}: the Mac could not keep up at {self.now:g}x, so it goes on slower.")
+        x, kbps, self.new = self.choice.next(at, self._until(at), self.now, self.left > 0)
+        self.left -= self.new
+        if x != self.now:
+            self.parts.append((at, kbps, x))
+        self.now = x
+        writing.set_speed(kbps)                     # in any case, because counting has its own speed
+        self.on_check({**what, "next_x": x, "next_new": self.new})
+
+    def note(self, text):
+        self.notes.append(text)
+        self.say(text)
+
+    def summary(self):
+        """How it went, as a sentence for the report."""
+        seen = {x for _start, _kbps, x in self.parts}
+        if len(seen) == 1:
+            return f"All of it was burned at {self.now:g}x."
+        words = learn.listed([f"{x:g}x" for x in sorted(seen, reverse=True)])
+        return f"Its parts were burned at {words}, whichever was best or worth a try there."
+
+
+# --------------------------------------------------------------------------
+# what came of it
+
+def _curve(record):
+    """The error score of a disc all over the part that was burned: [(share of the disc, score)]."""
+    return sorted((s["at"], max(1.0, s["score"])) for s in record.get("stripes", ()) if s.get("score") is not None)
+
+
+def _at(curve, place):
+    """The score in a place, from the ones next to it."""
+    after = next((n for n, (at, _score) in enumerate(curve) if at >= place), len(curve) - 1)
+    (a, before), (b, score) = curve[max(0, after - 1)], curve[after]
+    share = min(1.0, max(0.0, (place - a) / (b - a))) if b > a else 0.0
+    return before + (score - before) * share
+
+
+def ratio(record, other):
+    """How many times the errors of the other disc this one has, in the places that both of them
+    have something. None if there are none."""
+    mine, theirs = _curve(record), _curve(other)
+    if not mine or not theirs:
+        return None
+    start, end = max(mine[0][0], theirs[0][0]), min(mine[-1][0], theirs[-1][0])
+    if end < start:
+        return None
+    places = [start + (end - start) * n / (PLACES - 1) for n in range(PLACES)]
+    return sum(_at(mine, p) for p in places) / sum(_at(theirs, p) for p in places)
+
+
+def verdict(record, before):
+    """How a disc came out against the ones before it: {"title", "reason", ...}."""
+    others = [(r, other) for other in before if other.get("test") == "burn" and (r := ratio(record, other)) is not None]
+    score, against = record["score"], ""
+    if not others:
+        title = "A good start" if score <= learn.LIMIT else "A start"
+        against = "It is the first one of its kind, so there is nothing to compare it with yet. "
+    else:
+        best = min(others, key=lambda pair: 1 / pair[0])
+        last = others[-1]
+        if best[0] < BETTER:
+            title = "Your best one yet"
+        elif last[0] < BETTER:
+            title = "Better than the last one"
+        elif best[0] < 1 / BETTER:
+            title = "As good as your best"
+        else:
+            title = "Not your best one"
+        against = ("It has about as many errors as the last one like it. " if BETTER <= last[0] <= 1 / BETTER else
+                   f"It has {learn.percent(last[0])} than the last one like it. ")
+        if best[0] >= 1 / BETTER and last[0] >= 1 / BETTER:
+            against += "Discs differ, even in one pack, so that can happen. "
+    limit = ("100 is about as much as a player should have to cope with." if score <= learn.LIMIT else
+             "A player should not have to cope with more than about 100, so other discs may suit this drive better.")
+    return {"title": title, "reason": f"{against}Its error score is {score:.0f}. {limit}",
+            "last": round(others[-1][0], 3) if others else None}
+
+
+def lesson(tests, room):
+    """What the next disc of this kind goes by, in words, or None if that is still nothing."""
+    found = learn.work_out(tests)
+    if not found:
+        return None
+    best = found["best"]
+    if found["verdict"]["title"] == learn.SAME_ANYWAY:
+        return "The drive burns at the same speed whatever it is asked for, so there is nothing to choose."
+    if best.get("recipe"):
+        parts = [(share, x) for share, x in best["recipe"]]
+        said = ", then ".join([f"{x:g}x up to {mmc.size_text(round(after[0] * room))}"
+                               for (_share, x), after in zip(parts, parts[1:])] + [f"{parts[-1][1]:g}x"])
+    else:
+        said = f"{best['x']:g}x"
+    sure = [a["x"] for a in found["against"] if a["sure"]]
+    if len(found["against"]) == len(sure) and sure:
+        return f"This kind of disc burns best at {said}. The next one starts from there."
+    if best.get("recipe") or sure:
+        return f"The best way so far is {said}. The next one starts from there."
+    if not found["against"]:
+        return f"So far there is only {said}. The next one tries another speed."
+    return f"No speed is clearly better so far. {said} is slightly ahead, and the next one finds out more."
+
+
+def discs_of(tests):
+    """Those of these burns that were real discs and were scanned."""
+    return [test for test in tests if test.get("test") == "burn" and test.get("score") is not None]
+
+
+def discs(where=None):
+    """Every disc that was burned and scanned, oldest first, for a list of them."""
+    out = []
+    for (drive, kind, code), tests in learn.all_tests(where).items():
+        for test in discs_of(tests):
+            image = test.get("image") or {}
+            out.append({"file": test["file"], "date": test["date"], "drive": drive, "disc": kind, "code": code,
+                        "name": image.get("label") or image.get("name") or kind, "score": test["score"],
+                        "end": test["end"], "room": test.get("room") or test["end"],
+                        "speed": (test.get("speed") or {}).get("text"),
+                        "curve": [[at, round(score, 1)] for at, score in _curve(test)],
+                        "verdict": (test.get("auto") or {}).get("verdict")})
+    return sorted(out, key=lambda d: d["date"])
+
+
+# --------------------------------------------------------------------------
+# one burn
+
+class Plan:
+    """How Auto goes about a disc, before it starts."""
+
+    def __init__(self, drive_name, disc, sectors, available=0):
+        self.before, self.sectors = earlier(drive_name, disc), sectors
+        self.others = [] if self.before else _from_others(drive_name, disc)
+        self.look_at(disc)
+        self.bits, self.new_switch = self.choice.switches(available)
+
+    def look_at(self, disc):
+        """Go by what the drive says about the disc now. That can change once it is erased, or with a
+        switch on."""
+        self.disc, self.varies = disc, can_vary(disc, self.sectors)
+        self.choice = Choice(disc, self.before, self.others)
+
+    def parts(self):
+        """The speed to start with, laid out as for any other burn."""
+        if not self.choice.speeds:
+            return [(0, 0xFFFF, None)]
+        first = [*stripes_for(self.disc, self.sectors), self.sectors][0] if self.varies else self.sectors
+        x, kbps, _new = self.choice.next(0, first) if self.varies else self.choice.one(self.sectors, self.bits)
+        return [(0, kbps, x)]
+
+    def in_words(self):
+        """What is special about this disc, for people."""
+        count, kind = len(self.before), mmc.short_name(self.disc["type"])
+        said = []
+        if not count:
+            said.append(f"This is the first {kind} of its kind in this drive.")
+        else:
+            said.append(f"This goes by {count} earlier disc{'' if count == 1 else 's'} of the same kind.")
+        if self.varies:
+            said.append("Every part of it gets the speed that is best there, or one that is worth a try. Its errors "
+                        "are counted on the way.")
+        elif self.choice.speeds:
+            x, _kbps, new = self.choice.one(self.sectors, self.bits)
+            said.append(f"It is burned at {x:g}x" + (", because the last one came out badly." if new else "."))
+        if self.new_switch:
+            said.append("It also tries " + ("the drive's hidden switch A, which is probably HyperTuning."
+                                            if self.bits else "it again without the drive's hidden switch A."))
+        elif self.bits:
+            said.append("The drive's hidden switch A is on, because that was better so far.")
+        return " ".join(said)
+
+
+def warming(drive_name):
+    """How many minutes to warm this drive up before a burn. Without a test it is worth the time, unless
+    the drive is still warm."""
+    known = shared.warm_up(drive_name)
+    rested = last_burn(drive_name)
+    if (known and not known["helps"]) or (rested is not None and rested < WARM_FOR):
+        return 0
+    return known["minutes"] if known else warmth.MINUTES
+
+
+def minutes_for(kind, sectors, x=None):
+    """Roughly how long the steps of a burn take: {"write", "verify", "quality"}."""
+    at_1x = sectors * mmc.SECTOR / 1000 / writer.one_x(kind) / 60
+    fast = x or 6
+    return {"write": round(at_1x / (fast if fast <= 4 else (fast + 4) / 2) * 1.05 + 2, 1),
+            "verify": round(at_1x / (20 if kind == "cd" else 5.5) + 0.5, 1),
+            "quality": round(min(4.0, 1 + at_1x / 20), 1)}
+
+
+# --------------------------------------------------------------------------
+# setting a drive up with a rewritable disc
+
+def set_up_problem(disc):
+    """Why a drive cannot be set up with this disc, or None."""
+    name = mmc.short_name(disc["type"])
+    if disc["profile"] in warmth.TESTABLE:
+        return forge.problem_with(disc)
+    if writer.target(disc)["problem"]:
+        return f"a drive is set up with a DVD-RW or a DVD+RW, and this is a {name}"
+    return f"say what to burn on this {name}: an image, or files and folders"
+
+
+def is_cold(drive_name):
+    """Whether this drive has rested for long enough, as far as Burnish knows."""
+    rested = last_burn(drive_name)
+    return rested is None or rested >= COLD_FROM
+
+
+def set_up_steps(disc, cold=True):
+    """What setting a drive up consists of, as [(what, minutes)]."""
+    x = next((x for x, _kbps in writer.offered_speeds(disc)), 4)
+    room = disc.get("room") or USUAL_ROOM
+    once = round((min(FIRST, room) / forge.KIND.sectors_1x / min(x, 3.2) + 90) / 60, 1)
+    test = forge.outlook({**disc, "room": room})
+    compared = round(statistics.fmean(m for _x, m in test["speeds"]), 1) if test.get("speeds") else 30.0
+    todo = [("cold", once), ("warm", once)] if cold else [("warm", once)]
+    if disc["profile"] not in writer.ERASABLE:
+        return [*todo, ("test", compared)]
+    return [*todo, ("erase", round(room / forge.KIND.sectors_1x / min(x, 4) / 60 * 1.05 + 1, 1)), ("test", compared),
+            ("clear", 1.0)]
+
+
+def cost_of_a_cold_start(cold, warm):
+    """What two burns say about that, or None if there are not two."""
+    if not cold or not warm:
+        return None
+    margin = learn.sure_factor(1, warmth.USUAL_COUNTS) * warmth.USUAL * 2 ** 0.5
+    more = cold / warm
+    helps = more > math.exp(margin)
+    text = (f"Right after it was started, this drive left {learn.percent(more)} than once it was warm. So from now on "
+            "it is warmed up before a burn." if helps else
+            "This drive burns as well from a cold start as when it is warm, so there is no need to warm it up.")
+    return {"cold": cold, "warm": warm, "ratio": round(more, 3), "helps": helps, "minutes": warmth.MINUTES,
+            "text": text}
+
+
+# --------------------------------------------------------------------------
+# what Auto would do, before anyone starts it
+
+def outlook(drive_name, disc):
+    """What Auto can do with the disc in the drive. "does" is "set up", "burn" or None."""
+    before = earlier(drive_name, disc)
+    about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else None,
+             "discs": [{"date": t["date"], "score": t["score"], "name": (t.get("image") or {}).get("name")}
+                       for t in discs_of(before)]}
+    if writer.target(disc)["problem"]:
+        return about
+    about.update(does="burn", warm_up=warming(drive_name))
+    if set_up_problem(disc) is None:
+        todo = set_up_steps(disc, is_cold(drive_name))
+        about.update(does="set up", minutes=round(sum(m for _k, m in todo)), known=bool(before),
+                     steps=[{"key": key, "minutes": minutes} for key, minutes in todo])
+    return about
