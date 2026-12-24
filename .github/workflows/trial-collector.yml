@@ -1,0 +1,33 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: the collector in Cloudflare's own runtime, with a note that GitHub really signs. Removed before merging.
+name: trial collector
+on:
+  push:
+    branches: [sharing]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  collector:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --version; cd collector && npx --yes wrangler@4.173.1 deploy --dry-run --outdir /tmp/out
+      - run: |
+          cd collector
+          (npx --yes wrangler@4.173.1 dev --port 8787 > /tmp/dev.txt 2>&1 &)
+          for n in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8787/ && break; sleep 1; done
+          python3 ../.github/trial-collector.py main
+          # This run is not the Database workflow, so the real one turns it away. For the rest, take this one instead
+          sed -i -e 's#refs/heads/main#refs/heads/sharing#' -e 's#/.github/workflows/database.yml@#/.github/workflows/trial-collector.yml@#' worker.js
+          git --no-pager diff --stat; sleep 5
+          python3 ../.github/trial-collector.py here
+      - if: always()
+        run: cat /tmp/dev.txt
