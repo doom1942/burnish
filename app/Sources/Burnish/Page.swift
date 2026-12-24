@@ -209,7 +209,9 @@ extension AppModel {
             page.note = "Burnish does not know this drive yet, so the first disc also shows it how the drive burns. Setting it up "
                 + "with a DVD-RW first makes that one better."
         }
-        if auto.tells_apart.bool { page.rows.append(Deed("Find out what its hidden switches do") { self.tellApart() }) }
+        if auto.tells_apart.bool, hidesHyperTuning {
+            page.rows.append(Deed("Find out what the drive’s hidden switches do") { self.tellApart() })
+        }
         if auto.does.string == "set up" {
             page.rows.append(Deed("Get to know the drive again") { self.askToSetUp() })
         }
@@ -646,7 +648,7 @@ extension AppModel {
         page.lesson = (title: "What this disc taught it",
                        text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")")
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
-        if hasUnnamedSwitches {
+        if hidesHyperTuning {
             page.note += " That disc also shows which of the drive’s hidden switches is HyperTuning, before anything is burned on it."
         }
         page.main = takingOut

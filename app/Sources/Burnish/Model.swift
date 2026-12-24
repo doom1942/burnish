@@ -408,7 +408,11 @@ final class AppModel: ObservableObject {
 
     @Published var drives: [Drive] = []
     @Published var driveID = "" {
-        didSet { if driveID != oldValue { scanSpeed = 0 } }
+        didSet {
+            if driveID == oldValue { return }
+            scanSpeed = 0
+            isDriveUpToDate = false
+        }
     }
     @Published var results: [Tab: Results] = [:]
     @Published var log: [LogLine] = []
@@ -430,6 +434,7 @@ final class AppModel: ObservableObject {
 
     @Published var about = JSON(nil)        // everything that the drive says about itself and its settings
     @Published var wholeDrive = JSON(nil)   // the same from when there was no disc in it, which is when it tells more
+    var isDriveUpToDate = false             // whether nothing has happened since that could change it
     @Published var isAskingDrive = false
     @Published var driveProblem: String?    // why it did not answer
     /// The switches of a drive that someone wants always on or never on, by the names of both.
@@ -516,7 +521,7 @@ final class AppModel: ObservableObject {
             if self.tab == .strategies, !self.makesStrategies { self.tab = .learned }
             self.noticeAnotherDisc()
             self.lookAtDisc()
-            if self.about.drive.string != self.drive?.fullName { self.lookAtDrive() }
+            if !self.isDriveUpToDate { self.lookAtDrive() }
         }
     }
 
@@ -672,6 +677,7 @@ final class AppModel: ObservableObject {
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
         if shown.record.test.string != "build" { plan.forgetDisc() }        // it may have something else on it now
+        if startedWith != .drive { isDriveUpToDate = false }                // and Burnish may know more about the drive
         results[.burn]?.reload()
         // After a burn, this says nothing that the summary of the burn does not say too
         if startedWith == .burn, self.tab == tab, shown.unsupported != nil { self.tab = .burn }

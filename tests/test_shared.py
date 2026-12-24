@@ -161,12 +161,20 @@ class TestTogether(unittest.TestCase):
 
     def test_the_tables(self):
         text = database.tables(shared.combine([tune(), burned(), checked(), warmed()]), "2026-12-23")
-        for line in ("4 results, the last one from 2026-12-23.",
+        for line in ("4 results so far, the last one from 2026-12-23.",
                      f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | 0 |  | 4x (+48%), 8x (+121%) |",
                      f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
             self.assertIn(line, text)
         alone = database.tables(shared.combine([burned()]), "2026-12-23")
         self.assertIn(f"| DVD+R | `{CODE}` | {DRIVE} | 3x with switch A on | 82 | 1 |", alone)
+        data = shared.combine([burned()])               # and by its real name once a drive like it has shown that
+        data["drives"].append({
+            "drive": DRIVE.rsplit(" ", 1)[0] + " ZZ99", "connections": [], "counts": None, "works": {}, "warm_up": None,
+            "checks": 0, "made_by": "Lite-On", "burns": [], "buffer_kb": 384, "switches": ["a"],
+            "signs": {"a": {"is": "hypertuning", "drives": 3}}, "not_known": []})
+        text = database.tables(data, "2026-12-23")
+        self.assertIn(f"| {DRIVE} | 3x with HyperTuning on | 82 | 1 |", text)
+        self.assertIn("| Lite-On |  | 384 KB | HyperTuning (a, 3 drives) |", text)
         self.assertIn("Nobody has shared a disc yet", database.tables(shared.combine([]), "2026-12-23"))
         even = shared.combine([tune({8: 50, 6: 50, 4: 50})])
         self.assertIn(f"| {DRIVE} | 8x (nothing to compare) | ", database.tables(even, "2026-12-23"))

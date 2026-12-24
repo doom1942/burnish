@@ -26,6 +26,7 @@ order, that comes out here.
 """
 
 import contextlib
+import functools
 import itertools
 import json
 import os
@@ -325,12 +326,18 @@ def known(drive_name, where=None):
     return _together(_from_others(drive_name), notes(drive_name, where).get("signs") or {})
 
 
+@functools.lru_cache(maxsize=1)
+def _drives_of_others(path, _changed):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)["drives"]
+
+
 def _from_others(drive_name):
     """The same from the shared database, for drives of this model with any firmware."""
-    out = {}
-    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, AttributeError), \
-            open(os.path.join(learn.folder(), "database.json"), encoding="utf-8") as f:
-        rows = [d for d in json.load(f)["drives"] if learn.model_of(d["drive"]) == learn.model_of(drive_name)]
+    out, path = {}, os.path.join(learn.folder(), "database.json")
+    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, AttributeError):
+        rows = [d for d in _drives_of_others(path, os.stat(path).st_mtime_ns)
+                if learn.model_of(d["drive"]) == learn.model_of(drive_name)]
         for row in sorted(rows, key=lambda d: d["drive"] == drive_name):
             for key, sign in (row.get("signs") or {}).items():
                 if key in LETTERS and sign["is"] in switches.FEATURES:
@@ -343,6 +350,12 @@ def _from_others(drive_name):
 def names(drive_name, where=None):
     """The names of its switches that are certain: {"a": "HyperTuning"}."""
     return {key: switches.FEATURES[sign["is"]].name for key, sign in known(drive_name, where).items() if sign["is"]}
+
+
+def translated(rows):
+    """The same rows, each about one "drive", with the real names of its switches in all texts."""
+    names_of = functools.lru_cache(maxsize=None)(names)
+    return [json.loads(switches.translate(json.dumps(row), names_of(row["drive"]))) for row in rows]
 
 
 def meant(drive_name, wanted):

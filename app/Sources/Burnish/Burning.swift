@@ -305,7 +305,7 @@ extension AppModel {
             guard let self else { return }
             self.plan.isLooking = false
             if self.plan.discsSeen != which { return self.lookAtDisc() }
-            if self.about.drive.string != self.drive?.fullName { self.lookAtDrive() }
+            if !self.isDriveUpToDate { self.lookAtDrive() }
         })
     }
 

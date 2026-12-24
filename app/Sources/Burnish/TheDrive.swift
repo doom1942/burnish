@@ -34,6 +34,7 @@ extension AppModel {
     /// Takes in what the drive has said about itself.
     func note(_ said: JSON) {
         about = said
+        isDriveUpToDate = true
         driveProblem = nil
         if said.settings.exists { wholeDrive = said }
     }
@@ -82,8 +83,11 @@ extension AppModel {
         return arguments
     }
 
-    /// Whether the drive has any that nobody has put a name to yet.
-    var hasUnnamedSwitches: Bool { (plan.disc?.info.switches.array ?? about.switches.array).contains { !$0.sure.bool } }
+    /// Whether the drive has some, but nobody has shown yet which of them is HyperTuning.
+    var hidesHyperTuning: Bool {
+        let told = plan.disc?.info.switches.array ?? about.switches.array
+        return told.contains { !$0.sure.bool } && !told.contains { $0["is"].string == "hypertuning" && $0.sure.bool }
+    }
 
     /// Whether the disc in the drive will do for finding out which hidden switch is which.
     var canTellApart: Bool { running == nil && (plan.disc?.auto.tells_apart.bool ?? false) }
@@ -520,8 +524,9 @@ private struct Unexplained: View {
 
     private func said(_ count: Int) -> String {
         if count == 0 { return "Burnish has looked at every setting that the drive has, and knows what each of them is." }
-        return "Burnish has looked at every setting that the drive has. The maker of the drive has not said what "
-            + (count == 1 ? "this one is" : "these are") + " for, and Burnish does not touch "
-            + (count == 1 ? "it." : "them.") + " In the shared database, others may recognise " + (count == 1 ? "it." : "them.")
+        let what = count == 1 ? "this one is" : "these are", them = count == 1 ? "it" : "them"
+        let they = count == 1 ? "it is" : "they are"
+        return "Burnish has looked at every setting that the drive has. Its maker never said what \(what) for, so Burnish does "
+            + "not touch \(them). Once \(they) in the shared database, somebody may work it out."
     }
 }

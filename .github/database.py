@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from burnish import rank, shared, switches
+from burnish import learn, rank, shared, switches
 
 LABEL, WITHDRAWN = "shared result", "withdrawn"
 A_DAY = 25                  # forms from one person in one day that go in
@@ -233,19 +233,25 @@ def _checked(way):
 
 def tables(data, day):
     """README.md of the branch: everything in burnish.json, for people."""
+    names = {learn.model_of(d["drive"]): {key: switches.FEATURES[sign["is"]].name for key, sign in d["signs"].items()}
+             for d in data["drives"] if d.get("signs")}
+
+    def named(row, text):               # HyperTuning in place of switch A, once a drive like it has shown that
+        return switches.translate(text, names.get(learn.model_of(row["drive"])))
     best = _table(("Disc", "Maker's code", "Drive", "The best way", "Error score", "Used", "Right", "And then"), (
-        (k["disc"], _code(k["code"]), k["drive"], shared.in_short(k), k["options"][0]["score"],
+        (k["disc"], _code(k["code"]), k["drive"], named(k, shared.in_short(k)), k["options"][0]["score"],
          f"{k['options'][0]['used']:,}", _checked(k["options"][0]),
-         ", ".join(f"{o['name'].replace(', then', ' then')} (+{o['more']}%)" for o in k["options"][1:4] if o["more"]))
+         named(k, ", ".join(f"{o['name'].replace(', then', ' then')} (+{o['more']}%)"
+                            for o in k["options"][1:4] if o["more"])))
         for k in data["kinds"]))
     burns = _table(("Disc", "Maker's code", "Drive", "Speed", "Error score", "Burns"), (
-        (b["disc"], _code(b["code"]), b["drive"], _speed(b),
+        (b["disc"], _code(b["code"]), b["drive"], named(b, _speed(b)),
          f"{b['score']:.0f}" + (f" ({b['best']:.0f} to {b['worst']:.0f})" if b["burns"] > 1 else ""), b["burns"])
         for b in data["burns"]))
-    names = [n for n in shared.CHECKS[2:] if any(n in d["works"] for d in data["drives"])]
-    drives = _table(("Drive", "Connection", "Error counts by", *names, "Warming up", "Checks"), (
+    checked = [n for n in shared.CHECKS[2:] if any(n in d["works"] for d in data["drives"])]
+    drives = _table(("Drive", "Connection", "Error counts by", *checked, "Warming up", "Checks"), (
         (d["drive"], ", ".join(d["connections"]), d["counts"],
-         *(_works(d["works"].get(n)) for n in names),
+         *(_works(d["works"].get(n)) for n in checked),
          "" if not d["warm_up"] else "helps" if d["warm_up"]["helps"] else "does not help", d["checks"])
         for d in data["drives"]))
     told = [d for d in data["drives"] if "switches" in d]

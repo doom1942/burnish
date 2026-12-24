@@ -357,6 +357,7 @@ def cmd_learned(args, out):
         if found:
             kinds.append({"drive": drive, "disc": disc, "manufacturer_code": code, "date": tests[-1]["date"], **found,
                           "from": learn.made_from(found)})
+    kinds = signs.translated(kinds)
     out.event("learned", kinds=kinds)
     if args.json:
         print(json.dumps(kinds, indent=2))
@@ -411,6 +412,8 @@ def cmd_database(args, out):
     if fetched and not args.json:
         out.say("Fetched what others have found.")
     data = shared.load()
+    if data:
+        data = {**data, "kinds": signs.translated(data["kinds"]), "burns": signs.translated(data["burns"])}
     out.event("database", database=data, page=shared.PAGE, fetched=bool(fetched))
     if args.json:
         print(json.dumps(data, indent=2))

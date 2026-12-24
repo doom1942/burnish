@@ -315,6 +315,19 @@ class TestSoFar(test_forge.Small):
         self.assertRegex(steps["helps"]["text"], r"^DVD\+R FAKEDISC-R01-001: \d+% fewer errors\.$")
         self.assertIn("Burns best with HyperTuning on", steps["speeds"]["text"])
         self.assertIn("yes Which of its hidden switches", self.cli("settings")[1])
+        for command in ("learned", "discs", "database"):
+            self.assertEqual(self.cli(command)[0], 0)
+        self.assertIn("Burns best with HyperTuning on", self.cli("learned")[1])
+
+    def test_lists_of_many_drives(self):
+        """Each row goes by what is known about its own drive."""
+        self.use(BURNISH_RESULTS=self.folder)
+        other = "ASUS SDRW-08D2S-U LG00"
+        signs.remember(DRIVE, {"a": {"is": "hypertuning", "why": "It took longer."}})
+        rows = [{"drive": name, "text": "6x with switch A on", "keys": ["a"]} for name in (DRIVE, other, DRIVE)]
+        self.assertEqual([row["text"] for row in signs.translated(rows)],
+                         ["6x with HyperTuning on", "6x with switch A on", "6x with HyperTuning on"])
+        self.assertEqual({row["keys"][0] for row in signs.translated(rows)}, {"a"})
 
     def test_a_drive_without_hidden_switches(self):
         self.use(FAKE_MAKER="lg")

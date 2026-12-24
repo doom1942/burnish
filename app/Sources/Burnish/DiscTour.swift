@@ -92,7 +92,8 @@ enum DiscTour {
 
     /// The same for someone who asks for it, and what the advanced view then says about the drive.
     private static func switchesAgain(_ folder: URL) async -> [String] {
-        var failures = press("Find out what its hidden switches do")
+        var failures = model.page.rows.contains { $0.name.hasPrefix("Find out") } ? ["it offers to find out what it knows"] : []
+        model.tellApart()
         _ = await Tour.wait(seconds: 300) { (model.results[.drive]?.tries.count ?? 0) > 7 || model.running == nil }
         await Tour.picture("a6 finding out again", folder, wait: 0.1)
         failures += await see(found, seconds: 300)

@@ -11,7 +11,7 @@
 import argparse
 import statistics
 
-from . import auto, burn, drivers, forge, learn, mmc, warmth, writer
+from . import auto, burn, drivers, forge, learn, mmc, signs, warmth, writer
 from .drive import INTERRUPTED, DriveError
 from .output import disc_line, gb, take
 from .pitburn import cmd_burn, confirm, disc_to_write, erase, names_a_drive
@@ -116,7 +116,7 @@ def _burn_once(out, drive, session, disc, size, source, kbps, name):
 
 def cmd_discs(args, out):
     """Every disc that was burned and scanned, and how good it is."""
-    found = auto.discs(args.dir)
+    found = signs.translated(auto.discs(args.dir))
     out.event("discs", discs=found)
     for d in found:
         out.hint(f"{d['date'][:10]}  {d['score']:6.0f}  {d['disc']} {d['code'] or ''}  {d['name']}")
