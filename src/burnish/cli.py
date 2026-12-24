@@ -17,10 +17,12 @@ from .output import Output
 
 
 def _switches(text):
+    """Their names. What HyperTuning is depends on the drive, so signs.meant() turns them into switches later."""
     try:
-        return switches.named(text.split(","))
+        switches.named(text.split(","))
     except DriveError as e:
         raise argparse.ArgumentTypeError(str(e)) from e
+    return [name.strip().lower() for name in text.split(",")]
 
 
 def _speeds(text):
@@ -148,10 +150,10 @@ def build_parser():
     c.add_argument("--copies", type=int, default=1, help="how many discs to burn, one after the other")
     c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
     c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0, help="start right away")
-    c.add_argument("--switches", type=_switches, default=0, metavar="LIST",
+    c.add_argument("--switches", type=_switches, default=(), metavar="LIST",
                    help="burn switches of the drive to always have on, such as hypertuning. By itself it only tries "
                         "that one, and keeps it if it helps")
-    c.add_argument("--without", type=_switches, default=0, metavar="LIST", help="those that it must not even try")
+    c.add_argument("--without", type=_switches, default=(), metavar="LIST", help="those that it must not even try")
     c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N",
                    help=f"warm the drive up for this long first (default: {warmth.MINUTES}, unless it is still warm or "
                         "does not need it)")
@@ -183,7 +185,7 @@ def build_parser():
     c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N", help="the same for another time")
     c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0,
                    help="do not, whatever a test has shown")
-    c.add_argument("--switches", type=_switches, default=0, metavar="LIST",
+    c.add_argument("--switches", type=_switches, default=(), metavar="LIST",
                    help="switches of the drive to have on: " + ",".join(s.key for s in switches.SWITCHES))
     c.add_argument("--book-type", choices=("rom", "own"),
                    help="have a DVD+R call itself a DVD-ROM, or what it is (default: up to the drive)")

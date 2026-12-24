@@ -195,8 +195,7 @@ def add(waiting, everything):
         known = [*everything, *fresh.values()]
         mine = [r for r in known if r["by"] == by]
         if problem:
-            refused[number] = f"This could not go into the database: {problem}. If you think that it should, say " \
-                              "so here."
+            refused[number] = f"This couldn't go into the database: {problem}. If you think it should, say so here."
         elif any(r["data"] == data for r in known):
             refused[number] = "This result is already in the database, so there is nothing to add."
         elif sum(r["day"] == issue["createdAt"][:10] for r in mine) >= A_DAY:
@@ -250,21 +249,23 @@ def tables(data, day):
          "" if not d["warm_up"] else "helps" if d["warm_up"]["helps"] else "does not help", d["checks"])
         for d in data["drives"]))
     told = [d for d in data["drives"] if "switches" in d]
-    settings = _table(("Drive", "Made by", "Burns", "Buffer", "Burn switches", "Settings that nobody knows yet"), (
+    settings = _table(("Drive", "Made by", "Burns", "Buffer", "Burn switches", "Settings nobody has explained"), (
         (d["drive"], d["made_by"], ", ".join(d["burns"]), f"{d['buffer_kb']:,} KB" if d["buffer_kb"] else "",
          ", ".join(_switch(key, d["signs"].get(key)) for key in d["switches"]), ", ".join(d["not_known"]))
         for d in told))
     return f"""# What people have found with Burnish
 
-{data["results"]:,} {"result" if data["results"] == 1 else "results"}, the last one from {day}. Burnish fetches
-[burnish.json](burnish.json) and goes by it with the first disc of a kind. After that, everyone's own discs come first.
+{data["results"]:,} {"result" if data["results"] == 1 else "results"} so far, the last one from {day}. This is where
+[Burnish]({shared.HOME}) looks when you burn a kind of disc for the first time. It reads
+[burnish.json](burnish.json), and the tables below say the same for people.
 
-Burnish sends the results by itself once someone has agreed to that. A program checks them, puts discs that were
-burned alike together, and works out which way is best. [How it works]({shared.HOME}/blob/main/docs/database.md)
+Most of this comes straight from people's Macs, once they've said yes to that. A program checks it, puts discs
+together that were burned alike, and works out which way is best.
+[Here's how]({shared.HOME}/blob/main/docs/database.md#how-it-finds-the-best-way)
 
-The error score is 0 for a perfect disc. 100 is about as much as a player should have to cope with. Scores
-from different drives cannot be compared, because every drive counts in its own way. All of this is under
-[the same licence]({shared.HOME}/blob/main/LICENSE) as Burnish.
+An error score of 0 is perfect, and 100 is about as much as a player should have to put up with. You can't compare
+scores between drives, because each of them counts in its own way. It's all under
+[the same licence]({shared.HOME}/blob/main/LICENSE) as Burnish, so help yourself.
 
 ## The best way to burn
 
@@ -282,8 +283,8 @@ from different drives cannot be compared, because every drive counts in its own 
 
 {settings if told else "Nobody has shared this yet."}
 
-Some drives have settings that their maker never explained. The last column says where they are. If you find out what
-one of them does, [say so]({shared.HOME}/issues/new/choose), and Burnish can learn to use it.
+Some drives have settings that their maker never explained. The last column says where they are. If you work out
+what one of them does, [please tell me]({shared.HOME}/issues/new/choose), and Burnish can learn to use it.
 """
 
 

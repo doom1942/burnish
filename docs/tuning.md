@@ -1,210 +1,262 @@
 # Tuning
 
-How good a burned disc is depends on the drive, the disc and the speed together. PitForge
-is the part of Burnish that finds out what is best with yours. It works from outside the
-drive, with what every program may ask of it. It does not touch the drive's firmware.
+How well a disc turns out depends on the drive, the disc and the speed, and on how those three get along.
+You can't look that up. You have to burn something and count the errors.
 
-- [Auto](#auto) does it by itself with every disc that you burn.
-- [Test burns](#test-burns) do it all at once, with a disc that you can spare.
-- The [warm-up test](#warming-up) shows whether your drive burns better once it is warm.
+That's what this part of Burnish does, and it does most of it without being asked. It only ever talks to
+the drive in ways that any program can. It never touches the firmware.
 
-The last two are under **Tune** in the advanced view.
+- [Auto](#auto) learns from every disc you burn.
+- [HyperTuning](#hypertuning-and-friends) and the other settings that drives keep to themselves are under
+  **Your drive**.
+- [Test burns](#test-burns) and the [warm-up test](#warming-up) are for when you'd like to know now. They're
+  under **Tune**.
 
 ## Auto
 
-This is what happens when you drop something on the window and press Burn. There is no
-artificial intelligence in it, and it needs no account. It burns, counts the errors, and keeps
-what did best.
+This is what runs when you drop something on the window and press Burn.
 
-**On a DVD+R or DVD+RW**, the drive can pause and go on exactly where it was. So Burnish burns the
-disc in up to 16 parts. After each, it counts the errors in it, and then chooses the speed for the
-next one. It goes by every earlier disc of the same kind and by this one so far. Mostly that is
-the speed that should leave the fewest errors there. Now and then it is another one that could
-turn out to be better. The more it knows, the less often it does that.
+**A DVD+R or DVD+RW can stop and carry on** exactly where it was. So Burnish burns it in up to 16 parts.
+After each one it counts the errors, looks at everything it knows about this kind of disc, and picks the
+speed for the next. Usually that's the speed that should leave the fewest errors there. Every so often it's
+another one that might turn out better, because if you never try anything you never find out. The more it
+knows, the less it experiments.
 
-**On a DVD-R, DVD-RW or CD**, everything has to go down in one go at one speed. One disc can only
-say so much then, and two discs from one pack are never quite the same. So Burnish stays with
-the speed that is best as far as it knows, and only tries another one if a disc came out badly.
-A [test burn](#test-burns) tells you more about these.
+**A DVD-R, DVD-RW or CD has to go down in one go**, at one speed, so it teaches you a lot less. And two discs
+out of the same pack are never quite the same. So here Burnish sticks to the best speed it knows, and only
+tries another if a disc came out badly. If you want to know more, do a [test burn](#test-burns).
+
+What to expect:
 
 | | |
 |---|---|
-| The first disc of a kind | Burnish tries every speed on parts of it, so it is good but not the best. If [others have burned this kind](database.md) in the same drive, it starts from what they found, and is much closer |
-| The next few | Each comes closer to the best that this drive can do with this kind of disc |
-| After that | There is less and less left to gain. A disc can still come out worse than the last one, because discs differ |
+| Your first disc of a kind | Good, but not the best your drive can do, since parts of it went on trying things out. If [other people have burned this kind](database.md) in the same drive, it starts from what they found and gets much closer |
+| The next few | Closer each time |
+| After that | There isn't much left to gain. One can still come out worse than the last, because discs differ |
 
-On made-up discs, the first one mostly had about 15% more errors than the best possible one, the
-second 5%, and the fourth 2 to 3%. With what others had found to start from, the first one had 3%
-more. [How it works](ARCHITECTURE.md#auto) has more numbers. **Nobody has tried this on a real drive
-yet.**
+I've only been able to test this on made-up discs so far. There, the first disc had about 15% more errors
+than the best one possible, the second 5% and the fourth 2 to 3%. Starting from other people's results, the
+first one had 3% more. [The numbers](ARCHITECTURE.md#auto) are in the developer docs. How it does on a real
+drive is something I'd love to hear from you.
 
-If the drive has [a hidden switch](#the-drives-own-switches) that is probably HyperTuning, Auto
-tries it on the second disc, and keeps it if it helps. It also warms the drive up first, unless
-the drive is still warm or does not need it.
-
-**A disc that went wrong counts too.** If the comparison finds something, or if the drive gives up,
-the next disc does not make the same mistake.
+A disc that goes wrong is worth something too. If the comparison finds a mistake or the drive gives up, the
+next disc won't do the same thing again.
 
 ### Getting to know a drive
 
-With a DVD-RW or DVD+RW, Burnish can find out something before you burn anything that matters:
+With a DVD-RW or DVD+RW, Burnish can sort out a few things before you burn anything you care about:
 
-1. It burns part of the disc twice, first with the drive cold and then warm. That shows whether
-   to warm it up from then on.
-2. It fills the disc with rings at every speed, and counts the errors in each.
+1. It burns part of the disc with the drive cold, then does it again now that it's warm. If that made a
+   difference, it warms the drive up from then on.
+2. It fills the disc with rings at every speed and counts the errors in each.
 3. It erases the disc again.
 
-That takes about 50 minutes. What it learns about the speeds only goes for this kind of disc. What
-it learns about the drive goes for all of them.
+That's about 50 minutes. What it learns about speeds is only about this kind of disc. What it learns about
+the drive goes for all of them.
+
+## HyperTuning and friends
+
+If you've used ImgBurn with a Lite-On drive, you may remember its settings for HyperTuning, OverSpeed and
+SmartBurn. Lite-On never said how a program sets them. Plenty of drives with another name on the front are
+made by Lite-On too, and may have them. Mine says ASUS.
+
+Burnish finds them by asking the drive. Mine answers that it has four:
+
+| | What it does |
+|---|---|
+| **SmartBurn** | Slows the drive down when it runs into trouble. It's on unless you turn it off |
+| **HyperTuning** | Works out how to burn this very disc, just before it starts, instead of going by what the firmware says about such discs. It's [for write-once discs](https://myce.com/blog/other/lite-on-shm-165p6s-super-allwrite-dvd-burner-review-143/), so not for a DVD-RW |
+| **Online HyperTuning** | Keeps checking what it has just burned, and adjusts |
+| **OverSpeed** | Burns faster than the disc was made for |
+
+Does it help? The first DVD+R I burned with what I think is HyperTuning scored 82. An older disc of the same
+kind scored 175. That's one disc each, so it proves nothing, but it's why I wanted this in here.
+
+### Which is which
+
+SmartBurn is easy, because Ricoh drives have the same setting and that one is documented. The other three
+come as nothing but bits, so until somebody has checked, Burnish calls them Switch A, B and C and says what
+they probably are.
+
+To find out for certain, put in a blank DVD+R or DVD-R, go to **Your drive** and press **Find out which is
+which**. If you use Auto, it does this by itself with your first blank disc. Then it's simple. Burnish flips
+one switch, has the drive get ready to burn, watches what it does, and moves on to the next:
+
+- With **HyperTuning** on, the drive takes longer to set its laser.
+- With **OverSpeed** on, it offers a faster speed for the disc.
+- With **Online HyperTuning** on, it stops now and then during a burn. That needs a real one, so a test burn
+  looks out for it. If the other two are known, it's also simply the one that's left.
+
+It goes round twice and tries anything that looks different again, because one slow start could be a fluke.
+The whole thing takes about five minutes. Drives set their laser in an area that's there for nothing else,
+so **the disc is still blank afterwards** and you can burn it as usual.
+
+If nothing gives a switch away, Burnish tells you that and leaves the name alone.
+
+You can check with your own eyes, too. The author of ImgBurn says that the light on these drives
+[blinks twice in a row](https://forum.imgburn.com/topic/18912-verify-error-with-ihas624-b/) while
+HyperTuning is at work. If yours does that with a switch on, `burnish settings --blinks a` makes a note of
+it.
+
+What your drive shows goes into [the database](database.md) if you share your results. If somebody with the
+same drive got there first, you see the right names from the start.
+
+### Turning them on
+
+**Your drive** has a menu for each of them, and what you pick there goes for every disc. I'd leave
+HyperTuning at **Up to Auto**: that tries it on the second disc of each kind, and keeps it on if that disc
+had fewer errors than the first.
+
+A drive forgets these settings when it loses power. Burnish sets them again before each burn, and puts them
+back afterwards.
+
+Don't expect miracles. I burned the same DVD-RW 20 times with every combination of the three, and couldn't
+tell the difference. That fits, because HyperTuning isn't for DVD-RW.
+
+### Settings nobody has explained
+
+A drive keeps its settings on numbered pages, and it tells you which bits a program may change. Burnish
+reads all of them. If it finds some that nobody has ever explained, they're listed under **Your drive**, and
+it keeps its hands off them.
+
+They go into the database too. That's how the next HyperTuning would get found: a few people with the same
+drive compare notes, and one of them works out what it does.
+
+### Plextor and Pioneer
+
+Some of these makers' own settings are known well enough to change. The drive keeps them, for other programs
+as well.
+
+| | |
+|---|---|
+| Plextor | **PoweRec** picks a speed that the disc can take, which may be slower than the one you asked for. **VariRec** burns with a little more or less laser power. **GigaRec** puts more or less than usual on a CD-R. **SpeedRead** reads films at full speed |
+| Pioneer | **Quiet mode**. **Optimal writing speed** does what PoweRec does. **PureRead** decides what happens to a spot on an audio CD that can't be read. Three more are about the current it draws, a gentler tray, and the light on the front |
+
+Nobody has tried any of these with Burnish on a real drive yet, so it reads each one back after changing it
+and tells you if the drive didn't take it.
+
+BenQ drives have SolidBurn, WOPC and OverSpeed, and Samsung drives have Magic Speed. There are Windows
+programs that set those, and one that makes a Lite-On forget what it has learned about discs. But I haven't
+found anyone who wrote down how they do it, and I'm not going to guess on your drive. If you know,
+[please tell me](https://github.com/doom1942/pitglyph/issues/new/choose).
 
 ## Test burns
 
-A test burn fills one disc with stripes. Each is burned at another speed, in turns, from the
-middle to the edge. Then the drive counts the errors in every stripe, and Burnish says
-which speed suits this kind of disc.
+A test burn gives you all the answers at once, for the price of a disc. It fills one with stripes, each at
+another speed, from the hub to the edge. Then the drive counts the errors in every stripe.
 
-1. Put in a disc of the kind that you want to know about, one that you can spare.
-2. Choose **Tune > Test burn** and the speeds to compare, and press Start. It takes 20 to 40
-   minutes.
-3. From then on, Auto starts from there, and **Burn by hand** offers "Best known" as the speed.
-   **Best settings** lists what is known so far.
+1. Put in a disc of the kind you want to know about, and one you can spare.
+2. Go to **Tune > Test burn**, tick the speeds to compare, and press Start. It takes 20 to 40 minutes.
+3. From then on, Auto starts from what it found, and Burn by hand has a "Best known" speed. **Best settings**
+   lists everything that's known so far.
 
 | Disc | |
 |---|---|
-| DVD+R, DVD-R | Used up by the test |
-| DVD+RW | Everything on it is replaced. You can use it again |
-| DVD-RW | Erased in full first, unless it is new. That takes about as long as filling it. You can use it again |
+| DVD+R, DVD-R | The test uses it up |
+| DVD+RW | You lose what's on it, and can use it again |
+| DVD-RW | The same, but it's erased in full first unless it's new. That takes about as long as filling it |
 | CD, Blu-ray | Not yet |
 
-Your drive has to report error counts, and [not all do](drives.md). To be sure of that
-before a disc is used up, Burnish wants to have scanned a DVD in the same drive first.
+Your drive has to be able to count errors, and [not all of them can](drives.md). To make sure of that before
+it uses up a disc, Burnish wants to have scanned a DVD in the drive first.
 
 ### What the result says
 
-The **error score** puts PI errors and PI failures together. 0 is perfect, and 100 is about
-as much as a player should have to cope with. The graph shows it across the disc, with a line
-for each speed and a dot for each stripe.
+The **error score** rolls PI errors and PI failures into one. 0 is perfect, and 100 is about as much as a
+player should have to put up with. The graph shows it across the disc, with a line for each speed and a dot
+for each stripe.
 
-- **Burns best at 6x**: the other speeds have more errors, and that is no coincidence.
-- **Burns best at 8x, then 6x**: a recipe does better than any one speed.
-- **No clear winner**: they are too close to call. Any of them will do. Another test burn of
-  the same kind of disc adds to this one.
-- **Even then there are more errors than a player should have to cope with**: this drive and
-  these discs do not go well together. Another brand will do more for you than any setting.
+- **Burns best at 6x.** The other speeds left more errors, and it wasn't luck.
+- **Burns best at 8x, then 6x.** A recipe beats any single speed.
+- **No clear winner.** It's too close to call, so any of them will do. Another test burn of the same kind of
+  disc adds to this one.
+- **Even then there are more errors than a player should have to cope with.** This drive and these discs
+  don't get on. Another brand will do more for you than any setting.
 
-What is known belongs to one kind of disc in one drive with one firmware. Burnish tells
-kinds of disc apart by the code of their maker, which Disc info shows too. It comes from the
-saved burns. Move one to the Trash in **Window > Results**, and it is forgotten.
+All of this is about one kind of disc in one drive with one firmware. Burnish tells kinds of disc apart by
+the maker's code on them, which you can see under Disc info. It works all of it out from your saved burns,
+so if you move one to the Trash, it's forgotten.
 
-### Why stripes
+### Why stripes?
 
-Errors depend on where on the disc you look at least as much as on the speed. A disc is
-often worst in the first few hundred megabytes and near the edge. Two discs of the same pack
-differ as well. With stripes, every speed gets its share of every part of the same disc, and
-[the sums](ARCHITECTURE.md#test-burns) allow for what is left of that.
+Because where you look on a disc makes at least as much difference as the speed. The first few hundred
+megabytes are often the worst, and so is the edge. Two discs from one pack differ as well. With stripes,
+every speed gets its share of every part of the same disc, and [the sums](ARCHITECTURE.md#test-burns) take
+care of the rest.
 
 ## Recipes
 
-Sometimes one speed is best near the middle of a disc, and another one further out. A test
-burn then comes to a **recipe**: which speed to burn each part at, such as 8x up to 2.3 GB
-and 6x after that. Auto does that by itself. Burn by hand follows it when Speed is set to the
-best known one, and its graph shows what the recipe asked for next to what the drive did.
+Sometimes one speed is best near the hub and another one further out. Then a test burn ends in a **recipe**,
+such as 8x up to 2.3 GB and 6x after that. Auto comes up with these too. Burn by hand follows one if Speed is
+set to the best known, and draws what the recipe asked for next to what the drive did.
 
-- DVD+R and DVD+RW discs can follow a recipe, because the drive can go on exactly where it
-  paused. Every other disc has to keep to one speed.
-- A recipe has to leave at least 5% fewer errors than the best single speed, and that must
-  not be a coincidence. It changes the speed three times at most.
-- **You can write your own.** Choose **My own recipe** as the speed in Burn by hand. `8, 6@2300`
-  is 8x, and 6x from 2,300 MB on.
+- It only works on a DVD+R or DVD+RW, because nothing else can change speed halfway without a gap.
+- A recipe has to leave at least 5% fewer errors than the best single speed, and not by luck. It changes the
+  speed three times at most.
+- **You can write your own.** Pick **My own recipe** as the speed in Burn by hand. `8, 6@2300` is 8x, then 6x
+  from 2,300 MB on.
 
 ## Warming up
 
-A laser changes as it gets warm, and the drive sets it just before a burn. If the drive is
-cold then, that may no longer fit a few minutes later. On an ASUS SDRW-08D2S-U, the first
-burn after 40 minutes of rest left over 60% more errors than the ten after it. That was one
-burn, so it proves nothing yet.
+A laser changes as it warms up, and the drive only sets it just before a burn. If the drive was cold at that
+moment, the setting may not fit any more a few minutes later. On my ASUS, the first burn after 40 minutes of
+rest had over 60% more errors than the ten that came after it. It only happened the once, so I wouldn't bet
+on it, but it's easy to test.
 
-Auto and **Warm the drive up first** in Burn by hand keep the drive busy for ten minutes before
-it burns. Nothing is written. Depending on the disc and the drive, the laser follows the groove of the
-blank disc, goes through a burn on low, or reads what is on the disc. If nothing works with
-the disc that is in it, Burn by hand asks for another one first, and then for yours again. Auto
-never asks for another disc, and starts right away.
+To warm a drive up, Burnish keeps it busy for ten minutes without writing anything. Depending on the disc,
+the laser follows the empty groove, goes through a burn on low, or just reads. If the disc in the drive isn't
+good for any of that, Burn by hand asks for another one first and then for yours again. Auto doesn't bother
+you with that and starts right away.
 
-The **warm-up test** finds out whether that does your drive any good. It burns the same
-DVD-RW or DVD+RW six times: twice after 30 minutes of rest, twice right after other work,
-and twice after a rest and ten minutes of warming up. It takes about three hours, and the
-drive has to be left alone until then. If warming up helps, Burnish does it by itself from then
-on. [Getting to know a drive](#getting-to-know-a-drive) looks at the same thing with only two
-burns.
+The **warm-up test** shows whether it does yours any good. It burns the same DVD-RW or DVD+RW six times:
+twice after half an hour of rest, twice straight after other work, and twice after a rest and a warm-up. It
+takes about three hours, and you have to leave the drive alone the whole time. If warming up helps, Burnish
+does it by itself from then on. [Getting to know a drive](#getting-to-know-a-drive) looks at the same thing
+with just two burns.
 
 ![A warm-up test: after a rest, the errors climb far above those of the burns after other work or after warming up](images/warm-up-test.png)
 
 ## Burns that check themselves
 
-Turn on **Check itself on the way** in Burn by hand. Every 400 MB, the drive finishes what it is
-writing and counts the errors in the last stretch. If there are too many, or if the Mac did
-not keep up, the burn goes on at the next slower speed. It never goes below half of the speed
-that it started with. The result shows the error score of each stretch.
+Tick **Check itself on the way** in Burn by hand, and the drive stops every 400 MB to count the errors in
+what it just burned. If there are too many, or if your Mac couldn't keep up, it carries on at the next slower
+speed. It won't go below half the speed it started with.
 
-This takes a few minutes longer. DVD+R and DVD+RW discs can do it, also with two layers,
-because the drive can go on exactly where it paused. Every other disc is burned in one go.
-With a recipe, it does both. Auto does not need this, because it counts the errors on the way
-in any case.
-
-## The drive's own switches
-
-Some drives have settings for burning that their maker does not document. Burnish finds
-them by asking the drive, and shows them in Burn by hand if there are any. It puts
-them back after the burn, and they are gone in any case when the drive loses power.
-
-| Switch | |
-|---|---|
-| SmartBurn off | SmartBurn has the drive slow down by itself when it runs into trouble. It is on unless you turn it off |
-| Switch A | Probably HyperTuning: the drive works out how to burn this disc before it starts |
-| Switch B | Probably Online HyperTuning: it goes on adjusting that while it burns |
-| Switch C | Probably OverSpeed: it offers faster speeds than the disc was made for |
-| Its own strategies off | Only on a [Plextor](#write-strategies-of-a-plextor) that makes them |
-
-"Probably", because only the first one is documented anywhere. The names are those of the
-other settings that Lite-On is known to have, in the order in which ImgBurn lists them.
-
-A test burn can try each of them too. **Do not expect much.** On an ASUS SDRW-08D2S-U, 20
-burns of the same DVD-RW with every combination of A, B and C showed no clear difference.
+It adds a few minutes. It works on DVD+R and DVD+RW, two layers included, and together with a recipe. Auto
+doesn't need it, because it counts errors on the way anyway.
 
 ## Write strategies of a Plextor
 
-A write strategy is the shape of the laser's pulses for one kind of disc. Every drive has
-many of them in its firmware. The Plextor PX-716, PX-755 and PX-760 also work out their own
-by trying them on a disc, and keep up to 31 of those. Plextor calls that AutoStrategy.
+A write strategy is the shape of the laser's pulses for one kind of disc. Every drive has lots of them in its
+firmware. The Plextor PX-716, PX-755 and PX-760 can also work out their own by trying them on a disc, and
+they keep up to 31 of those. Plextor calls it AutoStrategy.
 
-With one of these drives, PitForge has a screen for it. It lists the strategies that the drive
-has made, turns each on or off, deletes it, and says how the drive uses them:
+If you have one of these, there's a screen for it under **Tune**. It lists the ones your drive has made. You
+can turn each of them on or off or delete it, and choose how the drive uses them:
 
 | Mode | |
 |---|---|
-| Auto | Its own where there is one. For a disc that it does not know, it makes one |
-| Off | Only those in its firmware |
-| On | Its own where there is one, and it makes none. Not on a PX-716 |
-| Forced | It makes a new one for every disc. Not on a PX-716 |
+| Auto | Uses its own if it has one, and makes one for a disc it doesn't know |
+| Off | Only uses the ones in its firmware |
+| On | Uses its own if it has one, and doesn't make any. Not on a PX-716 |
+| Forced | Makes a new one for every disc. Not on a PX-716 |
 
-A PX-716 only makes them by itself, once it has burned a disc that it does not know a few
-times. The other two also do it when you ask. **Quick** only simulates writing, so the disc
-stays blank, but it can come to a slow one. **Full** writes on the disc and uses it up.
+A PX-716 only makes them by itself, once it has burned an unknown disc a few times. The other two also make
+one when you ask. **Quick** only pretends to write, so the disc stays blank, but the strategy it comes up
+with can be a slow one. **Full** really writes, and uses the disc up.
 
 It can be worth it. CDRinfo [measured far fewer errors](https://cdrinfo.com/d7/content/plextor-px-760a?page=26)
-near the end of a disc that a PX-760A had burned with a strategy of its own. A test burn that
-tries the drive's switches compares both on a PX-716. The other two do not report errors to
-Burnish.
+near the end of a disc that a PX-760A had burned its own way. On a PX-716, a test burn can compare both. The
+other two won't tell Burnish about errors.
 
-**Nobody has tried this with Burnish on a real drive yet.** The commands are the ones that
-[QPxTool](https://github.com/speed47/qpxtool) sends.
+Nobody has tried this with Burnish on a real drive yet. It sends the same commands as
+[QPxTool](https://github.com/speed47/qpxtool).
 
 ## What no program can change
 
-- **The write strategy**, on every other drive. It is part of the firmware, and there is no
-  command that gives the drive another one. A recipe is as close as a program can get.
-- **The power of the laser**, on most drives. The drive works it out by itself before each
-  burn.
+- **The write strategy**, on any other drive. It's part of the firmware, and there's no command to give the
+  drive another one. A recipe is as close as you can get from the outside.
+- **The power of the laser**, on nearly all drives. They work that out by themselves before each burn.
 
-So the disc, the speed, and what the drive did just before are what is left to choose. The
-first two make the biggest difference anyway.
+So you're left with the disc, the speed, a few switches, and whatever the drive did just before. The first
+two make the biggest difference anyway.

@@ -1,97 +1,93 @@
 # The disc database
 
-Every disc that is burned and scanned says something about its drive, and about that kind of
-disc. So there is a database that everyone fills together. It is
-[on GitHub](https://github.com/doom1942/pitglyph/tree/database), for anyone to look at.
+If somebody else has the same drive as you and has already burned the same kind of disc, why start from
+nothing? Every disc that's burned and scanned says something, so there's a database for it that everyone
+fills together. It's [on GitHub](https://github.com/doom1942/pitglyph/tree/database), and anyone can look at
+it.
 
-## What you get from it
+## What's in it for you
 
-- **Auto** starts from it with the first disc of a kind that you burn. After that, your own discs
-  count for more.
-- **Burn by hand** lists the ways that have worked for others with the same drive and the same kind
-  of disc, the best one first. Click on one to burn like that, or set everything yourself. From the
-  simple view, **Choose how to burn it** takes you there.
-- **Warm the drive up first** is on by itself if a test of the same drive showed that it
-  helps. Here too, a test of your own comes first.
-- **Disc database** shows all of it. It is in the advanced view.
+- **Auto** starts from it with your first disc of a kind. After that, your own discs count for more.
+- **Burn by hand** lists what has worked for others, the best way first. Click one to burn like that. In the
+  simple view, **Choose how to burn it** gets you there.
+- **Your drive** knows [which of its hidden switches is HyperTuning](tuning.md#which-is-which) if somebody
+  has already found out with one like it.
+- Your drive gets warmed up by itself if a test of the same drive showed that it helps.
+
+**Disc database** in the advanced view shows all of it.
 
 ![Burn by hand. Under "What has worked for others" are three ways to burn this DVD+R. The first one, 6x and then 4x from 3.23 GB, was used 178 times by 43 people](images/burn-by-hand.png)
 
-*The people and discs in this picture are made up.*
+*I made up the people and discs in this picture.*
 
-If nobody has a drive with the same firmware, Burnish goes by the same model with another one,
-and says so.
+If nobody has your exact firmware, Burnish goes by the same drive with another one, and tells you.
 
-The app fetches the database once a day while it is open. Nothing about you is sent for that. To
-stop it, turn off **Keep it up to date** on that screen.
+The app fetches the database once a day while it's open, and doesn't send anything about you for that. If you
+don't want it to, turn off **Keep it up to date** on the same screen.
 
-## Sharing your results
+## Sharing yours
 
-Once there is something to share, Burnish asks whether it may do that automatically. It asks only
-once. If you say yes, it sends each result when it is done, and those that you have already. It
-takes no account and no form. If you say no, nothing is sent, unless you press **Share** on a
-result. To change your mind, use **Share Results Automatically** in the Burnish menu.
+As soon as there's something to share, Burnish asks if it may do that automatically. It asks once. If you say
+yes, it sends every result when it's done, plus the ones you already have. You don't need an account and
+there's nothing to fill in. If you say no, nothing goes anywhere, unless you press **Share** on a result.
+Changed your mind? It's **Share Results Automatically** in the Burnish menu.
 
-| What is sent | |
+| What's sent | |
 |---|---|
 | Always | The name of the drive with its firmware, the date, and the version of Burnish |
-| Of the disc | What kind it is, its maker's code, and how much was burned |
-| Burn | The speed of each part, the hidden switches, and how long the drive was warmed up. The error score and the real speed in each part, whether every byte was right, and whether the burn broke down |
-| Test burn | The speeds and switches that it compared. For each stripe, where it was, its error score and its real speed |
+| About the disc | What kind it is, its maker's code, and how much was burned |
+| Burn | The speed of each part, the switches, and how long the drive was warmed up. The error score and real speed of each part, whether every byte was right, and whether the burn broke off |
+| Test burn | The speeds and switches it compared. For each stripe, where it was, its error score and its real speed |
 | Warm-up test | The speed, the times, and the error scores of each burn |
 | Drive check | How the drive is connected, the version of macOS, Intel or Apple Silicon, and what works |
+| Your drive | Who made it, what it burns, how much it buffers, which settings it has, and which hidden switch turned out to be what |
 
-What you burned, the names of discs and files, your name and the drive's serial number are never
-sent. Burns of CDs are not shared yet.
+It never sends what you burned, the names of discs or files, your name, or the drive's serial number. Burns of
+CDs aren't shared yet.
 
-**Nobody can tell whose a result is.** It carries a code, so that results about the same kind of
-disc from the same person can be told from those of others. Your Mac makes the code from a secret
-that it never sends, and makes another one for every drive and every kind of disc. That also means
-that a single result cannot be found and taken out again later.
+**Nobody can tell which results are yours.** Each carries a code, so that results from the same person about
+the same kind of disc can be told from everyone else's. Your Mac makes that code from a secret it never sends,
+and a different one for every drive and every kind of disc. The flip side is that a single result can't be
+found and taken out again later.
 
-**How it gets there.** GitHub takes nothing from people without an account. So a result goes to a
-small program at Cloudflare first, [the collector](../collector/README.md). It holds what it gets
-until a program on GitHub fetches it, which happens every hour. Like everything on the internet,
-it is told the address that a result comes from. It counts those in memory for an hour, so that
-nobody can flood it, and never writes one down.
+**How it gets there.** GitHub doesn't take anything from people without an account. So your results go to
+[a small program at Cloudflare](../collector/README.md) first, and GitHub picks them up from there every hour.
+Like anything on the internet, that program gets told the address a result comes from. It counts those in
+memory for an hour so that nobody can flood it, and never writes one down.
 
-What you share is public, and under the [same licence](../LICENSE) as Burnish.
+Whatever you share is public, under the [same licence](../LICENSE) as Burnish.
 
-## How the best way is found
+## How it finds the best way
 
-A program does this every hour, and nobody has to look at anything:
+A program does this every hour. I don't have to look at anything, and neither does anyone else.
 
-1. **It checks each result.** If a number in it is not possible, or if there is anything in it that
-   does not belong there, it is thrown away.
-2. **It puts discs together that were burned alike.** They had the same speeds one after the other,
-   and changed them at about the same place, or in places that should leave as many errors. That
-   makes one way to burn. It keeps the best of them, and counts how often all of them were used.
-3. **It works out how many errors each way leaves.** That goes by every part of every disc, in the
-   same way as [with your own discs](tuning.md#auto). If the discs of one way still came out better
-   or worse than that, it counts too.
-4. **It puts them in order.** Fewer errors come first. A way comes later if there is little to go
-   by, or if discs went wrong with it. If two are as good as each other, the one that was used more
-   often comes first.
+1. **It checks every result.** If a number in it can't be true, or there's something in it that doesn't belong
+   there, out it goes.
+2. **It puts discs together that were burned alike**: the same speeds in the same order, changed at about the
+   same place, or in places that should leave about as many errors. That's one way to burn. It keeps the best
+   version and counts how often all of them were used.
+3. **It works out how many errors each way leaves**, from every part of every disc. That's the same sum as for
+   [your own discs](tuning.md#auto). If the discs of one way keep coming out better or worse than the sum says,
+   that counts too.
+4. **It puts them in order.** Fewer errors come first. A way drops back if there's little to go by, or if discs
+   went wrong with it. If two are as good as each other, the more popular one wins.
 
-What comes of it is, for example: "6x, then 4x from 3.2 GB. Used 200 times by 40 people, with very
-good results: error score 47, and 198 of 200 discs were right". A disc is right if every byte on it
-is what was burned.
+You then see something like "6x, then 4x from 3.2 GB. Used 200 times by 40 people, with very good results:
+error score 47, and 198 of 200 discs were right". A disc is right if every byte on it is.
 
-One lucky disc does not come first, because nobody can say yet whether that was luck. And nobody
-can decide much alone. Only the latest 12 discs of each person count for what is best, and it also
-has to be best without the discs of anyone who has sent many of them.
+One lucky disc doesn't go straight to the top, because nobody can tell yet whether it was luck. And no one
+person can decide much. Only your latest 12 discs of a kind count, and a way also has to be the best without the
+discs of anyone who has sent a lot of them.
 
-The database keeps the latest 250 results about each kind of disc in each drive. Older ones are
-only counted.
+The latest 250 results about each kind of disc in each drive are kept. Older ones are only counted.
 
-**Nobody checks whether a result is true.** So look at how often a way was used. Auto only starts
-from it, and your own discs have the last word.
+**Nobody checks whether a result is true**, so have a look at how often a way was used. Auto only starts from
+it, and your own discs have the last word.
 
-Error scores from different drives cannot be compared, because every drive counts in its own
-way.
+You can't compare error scores between drives. Each of them counts in its own way.
 
-## For other programs
+## If you want to use it in something else
 
-[burnish.json](https://github.com/doom1942/pitglyph/raw/database/burnish.json) has everything
-in it that Burnish uses. [How it works](ARCHITECTURE.md#the-shared-database) describes it. The
-folder `kinds` has the results themselves.
+[burnish.json](https://github.com/doom1942/pitglyph/raw/database/burnish.json) has everything that Burnish goes
+by, and [the developer docs](ARCHITECTURE.md#the-shared-database) describe it. The results themselves are in
+the folder `kinds`. Go ahead.

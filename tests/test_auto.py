@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 from test_burnish import connect  # noqa: E402
 from test_forge import Small  # noqa: E402
 
-from burnish import ahead, auto, forge, learn, mmc, scan, shared, switches, warmth, writer  # noqa: E402
+from burnish import ahead, auto, forge, learn, mmc, scan, shared, signs, switches, warmth, writer  # noqa: E402
 
 ROOM = 2295104
 FAKE = "ASUS SDRW-08D2S-U FAKE"
@@ -524,6 +524,12 @@ class TestAutoBurns(Discs):
         self.assertIn("It has switch A on, because you chose that.", out)
         self.assertEqual(burn("--without", "a")[0], {0})        # it was better with it, but still
         self.assertEqual(burn()[0], {16})
+        # the name is that of the switch that has shown to be HyperTuning
+        signs.remember(FAKE, {"b": {"is": "hypertuning", "why": "It took longer."}})
+        on, out = burn("--switches", "hypertuning")
+        self.assertEqual(on, {0}, "that is switch A")
+        self.assertIn("It has HyperTuning on, because you chose that.", out)
+        self.assertEqual({key for way in self.result("burn")["ways"] for key in way["switches"]}, {"b"})
         self.new_disc(FAKE_MAKER="lg")
         self.assertIn("no burn switches", self.auto("--switches", "a")[2])
 

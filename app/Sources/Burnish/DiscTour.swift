@@ -82,10 +82,10 @@ enum DiscTour {
 
     /// With the first blank disc, Auto finds out by itself what the hidden switches of the drive do.
     private static func switches(_ folder: URL) async -> [String] {
-        _ = await Tour.wait(seconds: 90) { (model.results[.burn]?.tries.count ?? 0) > 7 || model.running == nil }
+        _ = await Tour.wait(seconds: 300) { (model.results[.burn]?.tries.count ?? 0) > 7 || model.running == nil }
         await Tour.picture("6a finding out what the switches do", folder, wait: 0.1)
         await advanced("6b finding out what the switches do, advanced", folder)
-        _ = await Tour.wait(seconds: 90) { model.results[.burn]?.signs.exists ?? false || model.running == nil }
+        _ = await Tour.wait(seconds: 300) { model.results[.burn]?.signs.exists ?? false || model.running == nil }
         let title = model.results[.burn]?.signs.verdict.title.string
         return title == found ? [] : ["about the switches it says “\(title ?? "nothing")”"]
     }
@@ -93,9 +93,9 @@ enum DiscTour {
     /// The same for someone who asks for it, and what the advanced view then says about the drive.
     private static func switchesAgain(_ folder: URL) async -> [String] {
         var failures = press("Find out what its hidden switches do")
-        _ = await Tour.wait(seconds: 90) { (model.results[.drive]?.tries.count ?? 0) > 7 || model.running == nil }
+        _ = await Tour.wait(seconds: 300) { (model.results[.drive]?.tries.count ?? 0) > 7 || model.running == nil }
         await Tour.picture("a6 finding out again", folder, wait: 0.1)
-        failures += await see(found, seconds: 90)
+        failures += await see(found, seconds: 300)
         await Tour.picture("a7 what the switches do", folder)
         model.show(.drive)
         _ = await Tour.wait(seconds: 30) { model.about.exists && !model.isAskingDrive && !model.plan.isLooking }

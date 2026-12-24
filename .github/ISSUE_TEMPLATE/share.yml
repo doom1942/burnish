@@ -6,13 +6,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you. Burnish has filled this in, so you only have to submit it. A program then checks it, adds it to
+        Thank you. Burnish has filled this in, so all you have to do is submit it. A program then checks it, adds it to
         the [database](https://github.com/doom1942/pitglyph/tree/database) and closes this issue.
 
-        Like every issue here, this can be seen by everyone, with your GitHub name on it. What you share is under
-        the same licence as Burnish. [More about it](https://github.com/doom1942/pitglyph/blob/main/docs/database.md)
+        Like every issue here, everyone can see this one, with your GitHub name on it. What you share comes under the
+        same licence as Burnish. [More about it](https://github.com/doom1942/pitglyph/blob/main/docs/database.md)
 
-        If this form is empty, press **Share** on a result in Burnish instead.
+        Is this form empty? Then press **Share** on a result in Burnish instead.
   - type: textarea
     id: result
     attributes:
@@ -21,7 +21,7 @@ body:
     id: data
     attributes:
       label: Data
-      description: The same for a program to read. Please leave it as it is.
+      description: The same thing for a program to read. Please leave it as it is.
       render: json
     validations:
       required: true

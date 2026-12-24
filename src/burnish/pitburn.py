@@ -24,6 +24,7 @@ from . import (
     pitdrive,
     report,
     shared,
+    signs,
     switches,
     warmth,
     writer,
@@ -313,11 +314,14 @@ def cmd_burn(args, out):
         if args.simulate:
             args.copies = 1
         drive, session = take(args, out)
+        wanted = args.switches, getattr(args, "without", ())
         with session, burn.awake():
             out.event("opening", drive=drive.name)
+            args.switches, args.without = (signs.meant(drive.name, names) for names in wanted)
             if args.speed == burn.AUTO and _say_plan(args, out, drive, session, what):
                 out.event("step", key="switches")
                 pitdrive.tell_apart(out, drive, session, disc_to_write(session), args.out_dir)
+                args.switches, args.without = (signs.meant(drive.name, names) for names in wanted)
             args.warmed = _warm_up(args, out, drive, session, what)
             for copy in range(1, args.copies + 1):
                 if copy > 1:

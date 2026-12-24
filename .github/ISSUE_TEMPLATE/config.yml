@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Report a security problem
+  - name: Found a security problem?
     url: https://github.com/doom1942/pitglyph/security/advisories/new
-    about: Please keep it private until it is fixed.
+    about: Please tell me in private, so I can fix it first.

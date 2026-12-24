@@ -484,9 +484,9 @@ class TestSectors(WithDisc):
         self.assertIn("between 1 and 1,024", self.cli("sector", "5", "--count", "5000")[2])
 
     def test_dump(self):
-        self.assertEqual(list(images.dump(b"Burnish \x00\xff and more", 0x20)), [
-            "0020  42 75 72 6e 69 73 68 20 00 ff 20 61 6e 64 20 6d  Burnish .. and m",
-            "0030  6f 72 65                                         ore"])
+        self.assertEqual(list(images.dump(b"Burnish \x00\xff and then", 0x20)), [
+            "0020  42 75 72 6e 69 73 68 20 00 ff 20 61 6e 64 20 74  Burnish .. and t",
+            "0030  68 65 6e                                         hen"])
 
 
 class TestSharingADrive(test_forge.Small):

@@ -168,6 +168,7 @@ enum Tour {
             return ["the drive said nothing about itself: \(model.driveProblem ?? "no reason")"]
         }
         await picture("0a your drive", folder)
+        guard model.about.keeps_some.bool else { return ["the drive does not seem to keep any settings"] }
         var failures = model.about.made_by.string == "Plextor" ? [] : ["it does not know who made the drive"]
         model.change("powerec", to: "off")
         let isChanged = await wait(seconds: 30) {

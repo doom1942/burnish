@@ -345,6 +345,13 @@ def names(drive_name, where=None):
     return {key: switches.FEATURES[sign["is"]].name for key, sign in known(drive_name, where).items() if sign["is"]}
 
 
+def meant(drive_name, wanted):
+    """The switches that somebody means by these names, as bits. A feature is the switch that has shown itself to be
+    that on this drive, or else the one that it probably is."""
+    shown = {sign["is"]: key for key, sign in known(drive_name).items() if sign["is"]}
+    return switches.named([shown.get(name, name) for name in wanted])
+
+
 def tuner(drive_name, available):
     """The switch for HyperTuning, as a bit: the one that has shown it, or else the one that it probably is. 0 if
     the drive has none."""

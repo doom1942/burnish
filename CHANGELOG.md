@@ -5,24 +5,34 @@ still change.
 
 ## 0.12.0 (24 December 2026)
 
-**Everyone's discs make yours better, and nobody has to do anything for it.**
+**Burnish digs up the settings your drive never told you about, and learns from everyone's discs as well as your own.**
 
-- **Share your results automatically.** Burnish asks once. After a yes, it sends every result by
-  itself: which drive and which kind of disc it was, how it was burned, and how good it came out. It
-  takes no account and no form, and nobody can tell whose a result is. You can change your mind in the
-  Burnish menu. [What is sent](docs/database.md#sharing-your-results)
-- **The best way to burn, out of everyone's discs.** A program on GitHub checks the results every
-  hour, puts discs together that were burned alike, and works out which way leaves the fewest errors.
-  It says how often each way was used, and how many of those discs were right.
-- **Pick a way yourself.** Burn by hand lists what has worked for others with the same drive and the
-  same kind of disc, the best one first. One click sets it. From the simple view, **Choose how to burn
-  it** takes you there.
-- **Auto starts from what others have found**, so your first disc of a kind is already a good one. On
-  made-up discs it had about 3% more errors than the best possible one, instead of 15%.
-- If nobody has a drive with the same firmware, Burnish goes by the same model with another one, and
-  says so.
-- On the command line, `burnish sharing` turns this on and off, and `burnish share --send` sends one
-  result.
+- **HyperTuning, by name.** Drives made by Lite-On have burn settings that come without a label. Burnish now works out
+  which is which. With a blank DVD+R in the drive, it flips each one and watches what the drive does. That takes about five
+  minutes, and the disc stays blank. Auto does it by itself with your first blank disc.
+  [How it tells](docs/tuning.md#which-is-which)
+- **Your drive has a page of its own.** It shows everything the drive can do, every setting it has, which of those nobody
+  has explained yet, and what Burnish has found out about it so far. You can also choose there when to have HyperTuning,
+  SmartBurn and the others on, for every disc you burn.
+- **Settings for Plextor and Pioneer drives**, such as PoweRec, VariRec, GigaRec and quiet mode.
+- **Share your results automatically.** Burnish asks once. If you say yes, it sends every result when it's done: which drive
+  and which kind of disc, how it was burned, and how it came out. There's no account and no form, and nobody can tell which
+  results are yours. You can change your mind in the Burnish menu. [What's sent](docs/database.md#sharing-yours)
+- **The best way to burn, out of everyone's discs.** A program on GitHub goes through the results every hour, puts discs
+  together that were burned alike, and works out which way leaves the fewest errors. It says how often each way was used and
+  how many of those discs were right. What drives say about themselves goes in too, so if somebody with a drive like yours
+  has found HyperTuning, you don't have to.
+- **Take your pick.** Burn by hand lists what has worked for others with the same drive and the same kind of disc, the best
+  way first. One click sets it. In the simple view, **Choose how to burn it** gets you there.
+- **Auto starts from what others have found**, so your first disc of a kind is already a good one. On made-up discs it had
+  about 3% more errors than the best one possible, instead of 15%. If nobody has your firmware, it goes by the same drive with
+  another one, and says so.
+- **Three things that ImgBurn could do and Burnish couldn't**: look at a disc sector by sector, close a disc that some
+  program left open, and show or change the DVD region of a drive.
+- The documents are rewritten, and I hope they're a nicer read.
+- **Nobody has tried any of this on a real drive yet.** If you do, please tell me how it went.
+- On the command line, there are `settings`, `region`, `close`, `sector` and `sharing`, `share` has `--send`, and `auto` has
+  `--switches` and `--without`.
 
 ## 0.11.0 (24 December 2026)
 

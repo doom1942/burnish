@@ -394,8 +394,11 @@ static int settings_command(const uint8_t *c, const uint8_t *d, size_t cap, uint
         else put16(r, (uint32_t)*len - 2);
         return 0;
     }
-    case 0x5C: put16(r, 10); put32(r + 4, 1048576); put32(r + 8, 1048576);
-        *len = 12; *asked = c[7] << 8 | c[8]; return 0;
+    case 0x5C:                                            /* how full the buffer is. During a burn that changes */
+        if (disc_file()) return NOT_MINE;
+        put16(r, 10); put32(r + 4, 1048576); put32(r + 8, 1048576);
+        *len = 12; *asked = c[7] << 8 | c[8];
+        return 0;
     case 0x15: case 0x55: {                               /* MODE SELECT */
         size_t head = c[0] == 0x15 ? 4 : 8;
         if (cap == head + 16 && d[head] == 0x30 && made_by("")) {
@@ -428,8 +431,11 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         return 0;
     case 0x1E: return 0;                                  /* lock */
     case 0x54:                                            /* set the laser. A real one takes 12 to 30 seconds */
-        if (getenv("FAKE_SIGNS"))
-            take_time_at(getenv(getenv("FAKE_LASER_PACE") ? "FAKE_LASER_PACE" : "FAKE_PACE"), does('h') ? 31 : 12);
+        if (getenv("FAKE_SIGNS")) {
+            static int again;                             /* and never quite as long as the last time */
+            double seconds = (does('h') ? 31 : 12) + 0.3 * (again++ * 7 % 5 - 2);
+            take_time_at(getenv(getenv("FAKE_LASER_PACE") ? "FAKE_LASER_PACE" : "FAKE_PACE"), seconds);
+        }
         return 0;
     case 0x35:                                            /* flush. Written in one go, that also finishes the disc */
         if (!plus_r && profile() != 0x1A && burn.reserved && burn.next >= burn.reserved) {

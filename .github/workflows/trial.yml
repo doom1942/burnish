@@ -28,3 +28,40 @@ jobs:
             sips -s format jpeg -s formatOptions 75 "$f" --out picture.jpg >/dev/null
             show "macos-26-$(basename "$(dirname "$f")")-$(basename "$f")" picture.jpg
           done
+  demo:
+    runs-on: macos-15-intel
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: df -h . && python3 .github/trial-demo.py 6 && make && make build/macscsi-fake
+      - run: set -o pipefail; make app 2>&1 | tail -200
+      - name: The tools
+        run: |
+          python3 .github/trial-given.py build/given
+          mkdir -p build/show/results "build/more/Cornwall 2025" "build/more/Family videos" build/more/Music
+          cp build/given/* build/show/results/
+          for n in $(seq 1 212); do mkfile -n "$((3000 + n * 7))k" "build/more/Cornwall 2025/DSC_$n.jpg"; done
+          for n in $(seq 1 9); do mkfile -n "$((150 + n * 17))m" "build/more/Family videos/Birthday $n.mov"; done
+          for n in $(seq 1 64); do mkfile -n "$((5000 + n * 31))k" "build/more/Music/Track $n.m4a"; done
+          mkfile -n 8200k "build/more/Letter to Anna.pages"; mkfile -n 640k "build/more/Recipes.pdf"
+          (MACSCSI=$PWD/build/macscsi-fake FAKE_DISC=dvd+r FAKE_BLOCKS=2295104 FAKE_DISC_FILE=$PWD/build/none BURNISH_TOUR=$PWD/build/show \
+            BURNISH_TOUR_FILES=$PWD/build/more BURNISH_DATABASE=file://$PWD/.github/trial-database.json "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -20) || true
+      - name: Auto
+        run: |
+          app="$PWD/build/Burnish.app"
+          mkdir -p build/files
+          for n in 1 2 3 4 5 6 7 8 9 10 11 12; do mkfile -n 365000k "build/files/Part $n.mov"; done
+          "$app/Contents/Resources/bin/burnish" build build/files -o "build/Holiday film.iso" | tail -1
+          tour() {
+            MACSCSI=$PWD/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=2295104 FAKE_LASER=1 FAKE_SIGNS=hos FAKE_LASER_PACE=1 BURNISH_TOUR=$PWD/build/$1 BURNISH_TOUR_OF=disc \
+              BURNISH_TOUR_IMAGE="$PWD/build/Holiday film.iso" BURNISH_DATABASE=file://$PWD/build/none "$app/Contents/MacOS/Burnish" 2>&1 | tail -20
+          }
+          FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_DISC_FILE=$PWD/build/disc tour shots || true
+      - if: always()
+        run: |
+          show() { echo "PICTURE $1"; base64 -b 4000 -i "$2"; echo "END"; }
+          for f in build/show/*.png build/shots*/*.png; do
+            show "demo-$(basename "$(dirname "$f")")-$(basename "$f")" "$f"
+          done
