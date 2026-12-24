@@ -189,9 +189,9 @@ extension AppModel {
             var parts = [Plot.size(size)]
             if let count = about["count"].int { parts.append(count == 1 ? "1 file" : "\(count.formatted()) files") }
             if about.video.bool { parts.append("DVD-Video") }
-            let about = parts.joined(separator: ", "), warm: Double = auto.warm_up.double ?? 0
+            let said = parts.joined(separator: ", "), warm: Double = auto.warm_up.double ?? 0
             let first = warm > 0 ? "warms the drive up, burns it" : "burns it", minutes = minutesToBurn(size, auto)
-            page.text = "\(about). Burnish \(first), compares every byte and counts the errors. That takes about \(minutes) minutes."
+            page.text = "\(said). Burnish \(first), compares every byte and counts the errors. That takes about \(minutes) minutes."
             page.warning = replaces ? "What is on the disc now will be lost." : ""
             if plan.isTooBig {
                 page.warning = "There is only room for \(Plot.size(Double(page.sectors))) on this disc."
