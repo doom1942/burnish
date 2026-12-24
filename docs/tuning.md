@@ -138,7 +138,7 @@ and tells you if the drive didn't take it.
 BenQ drives have SolidBurn, WOPC and OverSpeed, and Samsung drives have Magic Speed. There are Windows
 programs that set those, and one that makes a Lite-On forget what it has learned about discs. But I haven't
 found anyone who wrote down how they do it, and I'm not going to guess on your drive. If you know,
-[please tell me](https://github.com/doom1942/pitglyph/issues/new/choose).
+[please tell me](https://github.com/doom1942/burnish/issues/new/choose).
 
 ## Test burns
 

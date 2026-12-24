@@ -2,9 +2,9 @@
 <h1 align="center">Burnish</h1>
 <p align="center">A disc burner for the Mac that checks its own work.</p>
 <p align="center">
-<a href="https://github.com/doom1942/pitglyph/releases/latest"><img src="https://img.shields.io/github/v/release/doom1942/pitglyph?label=release" alt="Latest release"></a>
-<a href="https://github.com/doom1942/pitglyph/actions/workflows/ci.yml"><img src="https://github.com/doom1942/pitglyph/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-<a href="LICENSE"><img src="https://img.shields.io/github/license/doom1942/pitglyph" alt="Licence: Apache-2.0"></a>
+<a href="https://github.com/doom1942/burnish/releases/latest"><img src="https://img.shields.io/github/v/release/doom1942/burnish?label=release" alt="Latest release"></a>
+<a href="https://github.com/doom1942/burnish/actions/workflows/ci.yml"><img src="https://github.com/doom1942/burnish/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/doom1942/burnish" alt="Licence: Apache-2.0"></a>
 </p>
 
 I wanted Nero DiscSpeed and KProbe on my Mac, and neither was ever made for one. So I started writing
@@ -49,7 +49,7 @@ You can skip both. Then it learns as it goes, and the first few discs just won't
 
 ## Get it
 
-**[Download Burnish](https://github.com/doom1942/pitglyph/releases/latest/download/Burnish.dmg)**.
+**[Download Burnish](https://github.com/doom1942/burnish/releases/latest/download/Burnish.dmg)**.
 It needs macOS 13 or later, and runs on Intel and Apple Silicon.
 
 The first time you open it, macOS will say it couldn't verify the app. That's because I haven't paid
@@ -111,6 +111,5 @@ Bug reports, odd drives and pull requests are all welcome. [CONTRIBUTING.md](CON
 you how, and [SECURITY.md](SECURITY.md) is for anything you'd rather tell me in private.
 
 Burnish is free under the [Apache-2.0 licence](LICENSE), and the download has Python in it under
-[its own](THIRD_PARTY_NOTICES.md). It used to be called PitGlyph, and then Pit Tools, so that's why
-the address says what it says. It has nothing to do with ImgBurn, Nero or Lite-On, whose names belong
-to them.
+[its own](THIRD_PARTY_NOTICES.md). It used to be called PitGlyph, and then Pit Tools, in case you've
+come across either. It has nothing to do with ImgBurn, Nero or Lite-On, whose names belong to them.

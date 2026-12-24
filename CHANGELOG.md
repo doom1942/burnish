@@ -29,7 +29,8 @@ still change.
   another one, and says so.
 - **Three things that ImgBurn could do and Burnish couldn't**: look at a disc sector by sector, close a disc that some
   program left open, and show or change the DVD region of a drive.
-- The documents are rewritten, and I hope they're a nicer read.
+- The documents are rewritten, and I hope they're a nicer read. They've also moved: the project is now at
+  [github.com/doom1942/burnish](https://github.com/doom1942/burnish). Old links still get you there.
 - **Nobody has tried any of this on a real drive yet.** If you do, please tell me how it went.
 - On the command line, there are `settings`, `region`, `close`, `sector` and `sharing`, `share` has `--send`, and `auto` has
   `--switches` and `--without`.

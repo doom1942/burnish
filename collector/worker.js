@@ -32,7 +32,7 @@ const answer = (status, text) =>
 export default {
     async fetch(request, env) {
         const place = new URL(request.url).pathname;
-        if (place === "/") return Response.redirect("https://github.com/doom1942/pitglyph/blob/main/docs/database.md");
+        if (place === "/") return Response.redirect("https://github.com/doom1942/burnish/blob/main/docs/database.md");
         if (place !== "/results") return say(404, { error: "there is nothing here" });
         if (!["POST", "GET", "DELETE"].includes(request.method)) return say(405, { error: "this is not possible here" });
         if (request.method !== "POST" && !(await isFromTheWorkflow(request, env))) return say(403, { error: "only the workflow can do that" });

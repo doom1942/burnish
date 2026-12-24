@@ -32,7 +32,7 @@ from . import VERSION, explore, learn, mmc, rank, report, signs, switches, warmt
 from .drive import DriveError
 
 FORMAT = 1
-HOME = "https://github.com/doom1942/pitglyph"
+HOME = "https://github.com/doom1942/burnish"
 PAGE = HOME + "/tree/database"
 ADDRESS = HOME + "/raw/database/burnish.json"
 LONGEST = 7500              # characters in a link. GitHub takes about 8,000

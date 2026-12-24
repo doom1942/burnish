@@ -44,7 +44,7 @@ class TestRepository(unittest.TestCase):
         """Links that have to be absolute, such as those in the app and the issue forms."""
         for page in (f for f in FILES if f.suffix in (".md", ".yml", ".swift", ".py")):
             text = page.read_text(encoding="utf-8")
-            for path in re.findall(r"github\.com/doom1942/pitglyph/blob/main/([\w./-]+)", text):
+            for path in re.findall(r"github\.com/doom1942/burnish/blob/main/([\w./-]+)", text):
                 with self.subTest(page=page.name, path=path):
                     self.assertTrue((ROOT / path).exists())
 

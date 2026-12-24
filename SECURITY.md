@@ -3,7 +3,7 @@
 ## Found something?
 
 Please tell me in private, with
-[Report a vulnerability](https://github.com/doom1942/pitglyph/security/advisories/new). Nobody else can see it. Say what
+[Report a vulnerability](https://github.com/doom1942/burnish/security/advisories/new). Nobody else can see it. Say what
 somebody could do with it, and how to reproduce it.
 
 I look after Burnish by myself, in my spare time. You'll get an answer, but it may take a few days. I'll credit you in the
@@ -31,4 +31,4 @@ Fixes go into the newest release only.
   its own switches, or call a switch by the wrong name. Burnish says where it got that from, and your own discs soon count
   for more.
 - **You can check a download.** There's a checksum next to it, and GitHub keeps a signed record of the source it was built
-  from: `gh attestation verify Burnish.dmg --repo doom1942/pitglyph`
+  from: `gh attestation verify Burnish.dmg --repo doom1942/burnish`

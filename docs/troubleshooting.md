@@ -10,7 +10,7 @@ I don't have a paid Apple certificate, so macOS says it couldn't verify Burnish.
    hour after step 1.
 
 Want to be sure that the download is what was built from this source? Compare its checksum with the `.sha256` file
-next to it, or run `gh attestation verify Burnish.dmg --repo doom1942/pitglyph`.
+next to it, or run `gh attestation verify Burnish.dmg --repo doom1942/burnish`.
 
 ## Where are HyperTuning and the other drive settings?
 
@@ -38,7 +38,7 @@ without them. [These drives](drives.md) can do it.
 ## The drive stopped responding
 
 Some drives hang if they're asked for error counts and don't know the command. Unplug it and plug it in again. Then
-please [tell me which one it is](https://github.com/doom1942/pitglyph/issues/new?template=bug.yml), and I'll have
+please [tell me which one it is](https://github.com/doom1942/burnish/issues/new?template=bug.yml), and I'll have
 Burnish leave it alone.
 
 ## A disc came out worse than the last one

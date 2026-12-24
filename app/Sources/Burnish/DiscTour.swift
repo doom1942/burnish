@@ -99,7 +99,9 @@ enum DiscTour {
         failures += await see(found, seconds: 300)
         await Tour.picture("a7 what the switches do", folder)
         model.show(.drive)
-        _ = await Tour.wait(seconds: 30) { model.about.exists && !model.isAskingDrive && !model.plan.isLooking }
+        if !(await Tour.wait(seconds: 30) { model.about.exists && !model.isAskingDrive && model.canTellApart }) {
+            failures.append("the drive’s own screen does not offer to find out again")
+        }
         await Tour.picture("a8 your drive", folder)
         if model.about.switches[1].name.string != "HyperTuning" { failures.append("the drive’s own screen does not name it") }
         model.setWish(true, for: "a")

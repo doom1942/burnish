@@ -40,7 +40,7 @@ async function note(changes = {}, about = { alg: "RS256", kid: "one" }) {
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: "https://token.actions.githubusercontent.com", aud: "burnish-collector", exp: now + 300, nbf: now - 10,
         repository_id: "42", ref: "refs/heads/main",
-        job_workflow_ref: "doom1942/pitglyph/.github/workflows/database.yml@refs/heads/main", ...changes };
+        job_workflow_ref: "doom1942/burnish/.github/workflows/database.yml@refs/heads/main", ...changes };
     const text = `${packed(about)}.${packed(claims)}`;
     const signed = await crypto.subtle.sign(HOW.name, keys.privateKey, new TextEncoder().encode(text));
     return { Authorization: `Bearer ${text}.${Buffer.from(signed).toString("base64url")}` };
@@ -85,7 +85,7 @@ test("only the workflow can look and delete", async () => {
     await ask("POST", "/results", { test: "disc" });
     const wrong = [{}, { Authorization: "Bearer a.b.c" }, await note({ repository_id: "43" }), await note({ ref: "refs/heads/other" }),
         await note({ aud: "someone else" }), await note({ exp: 1 }), await note({ nbf: 9e9 }), await note({ iss: "https://example.com" }),
-        await note({ job_workflow_ref: "doom1942/pitglyph/.github/workflows/ci.yml@refs/heads/main" }),
+        await note({ job_workflow_ref: "doom1942/burnish/.github/workflows/ci.yml@refs/heads/main" }),
         await note({}, { alg: "none", kid: "one" }), await note({}, { alg: "RS256", kid: "two" })];
     const changed = (await note()).Authorization.split(".");
     changed[1] = packed({ ...JSON.parse(Buffer.from(changed[1], "base64url")), extra: 1 });

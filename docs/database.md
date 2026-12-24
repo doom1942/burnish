@@ -2,7 +2,7 @@
 
 If somebody else has the same drive as you and has already burned the same kind of disc, why start from
 nothing? Every disc that's burned and scanned says something, so there's a database for it that everyone
-fills together. It's [on GitHub](https://github.com/doom1942/pitglyph/tree/database), and anyone can look at
+fills together. It's [on GitHub](https://github.com/doom1942/burnish/tree/database), and anyone can look at
 it.
 
 ## What's in it for you
@@ -88,6 +88,6 @@ You can't compare error scores between drives. Each of them counts in its own wa
 
 ## If you want to use it in something else
 
-[burnish.json](https://github.com/doom1942/pitglyph/raw/database/burnish.json) has everything that Burnish goes
+[burnish.json](https://github.com/doom1942/burnish/raw/database/burnish.json) has everything that Burnish goes
 by, and [the developer docs](ARCHITECTURE.md#the-shared-database) describe it. The results themselves are in
 the folder `kinds`. Go ahead.

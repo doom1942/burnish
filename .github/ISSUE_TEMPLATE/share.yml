@@ -7,10 +7,10 @@ body:
     attributes:
       value: |
         Thank you. Burnish has filled this in, so all you have to do is submit it. A program then checks it, adds it to
-        the [database](https://github.com/doom1942/pitglyph/tree/database) and closes this issue.
+        the [database](https://github.com/doom1942/burnish/tree/database) and closes this issue.
 
         Like every issue here, everyone can see this one, with your GitHub name on it. What you share comes under the
-        same licence as Burnish. [More about it](https://github.com/doom1942/pitglyph/blob/main/docs/database.md)
+        same licence as Burnish. [More about it](https://github.com/doom1942/burnish/blob/main/docs/database.md)
 
         Is this form empty? Then press **Share** on a result in Burnish instead.
   - type: textarea

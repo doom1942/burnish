@@ -25,7 +25,7 @@ it's released.
 | `Burnish.dmg.sha256` | Its checksum |
 
 GitHub also keeps a signed record of the commit and the workflow that built the disk image.
-`gh attestation verify Burnish.dmg --repo doom1942/pitglyph` checks it.
+`gh attestation verify Burnish.dmg --repo doom1942/burnish` checks it.
 
 To build the same thing on your own Mac, you need Xcode:
 

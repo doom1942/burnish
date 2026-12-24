@@ -370,8 +370,11 @@ private struct BurnSwitches: View {
     }
 
     private var advice: String {
-        model.canTellApart ? "Takes about five minutes. Nothing is burned, so this \(model.plan.kind) stays blank."
-            : "Put in a blank DVD+R or DVD-R for this. It takes about five minutes, and the disc stays blank."
+        if model.canTellApart { return "Takes about five minutes. Nothing is burned, so this \(model.plan.kind) stays blank." }
+        if model.disc != nil, model.plan.disc == nil {
+            return model.plan.silence?.sentence ?? "Asking the drive about the disc"
+        }
+        return "Put in a blank DVD+R or DVD-R for this. It takes about five minutes, and the disc stays blank."
     }
 }
 

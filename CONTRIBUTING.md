@@ -16,8 +16,8 @@ You need Apple's Command Line Tools: `xcode-select --install`. Don't put the fol
 Downloads, because macOS won't let programs in there near a drive.
 
 ```sh
-git clone https://github.com/doom1942/pitglyph.git
-cd pitglyph
+git clone https://github.com/doom1942/burnish.git
+cd burnish
 make app
 open "build/Burnish.app"
 ```
