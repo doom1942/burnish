@@ -8,7 +8,7 @@ import contextlib
 import json
 import time
 
-from . import burn, drivers, forge, learn, mmc, report, shared, strategies, switches, warmth, writer
+from . import burn, drivers, forge, learn, mmc, rank, report, shared, strategies, switches, warmth, writer
 from .drive import INTERRUPTED, DriveError
 from .output import disc_line, duration, finish, gb, minutes, new_record, take
 from .picture import COLUMNS
@@ -354,6 +354,23 @@ def cmd_share(args, out):
     return 0
 
 
+def cmd_sharing(args, out):
+    """Whether every result is shared by itself, and sending those that others do not have yet."""
+    if args.what in ("on", "off"):
+        shared.turn(args.what == "on")
+    sent = shared.send_all() if args.what in ("on", "now") else 0
+    on, there = shared.settings()["on"], bool(shared.collector())
+    out.event("sharing", on=on, possible=there, sent=sent)
+    out.hint("Every result is shared by itself, so that everyone's first disc of a kind is a good one. What you burned "
+             "and who you are is never in it. To stop that: burnish sharing off" if on else
+             "Nothing is shared by itself. To have every result shared: burnish sharing on")
+    if on and not there:
+        out.hint("There is nowhere to send them yet. Look for that with: burnish database --update")
+    if sent:
+        out.say(f"Shared {_times(sent, 'result')}.")
+    return 0
+
+
 def cmd_database(args, out):
     """What is in the shared database."""
     fetched = (args.update or args.update_if_old) and shared.update(args.update_if_old)
@@ -372,7 +389,8 @@ def cmd_database(args, out):
         return all(word.lower() in " ".join(str(v) for v in row.values()).lower() for word in args.find)
     for title, rows, line in (
             ("The best way to burn", data["kinds"], lambda k: f"{k['disc']} {k['code']} in {k['drive']}: "
-             f"{shared.in_short(k)}, from {_times(k['tests'], 'test burn')}"),
+             f"{shared.in_short(k)}" + (f", from {_times(k['tests'], 'test burn')}" if "options" not in k else
+                                        "".join(f"\n    {o['name']}: {rank.in_words(o)}" for o in k["options"]))),
             ("How burns came out", data["burns"], lambda b: f"{b['disc']} {b['code']} in {b['drive']} at "
              f"{b['x'] or 0:g}x: error score {b['score']:g}, from {_times(b['burns'], 'burn')}"),
             ("Drives", data["drives"], lambda d: f"{d['drive']}: error counts by {d['counts'] or 'no known command'}")):

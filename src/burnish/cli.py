@@ -240,6 +240,8 @@ def build_parser():
     c.add_argument("--dir", help="where the results are (default: with those of the app)")
     c = command("share", pitforge.cmd_share, "get a link that shares a saved result with everyone", device=False)
     c.add_argument("result", help="a saved test burn, warm-up test, burn or drive check")
+    c = command("sharing", pitforge.cmd_sharing, "share every result by itself, or stop doing that", device=False)
+    c.add_argument("what", nargs="?", choices=("on", "off", "now"), help="turn it on or off, or send what waits now")
     c = command("database", pitforge.cmd_database, "what everyone has found and shared", device=False)
     c.add_argument("find", nargs="*", metavar="WORD", help="only what has these words in it, such as a maker's code")
     c.add_argument("--update", action="store_true", help="fetch the latest from GitHub first")

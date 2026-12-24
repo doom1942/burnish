@@ -380,7 +380,8 @@ class TestAutoBurns(Discs):
         self.assertTrue(all("next_x" in c and c["score"] > 0 for c in checks))
         record = self.result("burn")
         # it is burned at the speed that was announced
-        self.assertEqual([start["requested_x"], start["parts"][0][1], record["speed"]["requested_x"]], [checks[0]["x"]] * 3)
+        x = checks[0]["x"]
+        self.assertEqual((start["requested_x"], start["parts"][0][1], record["speed"]["requested_x"]), (x, x, x))
         self.assertEqual(events[names.index("verdict")]["record"]["auto"]["verdict"], record["auto"]["verdict"])
         parts = record["speed"]["parts"]
         self.assertGreater(len(parts), 3)
@@ -400,8 +401,8 @@ class TestAutoBurns(Discs):
         with mock.patch.object(shared, "SMALLEST", 1000):
             data, text = shared.contents(path)
             self.assertIsNone(shared.problem_with(json.loads(json.dumps(data))))
-        self.assertEqual((data["test"], data["sectors"], len(data["ways"])), ("tune", 65536, 3))
-        self.assertTrue(text.startswith("Burn in parts\n"), text)
+        self.assertEqual((data["test"], data["sectors"], len(data["ways"])), ("disc", 48832, 3))
+        self.assertTrue(text.startswith("Burn\n"), text)
 
     def test_a_disc_that_is_burned_in_one_go(self):
         self.put_in("dvd-r")
@@ -492,7 +493,8 @@ class TestAutoBurns(Discs):
 
     def test_what_others_found_comes_first(self):
         """On a kind of disc that was never burned here, it starts with the best way that others know."""
-        found = {"ways": [{"x": x, "switches": [], "score": score} for x, score in ((6.0, 90), (4.0, 80), (2.0, 20))]}
+        found = {"tests": 1, "ways": [{"x": x, "switches": [], "score": score}
+                                      for x, score in ((6.0, 90), (4.0, 80), (2.0, 20))]}
         about = {**DISC, "type": "DVD-R", "manufacturer_code": "X", "write_speeds_kbps": [8310, 5540, 2770]}
         with mock.patch.object(shared, "others", return_value=found):
             plan = auto.Plan(FAKE, about, ROOM)

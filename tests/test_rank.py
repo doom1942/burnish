@@ -1,0 +1,151 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+"""Which of many ways to burn a kind of disc comes first."""
+
+import math
+import random
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "src"))
+from burnish import learn, rank, switches  # noqa: E402
+
+ROOM = 2295104
+
+
+def errors(at, x):
+    """A made-up drive: 8x is bad further out, 6x is best until two thirds, and 4x is a little worse everywhere."""
+    return 50 * {8.0: 1.1 + 1.6 * max(0, at - 0.4), 6.0: 1 + 1.6 * max(0, at - 0.65), 4.0: 1.12, 2.0: 1.5}[x]
+
+
+def disc(luck, parts, by="p", day=1, tries=0.0, good=True, score=None, bits=0):
+    """A disc that was burned like this. Of its 16 parts, some had another speed, as with Auto."""
+    level, stripes, real = math.exp(luck.gauss(0, 0.2)), [], []
+    for n in range(16):
+        at = (n + 0.5) / 16
+        x = [x for start, x in parts if start <= at][-1]
+        if luck.random() < tries:
+            x = luck.choice([8.0, 6.0, 4.0, 2.0])
+        if not real or real[-1][1] != x:
+            real.append((n / 16, x))
+        stripes.append({"at": at, "x": x, "score": score or errors(at, x) * level * math.exp(luck.gauss(0, 0.12))})
+    speeds = sorted({s["x"] for s in stripes})
+    keys = switches.keys(bits)
+    return {"test": "burn", "by": by, "date": f"2027-01-{day:02d}", "end": ROOM, "room": ROOM, "failed": None,
+            "disc": {"type": "DVD+R", "profile": 0x1B}, "ways": [{"x": x, "switches": keys} for x in speeds],
+            "stripes": [{"way": speeds.index(s["x"]), "at": s["at"], "score": s["score"], "real_x": 4.0}
+                        for s in stripes],
+            "parts": real, "switches": keys, "score": sum(s["score"] for s in stripes) / 16, "verified": good}
+
+
+class TestSimple(unittest.TestCase):
+    def test_what_a_disc_was_mostly_burned_like(self):
+        six, both = [(0.0, 6.0)], [(0.0, 6.0), (0.7, 4.0)]
+        for parts, said in ((six, six), (both, both), ([(0.0, 6.0), (0.3, 8.0), (0.36, 6.0)], six),
+                            ([(0.0, 6.0), (0.2, 2.0), (0.26, 6.0), (0.7, 4.0), (0.8, 8.0), (0.86, 4.0)], both),
+                            ([(n / 16, x) for n, x in enumerate([8.0, 6.0, 4.0, 2.0] * 4)], None)):
+            with self.subTest(parts):
+                self.assertEqual(rank.simple(parts), said)
+
+    def test_names(self):
+        self.assertEqual(rank.name_of([(0.0, 6.0), (0.7, 4.0)], switches.named(["a"]), ROOM),
+                         "6x, then 4x from 3.29 GB with switch A on")
+
+
+class TestOrder(unittest.TestCase):
+    def setUp(self):
+        self.luck = random.Random(7)
+
+    def disc(self, *args, **more):
+        return disc(self.luck, *args, **more)
+
+    def ways(self, discs, older=()):
+        return rank.work_out(discs, ROOM, older)[0]
+
+    def test_one_lucky_disc_does_not_win(self):
+        good = [self.disc([(0.0, 6.0), (self.luck.uniform(0.62, 0.72), 4.0)], f"p{n % 30}", 1 + n % 28, 0.12,
+                          n % 50 != 7) for n in range(150)]
+        lucky = self.disc([(0.0, 8.0)], "lucky", 28, score=12.0)
+        first = self.ways([*good, lucky])[0]
+        self.assertRegex(first["name"], r"^6x, then 4x from \d")
+        self.assertGreater(first["used"], 130)              # they all count as one way, although no two are the same
+        self.assertEqual((first["wrong"], first["people"]), (3, 30))
+        self.assertEqual(first["right"] + first["wrong"], first["used"])
+        self.assertAlmostEqual(first["score"], 53, delta=6)
+        self.assertLess(first["usually"][0], first["score"])
+
+    def test_what_goes_wrong_comes_later(self):
+        discs = [self.disc([(0.0, 6.0), (0.66, 4.0)], f"p{n % 9}", good=n % 4 > 0) for n in range(40)]
+        discs += [self.disc([(0.0, 4.0)], f"q{n % 9}") for n in range(40)]
+        ways = self.ways(discs)
+        self.assertEqual((ways[0]["name"], ways[0]["wrong"]), ("4x", 0))
+        self.assertEqual((ways[1]["used"], ways[1]["wrong"]), (40, 10))
+        self.assertEqual({w["used"] for w in ways[2:]}, {0})
+
+    def test_nobody_decides_alone(self):
+        """One person sends the same nonsense again and again."""
+        nonsense = [self.disc([(0.0, 2.0)], "x", 28, score=2.0) for _n in range(60)]
+        ways = self.ways([*nonsense, *(self.disc([(0.0, 6.0), (0.66, 4.0)], f"p{n}", 1, 0.1) for n in range(12))])
+        self.assertTrue(ways[0]["name"].startswith("6x"))
+        self.assertEqual(next(w for w in ways if w["name"] == "2x")["people"], 1)
+
+    def test_what_nobody_has_used(self):
+        tests = [{**self.disc([(0.0, 6.0)], f"p{n}", tries=1.0), "test": "tune", "parts": [], "score": None,
+                  "verified": None} for n in range(3)]
+        ways, found = rank.work_out(tests, ROOM)
+        self.assertEqual({w["used"] for w in ways}, {0})
+        self.assertEqual(ways[0]["x"], found["best"]["x"])
+        self.assertIsNone(rank.verdict(ways))
+        self.assertIn("Nobody has used it yet", rank.in_words(ways[0]))
+        self.assertIsNone(rank.work_out([], ROOM))
+
+    def test_old_discs_still_count(self):
+        """They are only counted once there are too many, and nothing is lost from the count."""
+        discs = [self.disc([(0.0, 6.0), (0.66, 4.0)], f"p{n % 20}", 1 + n // 8, good=n % 30 != 3) for n in range(200)]
+        older = rank.counted(rank.ways_used(discs[:100]))
+        older = rank.counted(rank.ways_used(discs[100:150], older))
+        all_of_them, some = self.ways(discs)[0], self.ways(discs[150:], older)[0]
+        for key in ("used", "right", "wrong", "people"):
+            self.assertEqual(all_of_them[key], some[key])
+        self.assertAlmostEqual(all_of_them["score"], some["score"], delta=2)
+
+    def test_words(self):
+        way = {"used": 200, "people": 40, "right": 198, "wrong": 2, "score": 47}
+        once = {"used": 1, "people": 1, "right": 0, "wrong": 0}
+        for changes, said in (
+                ({}, "Used 200 times by 40 people, with very good results: error score 47, and 198 of 200 discs were "
+                     "right"),
+                ({"right": 200, "wrong": 0, "score": 80}, "Used 200 times by 40 people, with good results: error score "
+                                                          "80, and every disc was right"),
+                ({**once, "score": 150}, "Used once, with a poor result: error score 150"),
+                ({**once, "right": 1}, "Used once, with a very good result: error score 47, and the disc was right"),
+                ({**once, "wrong": 1}, "Used once, with a very good result: error score 47, but the disc was not "
+                                       "right")):
+            with self.subTest(said):
+                self.assertEqual(rank.in_words({**way, **changes}), said)
+
+
+class TestQuicker(unittest.TestCase):
+    def test_the_same_answers(self):
+        """Taking the discs out one by one is only quicker. It does not change anything."""
+        luck = random.Random(3)
+        for count in (0, 1, 4):
+            stripes = learn.flatten([disc(luck, [(0.0, 6.0)], tries=0.6) for _n in range(count)])
+            model = learn.Model(stripes, speeds=[8.0, 6.0], extras=[16])
+            matrix = model._rules()
+            for row in (model.row(s["at"], s["x"], s["bits"], s["disc"]) for s in stripes):
+                for i, a in enumerate(row):
+                    for j, b in enumerate(row):
+                        matrix[i][j] += a * b
+            slow, quick = learn._inverse(matrix), model._turned(matrix)
+            most = max(abs(v) for line in slow for v in line)
+            for one, other in zip(slow, quick):
+                for a, b in zip(one, other):
+                    self.assertAlmostEqual(a / most, b / most, places=9)
+
+
+if __name__ == "__main__":
+    unittest.main()

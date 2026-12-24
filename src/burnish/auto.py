@@ -45,6 +45,8 @@ NO_GOOD = 1.25                  # a try with this many times the errors to be ex
 NOT_FOR = 0.3                   # but only this much of the disc further out
 BELIEF = learn.Belief(speeds=0.7, switches=0.3, scatter=0.17, worth=10)
 MOST = 10                       # earlier discs to go by
+NEARLY = 0.15                   # how far a speed can be from what others have found, as the logarithm of the errors
+ENOUGH = 4                      # discs of others that save trying everything on the first one
 TRIED = switches.named(["a"])   # the only switch with a hint that it does any good
 AGAIN = 4                       # discs until something that seemed worse gets another chance
 UNSURE = 0.4                    # standard errors within which it does
@@ -67,18 +69,28 @@ def earlier(drive_name, disc, where=None):
     return learn.all_tests(where).get(learn.kind_of(drive_name, disc), [])
 
 
-def _from_others(drive_name, disc):
-    """What others have found, as a burn with a stripe near the middle, half-way and near the edge
-    for each way. The database only has averages."""
-    found = shared.others(drive_name, disc)
-    if not found:
-        return []
-    with contextlib.suppress(LookupError, TypeError, ValueError):
-        ways = [{"x": float(w["x"]), "switches": list(w["switches"])} for w in found["ways"]]
-        return [{"ways": ways, "end": disc.get("room") or 1,
-                 "stripes": [{"way": n, "at": at, "score": max(1.0, float(w["score"]))}
-                             for n, w in enumerate(found["ways"]) for at in (0.2, 0.5, 0.8)]}]
-    return []
+class Others:
+    """What others have found about the speeds for a kind of disc, as a first guess. Their drives are not quite like
+    this one, so its own discs soon count for more."""
+
+    def __init__(self, found=None):
+        self.curves, self.discs = {}, 0
+        with contextlib.suppress(LookupError, TypeError, ValueError):
+            for way in (found or {}).get("ways", ()):
+                if not way["switches"]:
+                    errors = [float(v) for v in way.get("curve") or [way["score"]] * 2]
+                    self.curves[float(way["x"])] = [math.log(max(1.0, v)) for v in errors]
+            self.discs = int(found["tests"]) + int(found.get("burns", 0)) if self.curves else 0
+
+    def __call__(self, x, at):
+        """How much the errors at this speed differ from those at the others there, as a logarithm."""
+        if x not in self.curves:
+            return 0.0
+        return self._at(x, at) - sum(self._at(y, at) for y in self.curves) / len(self.curves)
+
+    def _at(self, x, at):
+        curve = self.curves[x]
+        return sum(share * v for share, v in zip(learn._between(at, len(curve)), curve))
 
 
 def last_burn(drive_name, where=None):
@@ -98,20 +110,28 @@ def last_burn(drive_name, where=None):
 
 class Choice:
     """Chooses the speed for each stretch of a burn, or for all of it, and the switches. `tests` are
-    the earlier burns of this kind of disc. `counts` is whether the drive is known to count errors."""
+    the earlier burns of this kind of disc, and `others` is what other people have found. `counts` is
+    whether the drive is known to count errors."""
 
-    def __init__(self, disc, tests, others=(), counts=True):
+    def __init__(self, disc, tests, others=None, counts=True):
         self.tests, self.room, self.counts = list(tests)[-MOST:], disc.get("room") or 0, counts
+        self.others = others or Others()
         broke = learn.broke_down(tests)
         offered = writer.offered_speeds(disc)[:forge.MOST_SPEEDS]
         self.speeds = [s for s in offered if s[0] not in broke] or offered[-1:]
-        self.known = learn.flatten([*others, *self.tests] if not self.tests else self.tests)
-        self.number = len(others) + len(self.tests) + 1     # of this disc in the model
+        self.known = learn.flatten(self.tests)
+        self.number = len(self.tests)   # of this disc in the model
         self.mine = []                  # the stripes of this one so far
         self.no_good = {}               # speeds that were tried on this one and did badly, and where
         self.luck = random.Random(len(self.tests))      # always the same for the same disc, so that it can be explained
-        self.tries = SHARES[min(len(self.tests), len(SHARES) - 1)]
+        done = max(len(self.tests), int(self.others.discs >= ENOUGH))
+        self.tries = SHARES[min(done, len(SHARES) - 1)]
         self._first = None
+
+    def _model(self, speeds, bits=()):
+        """How this disc and the ones before it differ from what others have found."""
+        stripes = [{**s, "score": s["score"] / math.exp(self.others(s["x"], s["at"]))} for s in self.known + self.mine]
+        return learn.Model(stripes, BELIEF, speeds, bits, dict.fromkeys(self.others.curves, NEARLY))
 
     # -- switches
 
@@ -124,7 +144,7 @@ class Choice:
         if not any(used):
             return bits, True
         x = self.speeds[0][0]
-        model = learn.Model(self.known, BELIEF, [x], [bits])
+        model = self._model([x], [bits])
         gain, unsure = model.apart([model.row(0.5, x, bits)], [model.row(0.5, x, 0)])
         better, other = (bits, 0) if gain < 0 else (0, bits)
         since = next((n for n, had in enumerate(reversed(used)) if had is bool(other)), len(used))
@@ -147,9 +167,11 @@ class Choice:
         one, which is often as long as nobody knows, and hardly ever once it is clear."""
         names = [x for x, _kbps in self.speeds]
         middle = (len(names) - 1) // 2
-        model = learn.Model(self.known + self.mine, BELIEF, names, [bits] if bits else [])
+        model = self._model(names, [bits] if bits else [])
         rows = {x: [model.row(at, x, bits) for at in places] for x in names}
         expected, drawn = model.draw([rows[x] for x in names], rows[names[middle]], self.luck, EAGER)
+        guess = [sum(self.others(x, at) - self.others(names[middle], at) for at in places) / len(places) for x in names]
+        expected, drawn = ([a + b for a, b in zip(line, guess)] for line in (expected, drawn))
         order = sorted(range(len(names)), key=lambda n: drawn[n] + (CHANGE if last not in (None, names[n]) else 0))
         best = min(range(len(names)), key=lambda n: (round(expected[n], 2), abs(n - middle)))
         return [(names[n], n == best) for n in order]
@@ -182,12 +204,12 @@ class Choice:
         """Take in what a stretch of this disc was like. Without a score it counts as what was to be
         expected, so that the next one does not try the same thing again."""
         at = (start + sectors / 2) / self.room
-        model = learn.Model(self.known + self.mine, BELIEF, [x for x, _kbps in self.speeds] + [x])
-        others = [model.expected(at, y, self.number) for y in model.speeds if y != x]
-        if score and others and score > NO_GOOD * min(others):
+        model = self._model([x for x, _kbps in self.speeds] + [x])
+        usual = {y: model.expected(at, y, self.number) * math.exp(self.others(y, at)) for y in model.speeds}
+        better = [score for y, score in usual.items() if y != x]
+        if score and better and score > NO_GOOD * min(better):
             self.no_good[x] = at
-        self.mine.append({"at": at, "x": x, "bits": 0, "disc": self.number,
-                          "score": score or model.expected(at, x, self.number)})
+        self.mine.append({"at": at, "x": x, "bits": 0, "disc": self.number, "score": score or usual[x]})
 
     def faster_is_no_use(self, x):
         """The Mac or the drive does not keep up at this speed."""
@@ -418,7 +440,7 @@ class Plan:
     def __init__(self, drive_name, disc, sectors, available=0):
         self.before, self.sectors = earlier(drive_name, disc), sectors
         self.counts = learn.reports_errors(drive_name)
-        self.others = [] if self.before else _from_others(drive_name, disc)
+        self.others = Others(shared.others(drive_name, disc))
         self.look_at(disc)
         self.bits, self.new_switch = self.choice.switches(available)
 
