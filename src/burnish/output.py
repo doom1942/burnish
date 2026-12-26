@@ -7,7 +7,7 @@ import json
 import os
 import time
 
-from . import VERSION, mmc
+from . import VERSION, mmc, signs, switches
 from .drive import DriveError, open_drive, pick_drive
 
 
@@ -18,6 +18,7 @@ class Output:
         self.events = events
         self.saving = False         # the test is over, so it is too late to stop it
         self.burning = False        # a disc is lost if this ends, even if nobody listens any more
+        self.names = {}             # of the burn switches of the drive that this is about, once they are known
         self._progress = False
         self._printing = self._pending = False
         self._stopped_at = None
@@ -47,11 +48,11 @@ class Output:
         """Something only a person at a terminal needs to know."""
         if not self.events:
             self.end_progress()
-            print(text, flush=True)
+            print(switches.translate(text, self.names), flush=True)
 
     def event(self, name, **data):
         if self.events:
-            line = json.dumps({"event": name, **data}, separators=(",", ":"))
+            line = switches.translate(json.dumps({"event": name, **data}, separators=(",", ":")), self.names)
             self._printing = True
             try:
                 print(line, flush=True)
@@ -106,6 +107,7 @@ def disc_line(disc):
 def take(args, out):
     """Find the drive, take the disc from macOS and open the drive. Returns both."""
     drive = pick_drive(args.device)
+    out.names = signs.names(drive.name)
     return drive, open_drive(drive, args.unmount, out.say)
 
 
@@ -121,9 +123,10 @@ def readable_disc(details):
 def new_record(test, drive_name, disc, end, **extra):
     keep = ("type", "kind", "profile", "manufacturer_code", "blocks", "layers", "book_type",
             "disc_status", "data_start_sector", "layer_0_end_sector")
+    names = signs.names(drive_name)
     return {"format": 2, "test": test, "version": VERSION,
             "date": time.strftime("%Y-%m-%dT%H:%M:%S"), "drive": drive_name,
-            "disc": {k: disc[k] for k in keep if k in disc}, "end": end, **extra}
+            "disc": {k: disc[k] for k in keep if k in disc}, "end": end, **({"names": names} if names else {}), **extra}
 
 
 def finish(out, record, paths):

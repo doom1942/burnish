@@ -27,6 +27,11 @@ struct Menus: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Burnish") { Help.about() }
             Button("Check for Updates…") { Updates.check() }
+            if model.sharing.possible.bool {
+                Divider()
+                Toggle("Share Results Automatically", isOn: Binding(get: { model.sharesResults ?? false },
+                                                                    set: { model.shareResults($0) }))
+            }
         }
         CommandGroup(replacing: .newItem) {
             Button("Choose What to Burn…") { onDisc { model.choose() } }
@@ -56,12 +61,15 @@ struct Menus: Commands {
                 tool("Disc Quality", .quality)
                 tool("Surface", .surface)
                 tool("Read Speed", .benchmark)
+                tool("Sectors", .sectors)
                 tool("Disc Info", .info)
             }
             Section("PitBurn") {
                 tool("Burn by Hand", .burn)
                 Button("Erase…") { onDisc { model.askToErase() } }
                     .disabled(isBusy || !model.plan.target.erasable.bool)
+                Button("Close…") { onDisc { model.askToClose() } }
+                    .disabled(isBusy || !model.plan.target.is_open.bool)
             }
             Divider()
             Button("Stop") { model.stop() }
@@ -83,6 +91,7 @@ struct Menus: Commands {
             Divider()
             Button("Get to Know It…") { onDisc { model.askToSetUp() } }
                 .disabled(isBusy || model.plan.disc?.auto.does.string != "set up")
+            tool("Settings", .drive)
             tool("Drive Check", .check)
             Section("PitForge") {
                 tool("Test Burn", .tune)

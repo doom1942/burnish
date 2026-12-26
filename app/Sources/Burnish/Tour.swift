@@ -43,6 +43,7 @@ enum Tour {
         guard await wait(seconds: 20, until: { window?.isVisible ?? false }) else { return ["there is no window"] }
         model.show(.burn)
         await picture("0 at first", folder)
+        failures += await aboutDrive(folder)
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
@@ -60,10 +61,12 @@ enum Tour {
             let chosen = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: files),
                                                                       includingPropertiesForKeys: nil)
             model.tab = .burn
-            model.plan.habits.showsAdvanced = true
             model.addToBurn((chosen ?? []).sorted { $0.path < $1.path })
-            _ = await wait(seconds: 30) { model.canStart }
+            model.lookAtDisc()
+            _ = await wait(seconds: 30) { model.canStart && !(model.plan.disc?.ways.array.isEmpty ?? true) }
             await picture("given files", folder)
+            model.plan.habits.showsAdvanced = true
+            await picture("given files, more settings", folder)
             exit(0)
         }
 
@@ -103,9 +106,11 @@ enum Tour {
         if let image {
             failures += await burning(image, folder)
             failures += await copying(image, folder)
+            failures += await sector(folder)
             failures += await testBurn(folder)
             failures += await warmthTest(folder)
             failures += await strategies(folder)
+            failures += await closing(folder)
             failures += await burningFiles(folder)
         }
         failures += await sharing(folder)
@@ -153,6 +158,55 @@ enum Tour {
         if await wait(seconds: 180, until: { AppModel.shared.running == nil }) { return [] }
         AppModel.shared.stop()
         return ["\(what) did not finish"]
+    }
+
+    /// What the drive says about itself. This one is a Plextor, which also keeps settings of its own.
+    private static func aboutDrive(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .drive
+        guard await wait(seconds: 30, until: { model.about.exists && !model.isAskingDrive }) else {
+            return ["the drive said nothing about itself: \(model.driveProblem ?? "no reason")"]
+        }
+        await picture("0a your drive", folder)
+        guard model.about.keeps_some.bool else { return ["the drive does not seem to keep any settings"] }
+        var failures = model.about.made_by.string == "Plextor" ? [] : ["it does not know who made the drive"]
+        model.change("powerec", to: "off")
+        let isChanged = await wait(seconds: 30) {
+            let kept = model.aboutWhenFree.settings.array.first { $0.key.string == "powerec" }
+            return kept?.now.string == "off" && !model.isAskingDrive
+        }
+        if !isChanged { failures.append("PoweRec was not turned off") }
+        await picture("0b your drive, PoweRec off", folder)
+        return failures
+    }
+
+    /// Looks into one of the sectors that were burned.
+    private static func sector(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .sectors
+        _ = await wait(seconds: 30) { model.sectors.exists && !model.isReadingSector }
+        model.readSector(100_000)
+        _ = await wait(seconds: 30) { model.sectors.first.int == 100_000 }
+        await picture("7h1 a sector", folder)
+        let told = model.sectors
+        if told.lines.array.count == 128, told.file.path.exists { return [] }
+        return ["a sector could not be looked at: \(model.sectorProblem ?? "it says too little")"]
+    }
+
+    /// Closes a disc that was left open. The simulated drive takes it for one if there is a file with this name.
+    private static func closing(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("disc.open").path, contents: nil)
+        model.tab = .burn
+        model.results[.burn] = nil
+        model.plan.forgetDisc()
+        model.lookAtDisc()
+        guard await wait(seconds: 30, until: { model.plan.target.is_open.bool }) else { return ["the disc does not seem to be open"] }
+        await picture("8j1 a disc that was left open", folder)
+        model.closeDisc()
+        let failures = await finish("closing the disc")
+        await picture("8j2 closed", folder)
+        return model.results[.burn]?.closed == true ? failures : failures + ["the disc was not closed"]
     }
 
     /// Erases the disc, checks it, burns an image on it, and lets it be compared and scanned.
@@ -317,10 +371,26 @@ enum Tour {
             print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
             if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
         }
+        failures += await sharingEverything(folder)
         model.tab = .database
         if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }
-        await picture("8k database", folder)
+        await picture("8l database", folder)
         return failures
+    }
+
+    /// Says yes to sharing every result. "make app-test" looks at what arrives.
+    private static func sharingEverything(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        if model.sharesResults != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results without having asked"] }
+        model.mayAskAboutSharing = true
+        model.shareResults()
+        guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
+            return ["it did not ask whether to share the results"]
+        }
+        await picture("8k may it share", folder, of: sheet)
+        sheet.defaultButtonCell?.performClick(nil)
+        guard await wait(seconds: 60, until: { model.sharing.sent.int ?? 0 > 0 }) else { return ["nothing was shared"] }
+        return model.sharesResults == true ? [] : ["it does not remember that results are shared"]
     }
 
     /// Moves the pointer onto the first graph, to show what it says there.
@@ -340,11 +410,11 @@ enum Tour {
         return true
     }
 
-    static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7) async {
+    static func picture(_ name: String, _ folder: URL, wait seconds: Double = 0.7, of sheet: NSWindow? = nil) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
-        guard let window else { return }
+        guard let window = sheet ?? Self.window else { return }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-        window.makeKeyAndOrderFront(nil)
+        if sheet == nil { window.makeKeyAndOrderFront(nil) }
         try? await Task.sleep(nanoseconds: 300_000_000)
         let file = folder.appendingPathComponent(name + ".png")
         let capture = Process()

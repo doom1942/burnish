@@ -142,13 +142,27 @@ def write_parameters(simulate=False, cd=False, protect=True, in_steps=False):
 # --------------------------------------------------------------------------
 # commands: a maker's own settings. switches.py knows what they are
 
-def mode_sense(page, changeable=False):
+EVERY_PAGE = 0x3F           # instead of the number of one
+OWN_FEATURES = 0xFF00       # from here on, the features are up to the maker
+
+
+def mode_sense(page, changeable=False, alloc=252):
     """One page of settings as it is now, or a mask of what a program may change in it."""
-    return bytes([0x5A, 0x08, (0x40 if changeable else 0) | page, 0, 0, 0, 0, 0, 252, 0])
+    return bytes([0x5A, 0x08, (0x40 if changeable else 0) | page, 0, 0, 0, 0]) + alloc.to_bytes(2, "big") + b"\0"
 
 
 def mode_select(page, body):
     return _mode_select(bytes([page, len(body)]) + body)
+
+
+def report_region():
+    """REPORT KEY, for which DVD region the drive is set to."""
+    return bytes([0xA4, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0x08, 0])
+
+
+def set_region(region):
+    """SEND KEY, to set that. Returns the command and its data."""
+    return bytes([0xA3, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0x06, 0]), bytes([0, 6, 0, 0, 0xFF ^ 1 << (region - 1), 0, 0, 0])
 
 
 def reserve_track(sectors):
@@ -256,7 +270,7 @@ FEATURES = {
     0x003B: "DVD+R dual layer", 0x0040: "BD read", 0x0041: "BD write",
     0x0042: "Timely safe recording", 0x0050: "HD DVD read", 0x0051: "HD DVD write",
     0x0080: "Hybrid disc", 0x0100: "Power management", 0x0101: "S.M.A.R.T.",
-    0x0102: "Embedded changer", 0x0104: "Microcode upgrade", 0x0105: "Timeout",
+    0x0102: "Embedded changer", 0x0103: "CD audio play", 0x0104: "Microcode upgrade", 0x0105: "Timeout",
     0x0106: "DVD CSS", 0x0107: "Real-time streaming", 0x0108: "Drive serial number",
     0x010A: "Disc control blocks", 0x010B: "DVD CPRM", 0x010C: "Firmware information",
     0x010D: "AACS", 0x0110: "VCPS", 0x0113: "SecurDisc",
@@ -311,6 +325,15 @@ def parse_disc_information(data):
         "last_track": data[11] << 8 | data[6],
         "background_format": ("none", "stopped", "running", "complete")[data[7] & 0x03],
     }
+
+
+def parse_region(data):
+    """{"region": 1 to 8, or None as long as nobody has set one; "left": how often it can still be changed;
+    "enforced": whether the drive goes by it at all}"""
+    _need(data, 8, "REPORT KEY")
+    allowed = [n + 1 for n in range(8) if not data[5] >> n & 1]
+    return {"region": allowed[0] if data[4] >> 6 and len(allowed) == 1 else None, "left": data[4] & 7,
+            "enforced": data[6] != 0}
 
 
 def parse_track_information(data):
@@ -454,6 +477,23 @@ def parse_mode_page(data):
     _need(data, at + 2, "MODE SENSE")
     _need(data, at + 2 + data[at + 1], "MODE SENSE")
     return data[at] & 0x3F, data[at + 2:at + 2 + data[at + 1]]
+
+
+def parse_mode_pages(data):
+    """The same for a reply with every page in it, as {number: what is in it}. Pages that are divided once more are
+    left out."""
+    _need(data, 8, "MODE SENSE")
+    end = min(len(data), int.from_bytes(data[:2], "big") + 2)
+    at, found = 8 + int.from_bytes(data[6:8], "big"), {}
+    while at + 2 <= end:
+        divided = data[at] & 0x40
+        size = int.from_bytes(data[at + 2:at + 4], "big") + 4 if divided else data[at + 1] + 2
+        if at + size > end:
+            break                               # the rest did not fit into the reply
+        if not divided:
+            found.setdefault(data[at] & 0x3F, bytes(data[at + 2:at + size]))
+        at += size
+    return found
 
 
 def parse_buffer_capacity(data):

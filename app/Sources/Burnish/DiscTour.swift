@@ -48,7 +48,11 @@ enum DiscTour {
         _ = await Tour.wait(seconds: 30) { model.canBurnByItself }
         if number == 1 { await Tour.picture("6 what goes on it", folder) }
         failures += press("Burn")
-        _ = await Tour.wait(seconds: 180) { (model.results[.burn]?.share ?? 0) > 0.6 || model.running == nil }
+        if number == 1 { failures += await switches(folder) }
+        _ = await Tour.wait(seconds: 180) {
+            let shown = model.results[.burn] ?? Results()
+            return (shown.record.exists && shown.share > 0.6) || model.running == nil
+        }
         await Tour.picture("7 burning disc \(number)", folder, wait: 0.1)
         await advanced("7a burning disc \(number), advanced", folder)
         if model.results[.burn]?.plan.number.int != number { failures.append("disc \(number) goes by the wrong number of others") }
@@ -72,6 +76,41 @@ enum DiscTour {
         if shown.record.after[0].title.string != "Identical" { failures.append("disc \(number) is not the same") }
         if number > 1, model.page.scores.count != number { failures.append("disc \(number) is not compared with the ones before it") }
         return failures
+    }
+
+    private static let found = "Your drive has HyperTuning, Online HyperTuning and OverSpeed"
+
+    /// With the first blank disc, Auto finds out by itself what the hidden switches of the drive do.
+    private static func switches(_ folder: URL) async -> [String] {
+        _ = await Tour.wait(seconds: 300) { (model.results[.burn]?.tries.count ?? 0) > 7 || model.running == nil }
+        await Tour.picture("6a finding out what the switches do", folder, wait: 0.1)
+        await advanced("6b finding out what the switches do, advanced", folder)
+        _ = await Tour.wait(seconds: 300) { model.results[.burn]?.signs.exists ?? false || model.running == nil }
+        let title = model.results[.burn]?.signs.verdict.title.string
+        return title == found ? [] : ["about the switches it says “\(title ?? "nothing")”"]
+    }
+
+    /// The same for someone who asks for it, and what the advanced view then says about the drive.
+    private static func switchesAgain(_ folder: URL) async -> [String] {
+        var failures = model.page.rows.contains { $0.name.hasPrefix("Find out") } ? ["it offers to find out what it knows"] : []
+        model.tellApart()
+        _ = await Tour.wait(seconds: 300) { (model.results[.drive]?.tries.count ?? 0) > 7 || model.running == nil }
+        await Tour.picture("a6 finding out again", folder, wait: 0.1)
+        failures += await see(found, seconds: 300)
+        await Tour.picture("a7 what the switches do", folder)
+        model.show(.drive)
+        if !(await Tour.wait(seconds: 30) { model.about.exists && !model.isAskingDrive && model.canTellApart }) {
+            failures.append("the drive’s own screen does not offer to find out again")
+        }
+        await Tour.picture("a8 your drive", folder)
+        if model.about.switches[1].name.string != "HyperTuning" { failures.append("the drive’s own screen does not name it") }
+        model.setWish(true, for: "a")
+        await Tour.picture("a9 HyperTuning always on", folder)
+        if model.wishesForAuto != ["--switches", "a"] { failures.append("Auto does not go by the choice for HyperTuning") }
+        model.setWish(nil, for: "a")
+        model.tab = .auto
+        model.turn(toAdvanced: false)
+        return failures + press("Use this disc")
     }
 
     /// Looks at the last disc as if it had come from somewhere else.
@@ -99,7 +138,7 @@ enum DiscTour {
         failures += await see("What goes on it?")
         if FileManager.default.fileExists(atPath: AppModel.copies.path) { failures.append("the copy was left behind") }
         await Tour.picture("a5 the next disc", folder)
-        return failures
+        return failures + (await switchesAgain(folder))
     }
 
     private static func list(_ folder: URL) async -> [String] {

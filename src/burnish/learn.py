@@ -80,6 +80,12 @@ def _inverse(matrix):
     return [row[n:] for row in rows]
 
 
+def _times(a, b):
+    """One matrix times another."""
+    columns = list(zip(*b))
+    return [[_dot(row, column) for column in columns] for row in a]
+
+
 def _root(matrix):
     """The square root of a small matrix that says how things vary together (Cholesky)."""
     out = [[0.0] * len(matrix) for _ in matrix]
@@ -120,10 +126,11 @@ class Belief(NamedTuple):
 
 class Model:
     """The stripes of some burns, taken apart. A stripe is a dictionary with "at", "x", "bits",
-    "disc" and "score". There can also be speeds and switches without a stripe."""
+    "disc" and "score". There can also be speeds and switches without a stripe. `known` says how
+    much some speeds can change the errors, if that is less than usual, as {x: that}."""
 
-    def __init__(self, stripes, belief=Belief(), speeds=(), extras=()):         # noqa: B008 - it cannot be changed
-        self.belief = belief
+    def __init__(self, stripes, belief=Belief(), speeds=(), extras=(), known=None):     # noqa: B008 - it cannot be changed
+        self.belief, self.known = belief, known or {}
         self.speeds = sorted({s["x"] for s in stripes} | set(speeds), reverse=True)
         self.extras = sorted(({s["bits"] for s in stripes} | set(extras)) - {0})
         self.discs = sorted({s["disc"] for s in stripes})
@@ -141,7 +148,7 @@ class Model:
                     right[i] += weight * a * value
                     for j, b in row:
                         matrix[i][j] += weight * a * b
-            self.inverse = _inverse(matrix)
+            self.inverse = self._turned(matrix)
             self.answer = [_dot(row, right) for row in self.inverse]
             if not rows:
                 break
@@ -159,6 +166,36 @@ class Model:
         self.factor = sure_factor(pairs, spare + belief.worth if rows else belief.worth)
         self.factor_between = sure_factor(pairs, KNOWN_FROM + len(self.discs) - 2)      # there are far fewer discs
         self.on = {d: {(s["x"], s["bits"]) for s in stripes if s["disc"] == d} for d in self.discs}
+
+    def _turned(self, matrix):
+        """The inverse of all of it. What belongs to one disc has nothing to do with any other disc, so each disc can
+        be taken out on its own. That makes two hundred discs as quick as a few."""
+        rest = [*range(PLACES), *range(self.first_speed, self.size)]
+        blocks = [range(at, at + OWN) for at in range(PLACES, self.first_speed, OWN)]
+        core, own, tied = [[matrix[i][j] for j in rest] for i in rest], [], []
+        for block in blocks:
+            own.append(_inverse([[matrix[i][j] for j in block] for i in block]))
+            link = [[matrix[i][j] for j in rest] for i in block]
+            tied.append(_times(own[-1], link))
+            for line, part in zip(core, _times(list(zip(*link)), tied[-1])):
+                line[:] = [a - b for a, b in zip(line, part)]
+        core = _inverse(core)
+        out = [[0.0] * self.size for _ in range(self.size)]
+        for i, line in zip(rest, core):
+            for j, v in zip(rest, line):
+                out[i][j] = v
+        reach = [_times(t, core) for t in tied]
+        for block, mine, far in zip(blocks, own, reach):
+            for i, line in zip(block, far):
+                for j, v in zip(rest, line):
+                    out[i][j] = out[j][i] = -v
+            for other, theirs in zip(blocks, tied):
+                for i, line in zip(block, _times(far, list(zip(*theirs)))):
+                    out[i][other.start:other.stop] = line
+            for i, line in zip(block, mine):
+                for j, v in zip(block, line):
+                    out[i][j] += v
+        return out
 
     def _usual(self, expected, parts):
         """How much discs differ, from these and from what was expected. `parts` say what of the
@@ -196,8 +233,10 @@ class Model:
         end = self.size - len(self.extras)
         for at in range(self.first_speed, end, TURNS):
             rule(0.3, (at, 1), (at + 1, -2), (at + 2, 1))
-        for k in range(self.first_speed, self.size):
-            expect(self.belief.speeds if k < end else self.belief.switches, (k, 1))
+        for k in range(self.first_speed, end):
+            expect(self.known.get(self.speeds[(k - self.first_speed) // TURNS], self.belief.speeds), (k, 1))
+        for k in range(end, self.size):
+            expect(self.belief.switches, (k, 1))
         return m
 
     def row(self, at, x, bits=0, disc=None):
@@ -206,6 +245,11 @@ class Model:
                 *(v if disc == d else 0.0 for d in self.discs for v in _between(at, OWN)),
                 *(v if s == x else 0.0 for s in self.speeds for v in _between(at, TURNS)),
                 *(float(bits == e) for e in self.extras)]
+
+    def level(self, disc):
+        """How many times the errors of a usual disc this one has, whatever it was burned like. As a logarithm."""
+        at = PLACES + OWN * self.discs.index(disc)
+        return sum(self.answer[at:at + OWN]) / OWN
 
     def expected(self, at, x, disc=None, bits=0):
         """The score to expect in one place."""
@@ -216,8 +260,11 @@ class Model:
         logarithm of how many times the errors, and how unsure that is (one standard error)."""
         n = len(rows)
         difference = [(sum(a) - sum(b)) / n for a, b in zip(zip(*rows), zip(*others))]
-        error = _dot(difference, [_dot(line, difference) for line in self.inverse])
-        return _dot(difference, self.answer), self.spread * math.sqrt(max(0.0, error))
+        return _dot(difference, self.answer), self.unsure(difference)
+
+    def unsure(self, difference):
+        """How unsure something is that is made up of the answer like this (one standard error)."""
+        return self.spread * math.sqrt(max(0.0, _dot(difference, [_dot(line, difference) for line in self.inverse])))
 
     def curve(self, x, bits=0, points=SHOWN):
         """The score to expect from the middle of the disc to the edge."""
@@ -249,8 +296,7 @@ class Model:
         the same disc."""
         (one, slope), (other, slope_2) = self.average(*a), self.average(*b)
         apart = [x - y for x, y in zip(slope, slope_2)]
-        error = self.spread * math.sqrt(max(0.0, _dot(apart, [_dot(row, apart) for row in self.inverse])))
-        ratio = math.log(one / other)
+        error, ratio = self.unsure(apart), math.log(one / other)
         together = isinstance(a[0], list) or any({a, b} <= ways for ways in self.on.values())
         factor = (self.factor if together else self.factor_between) * surer
         return tuple(math.exp(ratio + side * factor * error) for side in (0, -1, 1))
@@ -505,6 +551,11 @@ def folder():
     """Where test burns are kept, so that later burns find them: with the app's results."""
     return os.environ.get("BURNISH_RESULTS") or \
         os.path.expanduser("~/Library/Application Support/Burnish/Results")
+
+
+def model_of(drive_name):
+    """The name without the firmware: "ASUS SDRW-08D2S-U" of "ASUS SDRW-08D2S-U BA01"."""
+    return drive_name.rsplit(" ", 1)[0]
 
 
 def kind_of(drive_name, disc):

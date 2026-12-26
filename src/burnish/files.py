@@ -394,6 +394,17 @@ class _Udf(_System):
             yield name, False, (length, where if inside is None else [(self._sector(place), 1)])
 
 
+def at(tree, sector):
+    """The file that a sector belongs to: (File, how many bytes into it), or None."""
+    for file in tree.files:
+        before = 0
+        for start, count in file.extents:
+            if start <= sector < start + count:
+                return file, (before + sector - start) * mmc.SECTOR
+            before += count
+    return None
+
+
 # --------------------------------------------------------------------------
 # bad spots
 

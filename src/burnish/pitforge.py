@@ -8,7 +8,22 @@ import contextlib
 import json
 import time
 
-from . import burn, drivers, forge, learn, mmc, report, shared, strategies, switches, warmth, writer
+from . import (
+    burn,
+    drivers,
+    forge,
+    learn,
+    mmc,
+    pitdrive,
+    rank,
+    report,
+    shared,
+    signs,
+    strategies,
+    switches,
+    warmth,
+    writer,
+)
 from .drive import INTERRUPTED, DriveError
 from .output import disc_line, duration, finish, gb, minutes, new_record, take
 from .picture import COLUMNS
@@ -36,7 +51,11 @@ def cmd_tune(args, out):
         if forge.needs_erasing(disc):
             out.say("Erasing all of the disc first. That takes about as long as filling it.")
             disc = erase(out, session, True)
-        tune(args, out, drive, session, disc, bits)
+        tried = ()
+        if bits & switches.UNNAMED and signs.problem_with(disc) is None:        # first without burning anything
+            tried = pitdrive.tell_apart_first(out, drive, session, disc, args.out_dir)
+            disc = disc_to_write(session)
+        tune(args, out, drive, session, disc, bits, tried=tried)
     return 0
 
 
@@ -68,12 +87,13 @@ class Countdown:
         return max(0.0, self.whole - done) * pace
 
 
-def tune(args, out, drive, session, disc, bits, more=None):
-    """A test burn on a disc that is ready for it. `more` is what else to keep with the result. Returns
-    the record."""
+def tune(args, out, drive, session, disc, bits, more=None, tried=()):
+    """A test burn on a disc that is ready for it. `more` is what else to keep with the result, and `tried` is what
+    the switches of the drive did before it. Returns the record."""
     ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits)
     test = forge.Test(session, disc, drive.vendor, ways, out.say)
-    burning, counting = forge.seconds_to_burn(test.plan), forge.seconds_to_count(test.plan)
+    burning = forge.seconds_to_burn(test.plan, disc["profile"] in writer.ONCE)
+    counting = forge.seconds_to_count(test.plan)
     clock = Countdown(sum(burning) + counting * len(test.plan))
     out.say(f"Comparing {', '.join(way.name for way in ways)}\n"
             f"Burning {len(test.plan)} stripes on {gb(test.end)}, and then counting the errors in them. "
@@ -136,12 +156,19 @@ def tune(args, out, drive, session, disc, bits, more=None):
         raise DriveError("the test was stopped before there was enough to learn anything from it" if stopped else
                          "too few stripes could be burned to learn anything from them")
     record["verdict"] = record["learned"]["verdict"]
+    if bits & switches.UNNAMED:
+        found = signs.judge([*tried, *signs.of_test_burn(record)], switches.keys(bits & switches.UNNAMED))
+        record["signs"] = signs.remember(drive.name, found)
+        record["signs_verdict"] = signs.verdict(record["signs"])
+        record["names"] = out.names = signs.names(drive.name)
     earlier = learn.all_tests(args.out_dir).get(learn.kind_of(drive.name, disc)) if disc["manufacturer_code"] else None
     if earlier:
         known = learn.work_out([*earlier, record])
         record["together"] = {k: known[k] for k in ("tests", "burns", "best", "verdict")}
     paths = report.save_tune(base, record)
     _say_learned(out, record["learned"], record.get("together"))
+    if record.get("signs"):
+        out.say("{title}. {reason}".format(**record["signs_verdict"]))
     finish(out, record, paths)
     return record
 
@@ -330,6 +357,7 @@ def cmd_learned(args, out):
         if found:
             kinds.append({"drive": drive, "disc": disc, "manufacturer_code": code, "date": tests[-1]["date"], **found,
                           "from": learn.made_from(found)})
+    kinds = signs.translated(kinds)
     out.event("learned", kinds=kinds)
     if args.json:
         print(json.dumps(kinds, indent=2))
@@ -347,10 +375,35 @@ def cmd_learned(args, out):
 # what others have found
 
 def cmd_share(args, out):
-    """A link that shares a saved result, for a person to look over and send."""
+    """Share one saved result, or say what that would be, with a link for doing it by hand."""
+    if args.send:
+        if not shared.send(args.result):
+            raise DriveError("it could not be sent now. Try again later")
+        out.event("shared", result=args.result)
+        out.hint("Thank you. Everyone has it within a day.")
+        return 0
     link, text = shared.link_for(args.result)
     out.event("share", url=link, text=text)
     out.hint(f"This would be shared:\n\n{text}\n\nTo do that, open this link and submit the form there:\n{link}")
+    return 0
+
+
+def cmd_sharing(args, out):
+    """Whether every result is shared by itself, and sending those that others do not have yet."""
+    if args.what in ("on", "off"):
+        shared.turn(args.what == "on")
+    sent = shared.send_all() if args.what in ("on", "now") else 0
+    on, there = shared.settings()["on"], bool(shared.collector())
+    out.event("sharing", on=on, possible=there, sent=sent)
+    out.hint("Every result is shared, and which settings your drive has, so that everyone's first disc of a kind is "
+             "a good one. What you burned and who you are is never in it. The app sends them by itself, and here it "
+             "takes: burnish sharing now\n"
+             "To stop that: burnish sharing off" if on else
+             "Nothing is shared by itself. To have every result shared: burnish sharing on")
+    if on and not there:
+        out.hint("There is nowhere to send them yet. Look for that with: burnish database --update")
+    if sent:
+        out.say(f"Shared {_times(sent, 'result')}.")
     return 0
 
 
@@ -360,6 +413,8 @@ def cmd_database(args, out):
     if fetched and not args.json:
         out.say("Fetched what others have found.")
     data = shared.load()
+    if data:
+        data = {**data, "kinds": signs.translated(data["kinds"]), "burns": signs.translated(data["burns"])}
     out.event("database", database=data, page=shared.PAGE, fetched=bool(fetched))
     if args.json:
         print(json.dumps(data, indent=2))
@@ -372,7 +427,8 @@ def cmd_database(args, out):
         return all(word.lower() in " ".join(str(v) for v in row.values()).lower() for word in args.find)
     for title, rows, line in (
             ("The best way to burn", data["kinds"], lambda k: f"{k['disc']} {k['code']} in {k['drive']}: "
-             f"{shared.in_short(k)}, from {_times(k['tests'], 'test burn')}"),
+             f"{shared.in_short(k)}" + (f", from {_times(k['tests'], 'test burn')}" if "options" not in k else
+                                        "".join(f"\n    {o['name']}: {rank.in_words(o)}" for o in k["options"]))),
             ("How burns came out", data["burns"], lambda b: f"{b['disc']} {b['code']} in {b['drive']} at "
              f"{b['x'] or 0:g}x: error score {b['score']:g}, from {_times(b['burns'], 'burn')}"),
             ("Drives", data["drives"], lambda d: f"{d['drive']}: error counts by {d['counts'] or 'no known command'}")):

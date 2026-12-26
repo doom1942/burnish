@@ -3,13 +3,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Sharing results: what goes out, what is let in, and what comes of it."""
 
+import http.server
 import importlib.util
 import json
+import math
 import os
+import random
 import shutil
 import stat
 import subprocess
 import sys
+import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -17,9 +21,10 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
+import inbox  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 
-from burnish import drive, learn, shared, warmth  # noqa: E402
+from burnish import auto, drive, learn, shared, warmth  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("database", HERE.parent / ".github" / "database.py")
 database = importlib.util.module_from_spec(spec)
@@ -40,6 +45,20 @@ def tune(scores=SCORES, **more):
                         for n in range(36)], **more}
 
 
+def made(parts=((0, 6),), score=48, seed=0, **more):
+    """A shared disc whose parts were burned at these speeds, as [(where it starts in thousandths, x)]."""
+    luck = random.Random(seed)
+    speeds, stripes = list(dict.fromkeys(x for _at, x in parts)), []
+    for n in range(16):
+        at = round(1000 * (n + 0.5) / 16)
+        x = [x for start, x in parts if start <= at][-1]
+        worse = {8: 1.2 + max(0, at - 400) / 400, 6: 1 + max(0, at - 650) / 400, 4: 1.12, 2: 1.5}[x]
+        stripes.append([speeds.index(x), at, round(score * worse * math.exp(luck.gauss(0, 0.1))), 40])
+    return {**ABOUT, "burnish": "0.12.0", **DISC, "test": "disc", "sectors": 2290000, "room": 2295104, "failed": None,
+            "ways": [[float(x), ""] for x in speeds], "stripes": stripes, "parts": [[at, float(x)] for at, x in parts],
+            "score": round(sum(s[2] for s in stripes) / 16, 1), "verified": True, "warm_up": 10, "auto": True, **more}
+
+
 def burned(**more):
     return {**ABOUT, **DISC, "test": "burn", "sectors": 2290000, "x": 3.0, "real_x": 2.9, "recipe": False,
             "switches": "a", "warm_up": 0, "careful": False, "quick": True, "score": 82.0, "grade": "Bad",
@@ -58,7 +77,7 @@ def warmed(**more):
             "burns": burns, **more}
 
 
-EVERY = (tune, burned, checked, warmed)
+EVERY = (tune, made, burned, checked, warmed)
 
 
 def form(data):
@@ -87,6 +106,12 @@ class TestWhatIsLetIn(unittest.TestCase):
                 (tune, {"ways": [[8, ""]] * 30}), (tune, {"stripes": []}), (tune, {"stripes": [[0, 1, 2]] * 9}),
                 (tune, {"stripes": [[0, 1, 2, 3.5]] * 9}), (tune, {"stripes": [[9, 1, 2, 3]] * 9}),
                 (tune, {"stripes": [[0, 1, 2, 3]] * 900}), (tune, {"failed": 7}), (tune, {"ways": "8"}),
+                (made, {"room": 5}), (made, {"sectors": 9_000_000}), (made, {"parts": []}),
+                (made, {"parts": [[5, 6.0]]}), (made, {"parts": [[0, 6.0], [0, 6.0]]}),
+                (made, {"parts": [[0, 8.0]]}), (made, {"parts": [[0]]}),
+                (made, {"verified": "yes"}), (made, {"auto": 1}), (made, {"score": -1}), (made, {"warm_up": None}),
+                (made, {"stripes": []}), (made, {"stripes": [[1, 1, 2, 3]] * 9}), (made, {"by": "someone"}),
+                (made, {"ways": [[6.0, ""], [6.0, "a"]]}), (made, {"failed": 1}),
                 (burned, {"score": float("nan")}), (burned, {"score": -1}), (burned, {"score": "82"}),
                 (burned, {"grade": script}), (burned, {"x": 99}), (burned, {"recipe": 1}), (burned, {"switches": "z"}),
                 (burned, {"pi_errors": [1]}), (burned, {"warm_up": 1e9}), (burned, {"quick": None}),
@@ -136,13 +161,25 @@ class TestTogether(unittest.TestCase):
 
     def test_the_tables(self):
         text = database.tables(shared.combine([tune(), burned(), checked(), warmed()]), "2026-12-23")
-        for line in ("4 results, last updated", f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | 1 |",
-                     f"| DVD+R | `{CODE}` | {DRIVE} | 3x with switch A on | 82 | 1 |",
+        for line in ("4 results so far, the last one from 2026-12-23.",
+                     f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | 0 |  | 4x (+48%), 8x (+121%) |",
                      f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
             self.assertIn(line, text)
-        self.assertIn("Nobody has shared a test burn yet", database.tables(shared.combine([]), "2026-12-23"))
+        alone = database.tables(shared.combine([burned()]), "2026-12-23")
+        self.assertIn(f"| DVD+R | `{CODE}` | {DRIVE} | 3x with switch A on | 82 | 1 |", alone)
+        data = shared.combine([burned()])               # and by its real name once a drive like it has shown that
+        data["drives"].append({
+            "drive": DRIVE.rsplit(" ", 1)[0] + " ZZ99", "connections": [], "counts": None, "works": {}, "warm_up": None,
+            "checks": 0, "made_by": "Lite-On", "burns": [], "buffer_kb": 384, "switches": ["a"],
+            "signs": {"a": {"is": "hypertuning", "drives": 3}}, "not_known": []})
+        text = database.tables(data, "2026-12-23")
+        self.assertIn(f"| {DRIVE} | 3x with HyperTuning on | 82 | 1 |", text)
+        self.assertIn("| Lite-On |  | 384 KB | HyperTuning (a, 3 drives) |", text)
+        self.assertIn("Nobody has shared a disc yet", database.tables(shared.combine([]), "2026-12-23"))
         even = shared.combine([tune({8: 50, 6: 50, 4: 50})])
         self.assertIn(f"| {DRIVE} | 8x (nothing to compare) | ", database.tables(even, "2026-12-23"))
+        used = shared.combine([made(by=f"p{n}", seed=n, verified=n != 3) for n in range(5)])
+        self.assertIn(f"| {DRIVE} | 6x | 55 | 5 | 4 of 5 |", database.tables(used, "2026-12-23"))
 
 
 class TestAdding(unittest.TestCase):
@@ -151,20 +188,109 @@ class TestAdding(unittest.TestCase):
                 "createdAt": f"{day}T10:00:00Z"}
 
     def test_what_goes_in(self):
-        old = {1: {"by": "U_1", "day": "2026-12-01", "data": tune()}}
+        old = [{"by": "U_1", "day": "2026-12-01", "data": tune()}]
         fresh, refused = database.add([self.issue(2, burned()), self.issue(3, tune()), self.issue(4, burned()),
                                        self.issue(5, {"test": "tune"})], old)
         self.assertEqual(list(fresh), [2])
-        self.assertEqual({n: settled for n, (_why, settled) in refused.items()}, {3: True, 4: True, 5: False})
+        self.assertEqual({n: "already in" in why for n, why in refused.items()}, {3: True, 4: True, 5: False})
 
     def test_nobody_can_flood_it(self):
         waiting = [self.issue(n, burned(score=float(n))) for n in range(1, 41)]
         waiting += [self.issue(n, burned(score=float(n)), by="U_2") for n in range(41, 43)]
-        fresh, refused = database.add(waiting, {})
+        fresh, refused = database.add(waiting, [])
         self.assertEqual((len(fresh), len(refused)), (database.A_DAY + 2, 40 - database.A_DAY))
-        many = {n: {"by": "U_1", "day": "2026-01-01", "data": burned(score=float(n))} for n in range(database.AGAIN)}
+        many = [{"by": "U_1", "day": "2026-01-01", "data": burned(score=float(n))} for n in range(database.AGAIN)]
         self.assertEqual(database.add([self.issue(99, burned())], many)[0], {})
         self.assertEqual(list(database.add([self.issue(99, burned(code="OTHER-000-000"))], many)[0]), [99])
+
+
+class TestStore(WithDisc):
+    """What is kept of the results that Burnish sends by itself."""
+
+    def store(self):
+        return database.Store(self.folder)
+
+    def sent(self, *results, start=1):
+        """As the collector has them."""
+        return [(start + n, {"by": "ab" * 8, **data}) for n, data in enumerate(results)]
+
+    def written(self):
+        return json.loads(Path(self.folder, "burnish.json").read_text("utf-8"))
+
+    def test_from_the_collector_to_the_database(self):
+        store = self.store()
+        sent = self.sent(made(), made(seed=1), checked(), warmed(), tune(code="OTHER"))
+        self.assertEqual(store.take(sent, "2027-01-01"), 5)
+        store.write("2027-01-01")
+        data = self.written()
+        self.assertEqual((data["results"], len(data["kinds"]), len(data["drives"])), (5, 2, 1))
+        self.assertEqual((data["kinds"][0]["burns"], data["kinds"][0]["people"]), (2, 1))
+        names = sorted(path.name for path in Path(self.folder, "kinds").iterdir())
+        self.assertEqual(len(names), 3)
+        self.assertRegex(names[1], r"^ASUS-SDRW-08D2S-U-BA01-DVD\+R-MBIPG101-R05-001-[0-9a-f]{6}\.json$")
+        again = self.store()
+        self.assertEqual((again.last, len(again.everything())), (5, 5))
+
+    def test_what_does_not_go_in(self):
+        store = self.store()
+        wrong = [{**made(), "by": "someone"}, {**made(), "by": None}, {**made(), "score": -1}, {**made(), "extra": 1}]
+        sent = [(n, data) for n, data in enumerate([*wrong, None, [], "text", 7, {}], 1)]
+        self.assertEqual((store.take(sent, "2027-01-01"), store.last), (0, 9))
+        same = self.sent(made(), made(), {**made(), "by": "cd" * 8}, start=10)
+        self.assertEqual(store.take(same, "2027-01-01"), 2)         # someone else can have had the same
+        self.assertEqual(store.take(same, "2027-01-02"), 0)
+
+    def test_old_ones_are_only_counted(self):
+        store = self.store()
+        with mock.patch.multiple(database, KEPT=20, AGAIN=6):
+            people = [f"{n:016x}" for n in range(8)]
+            sent = [(n, {"by": people[n % 8], **made(seed=n, verified=n != 5)}) for n in range(64)]
+            for n in range(0, 64, 16):
+                store.take(sent[n:n + 16], "2027-01-01")
+        self.assertEqual(len(store.everything()), 20)
+        store.write("2027-01-01")
+        self.store().write("2027-01-02")                            # nothing is lost by reading it again
+        data = self.written()
+        (kind,) = data["kinds"]
+        first = kind["options"][0]
+        self.assertEqual((data["results"], kind["burns"], kind["people"]), (64, 64, 8))
+        self.assertEqual([first[k] for k in ("name", "used", "right", "wrong", "people")], ["6x", 64, 63, 1, 8])
+
+    def test_fetching(self):
+        """With a collector and a GitHub of our own."""
+        class There(http.server.BaseHTTPRequestHandler):
+            def answer(self, what):
+                self.server.asked.append((self.command, self.path, self.headers["Authorization"]))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(what).encode())
+
+            def do_GET(self):
+                if self.path.startswith("/note"):
+                    return self.answer({"value": "signed"})
+                after = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)["after"][0])
+                rest = [n for n in range(1, 6) if n > after]
+                return self.answer({"results": [{"n": n, "data": {"n": n}} for n in rest[:2]], "more": len(rest) > 2})
+
+            def do_DELETE(self):
+                self.answer({})
+
+            def log_message(self, *args):
+                pass
+        there = http.server.HTTPServer(("127.0.0.1", 0), There)
+        there.asked = []
+        threading.Thread(target=there.serve_forever, daemon=True).start()
+        self.addCleanup(there.server_close)
+        self.addCleanup(there.shutdown)
+        place = f"http://127.0.0.1:{there.server_port}"
+        with mock.patch.dict(os.environ, ACTIONS_ID_TOKEN_REQUEST_URL=place + "/note?v=1",
+                             ACTIONS_ID_TOKEN_REQUEST_TOKEN="mine"):
+            collector = database.Collector(place + "/results")
+            self.assertEqual(collector.fetch(1), [(n, {"n": n}) for n in (2, 3, 4, 5)])
+            collector.forget(5)
+        self.assertEqual(there.asked, [("GET", "/note?v=1&audience=burnish-collector", "Bearer mine"), *(
+            (method, "/results?" + what, "Bearer signed")
+            for method, what in (("GET", "after=1"), ("GET", "after=3"), ("DELETE", "until=5")))])
 
 
 FAKE_GH = f"""#!{sys.executable}
@@ -219,14 +345,15 @@ class TestTheWorkflow(WithDisc):
         said = self.run_it({7: (tune(), ["shared result"]), 8: ("nonsense", ["shared result"]),
                             9: (warmed(), ["shared result"])})
         self.assertEqual([" ".join(s[1:3]) for s in said],
-                         ["comment 7", "close 7", "comment 9", "close 9", "comment 8", "edit 8"])
+                         ["comment 7", "close 7", "comment 9", "close 9", "comment 8", "close 8"])
         self.assertIn("Thank you", said[0][4])
         self.assertIn("cannot be read", said[4][4])
         self.assertEqual(self.commits(), ["Shared results: #7, #9"])
         self.assertEqual(json.loads(self.pushed("burnish.json"))["results"], 2)
         self.assertIn(CODE, self.pushed("README.md"))
-        # The same again: everything is in already, and what needs a person is left alone
-        self.assertEqual(self.run_it({8: ("nonsense", ["shared result", "needs a look"])}), [])
+        # Nothing new, so nothing changes, on whatever day that is
+        with mock.patch.object(database.time, "strftime", return_value="2027-01-31"):
+            self.assertEqual(self.run_it({}), [])
         self.assertEqual(len(self.commits()), 1)
         # Someone wants theirs back
         self.assertEqual(self.run_it({7: (tune(), ["shared result", "withdrawn"])}), [])
@@ -244,14 +371,19 @@ class TestTheWorkflow(WithDisc):
         self.assertEqual(self.cli("database", "--update-if-old")[0], 0)
         self.assertNotIn("Fetched", self.cli("database", "--update-if-old")[1])
         out = self.cli("database", "R01")[1]
-        self.assertIn("DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE: 6x, from 1 test burn", out)
+        self.assertIn("DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE: 6x\n    6x: Nobody has used it yet", out)
         self.assertNotIn("Drives", out)
-        self.assertIn("Test burns by others of this kind of disc: Burns best at 6x", self.cli("info")[1])
+        self.assertIn("What others have found with the same drive: Burns best at 6x", self.cli("info")[1])
         self.assertEqual(shared.warm_up(name)["from"], "others")
         code, out, _err = self.burn("--speed", "best", "--no-warm-up", "--after", "none")
         self.assertEqual(code, 0)
-        self.assertIn("comes from test burns that others have shared", out)
+        self.assertIn("is what others have found with the same drive.", out)
         self.assertIn("at up to 6x", out)
+        # and it says what others have done, to choose from
+        told = json.loads(self.cli("info", "--shared", "--events")[1].splitlines()[-1])
+        self.assertEqual([w["name"] for w in told["ways"]], ["6x", "4x"])       # this drive offers no 8x
+        self.assertIn("Nobody has used it yet", told["ways"][0]["said"])
+        self.assertIn("What others have found with the same drive: Burns best at 6x", told["auto"]["lesson"])
         with mock.patch.object(shared, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
             self.assertIsNone(shared.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
 
@@ -267,6 +399,28 @@ class TestTheWorkflow(WithDisc):
             with self.subTest(best), mock.patch.object(shared, "load", return_value={"kinds": [kind]}), \
                     mock.patch.object(shared.writer, "offered_speeds", return_value=[(8.0, 11080), (6.0, 8310)]):
                 self.assertEqual(bool(shared.best_known(DRIVE, disc)), good)
+
+    def test_another_firmware(self):
+        """The same model says something too, as long as nobody has the same firmware."""
+        disc = {"type": "DVD+R", "manufacturer_code": CODE}
+
+        def kind(firmware, x, **more):
+            way = {"x": x, "switches": [], "name": f"{x:g}x"}
+            return {"drive": f"ASUS SDRW-08D2S-U {firmware}", **DISC, "best": way, "tests": 0, "burns": 5, "options": [
+                {**way, "used": 5, "people": 1, "right": 0, "wrong": 0, "score": 50, "more": 0}],
+                    "ways": [{"x": x, "switches": [], "curve": [50, 60, 70]}], **more}
+        older, common, other = kind("AA00", 8.0), kind("AS02", 6.0, burns=40), kind("X", 8.0, drive="ASUS OTHER BA01")
+        for kinds, x, same in (([older, common, other], 6.0, False), ([common, kind("BA01", 4.0, burns=1)], 4.0, True),
+                               ([other], None, None)):
+            with self.subTest(x), mock.patch.object(shared, "load", return_value={"kinds": kinds}), \
+                    mock.patch.object(shared.writer, "offered_speeds",
+                                      return_value=[(8.0, 11080), (6.0, 8310), (4.0, 5540)]):
+                found = shared.others(DRIVE, disc)
+                self.assertEqual(found and (found["best"]["x"], found["same"]), x and (x, same))
+                self.assertEqual([(w["x"], w["same"]) for w in shared.ways(DRIVE, disc)], [(x, same)] if x else [])
+                if found:
+                    self.assertEqual(" and another firmware" in shared.with_what(found), not same)
+                    self.assertEqual(auto.Others(found).near, auto.NEARLY if same else auto.ROUGHLY)
 
     def test_a_download_that_goes_wrong(self):
         mine, bad = os.path.join(self.folder, "mine"), Path(self.folder, "bad.json")
@@ -311,11 +465,22 @@ class TestSharing(WithDisc):
 
     def test_a_burn(self):
         self.put_in("dvd+r", FAKE_LASER="speed")
-        self.assertEqual(self.burn("--speed", "4", "--switches", "a,smartburn-off", "--after", "quick")[0], 0)
+        with mock.patch.multiple(learn, PIECE=2048, SETTLES=256, SMALLEST=512):
+            wanted = ("--speed", "4", "--switches", "a,smartburn-off", "--after", "quick", "--compare")
+            self.assertEqual(self.burn(*wanted)[0], 0)
         data, title = self.share("burn")
         self.assertEqual(title, "Shared: burn of DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE")
-        self.assertEqual((data["x"], data["switches"]), (4.0, "smartburn-off,a"))
+        self.assertEqual((data["ways"], data["parts"]), ([[4.0, "smartburn-off,a"]], [[0, 4.0]]))
+        self.assertEqual((data["verified"], data["failed"], data["auto"]), (True, None, False))
         self.assertGreater(data["score"], 20)
+        self.assertGreater(len(data["stripes"]), 1)
+
+    def test_a_burn_that_broke_down(self):
+        """It is worth as much to others as one that went well."""
+        self.put_in("dvd+r", FAKE_DRIVE="breaks")
+        self.assertNotEqual(self.burn("--speed", "6", "--after", "quick")[0], 0)
+        data = self.share("burn")[0]
+        self.assertEqual((data["failed"], data["stripes"], data["score"], data["verified"]), (0, [], None, None))
 
     def test_a_drive_check(self):
         self.use()
@@ -362,6 +527,107 @@ class TestSharing(WithDisc):
         shutil.copy(HERE / "replies" / "real-test-burn.json", path)
         with mock.patch.object(shared, "LONGEST", 500), self.assertRaisesRegex(drive.DriveError, "too long"):
             shared.link_for(path)
+
+
+class TestCollector(unittest.TestCase):
+    def test_without_cloudflare(self):
+        """collector.test.mjs has the tests. They need SQLite, which Node has had since 22.13."""
+        node = shutil.which("node")
+        version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout if node else "v0.0"
+        if [int(n) for n in version.strip()[1:].split(".")[:2]] < [22, 13]:
+            self.skipTest("there is no Node 22.13 or later")
+        done = subprocess.run([node, "--test", HERE / "collector.test.mjs"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+class TestSending(WithDisc):
+    """What goes out by itself once someone has agreed to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.box = inbox.open_at(answer=202)
+        threading.Thread(target=self.box.serve_forever, daemon=True).start()
+        self.addCleanup(self.box.server_close)
+        self.addCleanup(self.box.shutdown)
+        self.address = f"http://127.0.0.1:{self.box.server_port}/results"
+        self.use(BURNISH_RESULTS=self.folder, BURNISH_COLLECTOR=self.address)
+
+    def result(self, n, **changes):
+        """A test burn that is already here."""
+        record = json.loads((HERE / "replies" / "real-test-burn.json").read_text("utf-8"))
+        record["disc"].update(changes)
+        path = Path(self.folder, f"burnish-tune-2026122{n}-131549.json")
+        path.write_text(json.dumps(record), "utf-8")
+        return path
+
+    def test_only_with_a_yes(self):
+        self.result(1)
+        self.assertIsNone(shared.settings()["on"])
+        self.assertIn("Nothing is shared by itself", self.cli("sharing", "now")[1])
+        self.assertEqual(self.box.got, [])
+        out = self.cli("sharing", "on")[1]
+        self.assertIn("Every result is shared, and which settings your drive has, so that", out)
+        self.assertIn("Shared 1 result.", out)
+        self.assertEqual(len(self.box.got), 1)
+        self.result(2)
+        self.cli("sharing", "off")
+        self.cli("sharing", "now")
+        self.assertEqual(len(self.box.got), 1)
+
+    def test_everything_once(self):
+        self.result(1)
+        self.result(2, manufacturer_code="OTHER")
+        self.result(3)
+        shared.turn(True)
+        self.assertEqual((shared.send_all(), shared.send_all()), (3, 0))
+        by = [data["by"] for data in self.box.got]
+        self.assertEqual((by[0], by[0] == by[1]), (by[2], False))       # another kind of disc could be from anyone
+        for data in self.box.got:
+            self.assertTrue(database.WHO.fullmatch(data.pop("by")))
+            self.assertIsNone(shared.problem_with(data))
+        text = json.dumps(self.box.got)
+        for private in (shared.settings()["secret"], self.folder, "131549"):
+            self.assertNotIn(private, text)
+
+    def test_one_by_hand(self):
+        path = self.result(1)
+        code, out, _err = self.cli("share", str(path), "--send")
+        self.assertEqual((code, len(self.box.got), shared.waiting()), (0, 1, []))
+        self.assertIn("Thank you", out)
+        self.box.answer = 503
+        self.assertIn("Try again later", self.cli("share", str(self.result(2)), "--send")[2])
+        self.assertIsNone(shared.settings()["on"])
+
+    def test_what_nobody_takes(self):
+        self.result(1)
+        shared.turn(True)
+        for answer in (429, 503, 500):
+            self.box.answer = answer
+            self.assertEqual((shared.send_all(), len(shared.waiting())), (0, 1))        # another time
+        self.box.answer = 400
+        self.assertEqual((shared.send_all(), shared.waiting()), (1, []))                # never
+        self.result(2)
+        self.use(BURNISH_RESULTS=self.folder, BURNISH_COLLECTOR="http://127.0.0.1:9/results")
+        self.assertEqual((shared.send_all(), len(shared.waiting())), (0, 1))
+
+    def test_what_is_nothing_for_others(self):
+        path = Path(self.folder, "burnish-burn-20261220-100000.json")
+        path.write_text(json.dumps({"format": 2, "test": "burn", "simulated": True, "disc": {"kind": "dvd"}}), "utf-8")
+        shared.turn(True)
+        self.assertEqual((shared.send_all(), len(shared.waiting())), (0, 1))    # it could still be going on
+        os.utime(path, (1, 1))
+        self.assertEqual((shared.send_all(), shared.waiting()), (0, []))
+        self.assertEqual(self.box.got, [])
+
+    def test_where_it_goes(self):
+        """Only to a safe address, and only to the one that the database names."""
+        with mock.patch.dict(os.environ):
+            del os.environ["BURNISH_COLLECTOR"]
+            self.assertIsNone(shared.collector())
+            for address, good in (("https://burnish.example.workers.dev/results", True), (7, False),
+                                  ("http://example.com/results", False), ("file:///etc/passwd", False)):
+                with mock.patch.object(shared, "load", return_value={"collector": address}):
+                    self.assertEqual(bool(shared.collector()), good)
 
 
 if __name__ == "__main__":

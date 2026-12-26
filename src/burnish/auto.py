@@ -17,8 +17,8 @@ Other discs are burned in one go, so each of them can only have one speed. One d
 better than the next whatever it was burned at, so it would take a lot of them to tell two speeds
 apart. There it takes a test burn, or what others have found.
 
-The hidden switch that is probably HyperTuning only does something when a burn starts, so it is
-tried on every other disc in the same way.
+HyperTuning only does something when a burn starts, so it is tried on every other disc in the same
+way. Which of the drive's hidden switches that is comes out with the first blank disc (signs.py).
 
 None of this needs anything but counting. What counts as better is what the drive says about
 the errors on the disc.
@@ -32,7 +32,7 @@ import random
 import re
 import time
 
-from . import careful, forge, learn, mmc, shared, switches, warmth, writer
+from . import careful, forge, learn, mmc, shared, signs, switches, warmth, writer
 from .drive import DriveError
 
 MB = 512                        # sectors
@@ -45,7 +45,10 @@ NO_GOOD = 1.25                  # a try with this many times the errors to be ex
 NOT_FOR = 0.3                   # but only this much of the disc further out
 BELIEF = learn.Belief(speeds=0.7, switches=0.3, scatter=0.17, worth=10)
 MOST = 10                       # earlier discs to go by
-TRIED = switches.named(["a"])   # the only switch with a hint that it does any good
+NEARLY = 0.15                   # how far a speed can be from what others have found, as the logarithm of the errors
+ROUGHLY = 0.3                   # and from what they have found with another firmware
+ENOUGH = 4                      # discs of others that save trying everything on the first one
+TO_TELL_APART = 5                # minutes that it takes to find out which switch is which
 AGAIN = 4                       # discs until something that seemed worse gets another chance
 UNSURE = 0.4                    # standard errors within which it does
 WARM_FOR = 20                   # minutes that a drive stays warm after a burn
@@ -67,18 +70,29 @@ def earlier(drive_name, disc, where=None):
     return learn.all_tests(where).get(learn.kind_of(drive_name, disc), [])
 
 
-def _from_others(drive_name, disc):
-    """What others have found, as a burn with a stripe near the middle, half-way and near the edge
-    for each way. The database only has averages."""
-    found = shared.others(drive_name, disc)
-    if not found:
-        return []
-    with contextlib.suppress(LookupError, TypeError, ValueError):
-        ways = [{"x": float(w["x"]), "switches": list(w["switches"])} for w in found["ways"]]
-        return [{"ways": ways, "end": disc.get("room") or 1,
-                 "stripes": [{"way": n, "at": at, "score": max(1.0, float(w["score"]))}
-                             for n, w in enumerate(found["ways"]) for at in (0.2, 0.5, 0.8)]}]
-    return []
+class Others:
+    """What others have found about the speeds for a kind of disc, as a first guess. Their drives are not quite like
+    this one, so its own discs soon count for more."""
+
+    def __init__(self, found=None):
+        self.curves, self.discs = {}, 0
+        self.near = NEARLY if (found or {}).get("same", True) else ROUGHLY
+        with contextlib.suppress(LookupError, TypeError, ValueError):
+            for way in (found or {}).get("ways", ()):
+                if not way["switches"]:
+                    errors = [float(v) for v in way.get("curve") or [way["score"]] * 2]
+                    self.curves[float(way["x"])] = [math.log(max(1.0, v)) for v in errors]
+            self.discs = int(found["tests"]) + int(found.get("burns", 0)) if self.curves else 0
+
+    def __call__(self, x, at):
+        """How much the errors at this speed differ from those at the others there, as a logarithm."""
+        if x not in self.curves:
+            return 0.0
+        return self._at(x, at) - sum(self._at(y, at) for y in self.curves) / len(self.curves)
+
+    def _at(self, x, at):
+        curve = self.curves[x]
+        return sum(share * v for share, v in zip(learn._between(at, len(curve)), curve))
 
 
 def last_burn(drive_name, where=None):
@@ -98,33 +112,42 @@ def last_burn(drive_name, where=None):
 
 class Choice:
     """Chooses the speed for each stretch of a burn, or for all of it, and the switches. `tests` are
-    the earlier burns of this kind of disc. `counts` is whether the drive is known to count errors."""
+    the earlier burns of this kind of disc, and `others` is what other people have found. `counts` is
+    whether the drive is known to count errors."""
 
-    def __init__(self, disc, tests, others=(), counts=True):
+    def __init__(self, disc, tests, others=None, counts=True):
         self.tests, self.room, self.counts = list(tests)[-MOST:], disc.get("room") or 0, counts
+        self.others = others or Others()
         broke = learn.broke_down(tests)
         offered = writer.offered_speeds(disc)[:forge.MOST_SPEEDS]
         self.speeds = [s for s in offered if s[0] not in broke] or offered[-1:]
-        self.known = learn.flatten([*others, *self.tests] if not self.tests else self.tests)
-        self.number = len(others) + len(self.tests) + 1     # of this disc in the model
+        if not self.tests and self.others.discs >= ENOUGH:      # a speed that nobody has used can wait for the next one
+            self.speeds = [s for s in self.speeds if s[0] in self.others.curves] or self.speeds
+        self.known = learn.flatten(self.tests)
+        self.number = len(self.tests)   # of this disc in the model
         self.mine = []                  # the stripes of this one so far
         self.no_good = {}               # speeds that were tried on this one and did badly, and where
         self.luck = random.Random(len(self.tests))      # always the same for the same disc, so that it can be explained
-        self.tries = SHARES[min(len(self.tests), len(SHARES) - 1)]
+        done = max(len(self.tests), int(self.others.discs >= ENOUGH))
+        self.tries = SHARES[min(done, len(SHARES) - 1)]
         self._first = None
+
+    def _model(self, speeds, bits=()):
+        """How this disc and the ones before it differ from what others have found."""
+        stripes = [{**s, "score": s["score"] / math.exp(self.others(s["x"], s["at"]))} for s in self.known + self.mine]
+        return learn.Model(stripes, BELIEF, speeds, bits, dict.fromkeys(self.others.curves, self.others.near))
 
     # -- switches
 
-    def switches(self, available):
-        """Which switches of the drive to have on, and whether that is only a try."""
-        bits = available & TRIED
+    def switches(self, bits):
+        """Whether to have this switch of the drive on, and whether that is only a try."""
         if not bits or not self.tests or not self.speeds:
             return 0, False                 # the first disc is what the next one is compared with
         used = [self._had(test, bits) for test in self.tests]
         if not any(used):
             return bits, True
         x = self.speeds[0][0]
-        model = learn.Model(self.known, BELIEF, [x], [bits])
+        model = self._model([x], [bits])
         gain, unsure = model.apart([model.row(0.5, x, bits)], [model.row(0.5, x, 0)])
         better, other = (bits, 0) if gain < 0 else (0, bits)
         since = next((n for n, had in enumerate(reversed(used)) if had is bool(other)), len(used))
@@ -147,9 +170,11 @@ class Choice:
         one, which is often as long as nobody knows, and hardly ever once it is clear."""
         names = [x for x, _kbps in self.speeds]
         middle = (len(names) - 1) // 2
-        model = learn.Model(self.known + self.mine, BELIEF, names, [bits] if bits else [])
+        model = self._model(names, [bits] if bits else [])
         rows = {x: [model.row(at, x, bits) for at in places] for x in names}
         expected, drawn = model.draw([rows[x] for x in names], rows[names[middle]], self.luck, EAGER)
+        guess = [sum(self.others(x, at) - self.others(names[middle], at) for at in places) / len(places) for x in names]
+        expected, drawn = ([a + b for a, b in zip(line, guess)] for line in (expected, drawn))
         order = sorted(range(len(names)), key=lambda n: drawn[n] + (CHANGE if last not in (None, names[n]) else 0))
         best = min(range(len(names)), key=lambda n: (round(expected[n], 2), abs(n - middle)))
         return [(names[n], n == best) for n in order]
@@ -182,12 +207,12 @@ class Choice:
         """Take in what a stretch of this disc was like. Without a score it counts as what was to be
         expected, so that the next one does not try the same thing again."""
         at = (start + sectors / 2) / self.room
-        model = learn.Model(self.known + self.mine, BELIEF, [x for x, _kbps in self.speeds] + [x])
-        others = [model.expected(at, y, self.number) for y in model.speeds if y != x]
-        if score and others and score > NO_GOOD * min(others):
+        model = self._model([x for x, _kbps in self.speeds] + [x])
+        usual = {y: model.expected(at, y, self.number) * math.exp(self.others(y, at)) for y in model.speeds}
+        better = [score for y, score in usual.items() if y != x]
+        if score and better and score > NO_GOOD * min(better):
             self.no_good[x] = at
-        self.mine.append({"at": at, "x": x, "bits": 0, "disc": self.number,
-                          "score": score or model.expected(at, x, self.number)})
+        self.mine.append({"at": at, "x": x, "bits": 0, "disc": self.number, "score": score or usual[x]})
 
     def faster_is_no_use(self, x):
         """The Mac or the drive does not keep up at this speed."""
@@ -415,12 +440,19 @@ def discs(where=None):
 class Plan:
     """How Auto goes about a disc, before it starts."""
 
-    def __init__(self, drive_name, disc, sectors, available=0):
+    def __init__(self, drive_name, disc, sectors, available=0, always=0, never=0):
+        """`always` and `never` are switches that somebody wants on or off, whatever the discs have shown."""
         self.before, self.sectors = earlier(drive_name, disc), sectors
         self.counts = learn.reports_errors(drive_name)
-        self.others = [] if self.before else _from_others(drive_name, disc)
+        self.others = Others(shared.others(drive_name, disc))
         self.look_at(disc)
-        self.bits, self.new_switch = self.choice.switches(available)
+        # HyperTuning is the only switch with a hint that it does any good
+        self.tuner = signs.tuner(drive_name, available)
+        self.is_sure = "HyperTuning" in signs.names(drive_name).values()
+        self.always = always
+        self.bits, self.new_switch = self.choice.switches(self.tuner & ~(always | never))
+        self.bits |= always
+        self.to_find_out = signs.to_find_out(drive_name, disc, available)
 
     def look_at(self, disc):
         """Go by what the drive says about the disc now. That can change once it is erased, or with a
@@ -442,6 +474,8 @@ class Plan:
         said = []
         if not count:
             said.append(f"This is the first {kind} of its kind in this drive.")
+            if self.others.discs > 1:
+                said.append(f"It starts from what {self.others.discs:,} discs of other people have shown.")
         else:
             said.append(f"This goes by {count} earlier disc{'' if count == 1 else 's'} of the same kind.")
         if self.varies:
@@ -450,11 +484,14 @@ class Plan:
         elif self.choice.speeds:
             x, _kbps, new = self.choice.one(self.sectors, self.bits)
             said.append(f"It is burned at {x:g}x" + (", because the last one came out badly." if new else "."))
+        name = "HyperTuning" if self.is_sure else "a hidden switch that is probably HyperTuning"
+        found = self.bits & ~self.always
         if self.new_switch:
-            said.append("It also tries " + ("the drive's hidden switch A, which is probably HyperTuning."
-                                            if self.bits else "it again without the drive's hidden switch A."))
-        elif self.bits:
-            said.append("The drive's hidden switch A is on, because that was better so far.")
+            said.append(f"It also tries {name}." if found else f"It also tries going without {name} again.")
+        elif found:
+            said.append(f"{name[0].upper()}{name[1:]} is on, because that was better so far.")
+        if self.always:
+            said.append(f"It has {switches.in_words(self.always)}, because you chose that.")
         return " ".join(said)
 
 
@@ -530,12 +567,18 @@ def cost_of_a_cold_start(cold, warm):
 # --------------------------------------------------------------------------
 # what Auto would do, before anyone starts it
 
-def outlook(drive_name, disc):
+def outlook(drive_name, disc, available=0):
     """What Auto can do with the disc in the drive. "does" is "set up", "burn" or None. "full" is how long the
-    steps of a burn take if it fills the disc."""
+    steps of a burn take if it fills the disc. "tells_apart" is whether this disc will do for finding out which hidden
+    switch is which, and "will_tell_apart" whether the next burn does that by itself."""
     before = earlier(drive_name, disc)
-    about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else None,
-             "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)]}
+    theirs = None if before else shared.others(drive_name, disc)
+    about = {"does": None, "lesson": lesson(before, disc["room"]) if before and disc.get("room") else
+             theirs and f"What others have found {shared.with_what(theirs)}: {theirs['verdict']['title']}. "
+                        f"{theirs['verdict']['reason']}",
+             "discs": [{"date": t["date"], "score": t["score"], "name": name_of(t)} for t in discs_of(before)],
+             "tells_apart": bool(available & switches.UNNAMED) and signs.problem_with(disc) is None,
+             "will_tell_apart": signs.to_find_out(drive_name, disc, available)}
     if writer.target(disc)["problem"]:
         return about
     speeds, room = writer.offered_speeds(disc), disc.get("room") or USUAL_ROOM

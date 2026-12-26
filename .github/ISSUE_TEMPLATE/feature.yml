@@ -6,10 +6,10 @@ body:
     id: need
     attributes:
       label: What are you trying to do?
-      description: The job, rather than the button. If another program does it well, say which.
+      description: The job, more than the button. If another program does it well, which one?
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: How could Burnish help?
+      label: How would you like it to work?

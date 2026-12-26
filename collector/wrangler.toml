@@ -1,0 +1,22 @@
+# Copyright 2026 Lance D'Souza
+# Licensed under the Apache License, Version 2.0. See LICENSE.
+# SPDX-License-Identifier: Apache-2.0
+#
+# How Cloudflare runs the collector. Its free plan is enough. docs/database.md says what it is for.
+name = "burnish"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+[vars]
+REPOSITORY = "1505639847" # the number of the repository on GitHub, whose workflow may fetch the results
+
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Inbox"]
+
+[observability]
+enabled = false # nothing about who sent something is kept

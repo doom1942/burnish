@@ -11,16 +11,18 @@ import argparse
 import signal
 import sys
 
-from . import VERSION, burn, pitauto, pitburn, pitforge, pitglyph, scan, strategies, switches, warmth
+from . import VERSION, burn, pitauto, pitburn, pitdrive, pitforge, pitglyph, scan, strategies, switches, warmth
 from .drive import DriveError
 from .output import Output
 
 
 def _switches(text):
+    """Their names. What HyperTuning is depends on the drive, so signs.meant() turns them into switches later."""
     try:
-        return switches.named(text.split(","))
+        switches.named(text.split(","))
     except DriveError as e:
         raise argparse.ArgumentTypeError(str(e)) from e
+    return [name.strip().lower() for name in text.split(",")]
 
 
 def _speeds(text):
@@ -67,6 +69,21 @@ def build_parser():
     c = command("check", pitglyph.cmd_check, "try everything briefly, to see what works with a drive", saves=True)
     c.add_argument("--untested", action="store_true",
                    help="also try a jitter command nobody has confirmed. If the drive hangs, unplug it")
+
+    c = command("settings", pitdrive.cmd_settings, "everything the drive can do, and every setting that it has")
+    c.add_argument("--identify", action="store_true",
+                   help="find out what its hidden burn switches do, with a blank DVD+R or DVD-R that stays blank")
+    c.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                   help="change one that the drive keeps (Plextor and Pioneer), such as powerec=off")
+    c.add_argument("--blinks", metavar="SWITCH", help="the light on the drive blinks twice in a row during a burn with "
+                   "this switch on, which is how a Lite-On shows HyperTuning")
+    c.add_argument("--shared", action="store_true", help="leave the disc mounted. Some settings are then missing")
+    c.add_argument("--out-dir", help="where to save what --identify shows (default: with those of the app)")
+    c.add_argument("--json", action="store_true")
+    c = command("region", pitdrive.cmd_region, "which DVD region the drive is set to")
+    c.add_argument("--set", type=int, choices=range(1, 9), metavar="N", help="change it to this one, from 1 to 8. A "
+                   "drive only lets that be done five times, ever")
+    c.add_argument("--yes", action="store_true", help="required for --set")
 
     c = command("quality", pitglyph.cmd_quality,
                 "error counts across the disc, with a grade, or a check of a blank one", saves=True)
@@ -133,6 +150,10 @@ def build_parser():
     c.add_argument("--copies", type=int, default=1, help="how many discs to burn, one after the other")
     c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
     c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0, help="start right away")
+    c.add_argument("--switches", type=_switches, default=(), metavar="LIST",
+                   help="burn switches of the drive to always have on, such as hypertuning. By itself it only tries "
+                        "that one, and keeps it if it helps")
+    c.add_argument("--without", type=_switches, default=(), metavar="LIST", help="those that it must not even try")
     c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N",
                    help=f"warm the drive up for this long first (default: {warmth.MINUTES}, unless it is still warm or "
                         "does not need it)")
@@ -164,7 +185,7 @@ def build_parser():
     c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N", help="the same for another time")
     c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0,
                    help="do not, whatever a test has shown")
-    c.add_argument("--switches", type=_switches, default=0, metavar="LIST",
+    c.add_argument("--switches", type=_switches, default=(), metavar="LIST",
                    help="switches of the drive to have on: " + ",".join(s.key for s in switches.SWITCHES))
     c.add_argument("--book-type", choices=("rom", "own"),
                    help="have a DVD+R call itself a DVD-ROM, or what it is (default: up to the drive)")
@@ -196,6 +217,14 @@ def build_parser():
     c.add_argument("--type", choices=("quick", "fast", "full", "all"), default="quick")
     c.add_argument("--force", action="store_true", help="erase even if the disc looks blank or damaged")
     c.add_argument("--yes", action="store_true", help="required: this destroys the contents")
+    c = command("close", pitburn.cmd_close, "finish a disc that some program left open, so that others can read it")
+    c.add_argument("--yes", action="store_true", help="required: nothing can be added to the disc after that")
+    c = on_files("sector", pitburn.cmd_sector_of, "show what is in a sector, byte by byte")
+    c.add_argument("what", nargs="+", metavar="N", help="a drive if there are more than one (disk5), then the sector")
+    c.add_argument("--count", type=int, default=1, help="how many of them (default 1)")
+    c.add_argument("--files", action="store_true", help="also say which file it belongs to")
+    c.add_argument("--out", metavar="FILE", help="save the bytes in a file, and do not show them")
+    via(c)
     command("eject", pitburn.cmd_eject, "open the drive")
     c = command("writetest", pitburn.cmd_writetest, "simulate writing at each speed (needs a blank disc)")
     c.add_argument("--speeds", help="for example 2,4,8 (default: every speed the drive offers)")
@@ -238,8 +267,11 @@ def build_parser():
     c.add_argument("--json", action="store_true")
     c = command("discs", pitauto.cmd_discs, "every disc that was burned and scanned, and how good it is", device=False)
     c.add_argument("--dir", help="where the results are (default: with those of the app)")
-    c = command("share", pitforge.cmd_share, "get a link that shares a saved result with everyone", device=False)
+    c = command("share", pitforge.cmd_share, "share one saved result with everyone", device=False)
     c.add_argument("result", help="a saved test burn, warm-up test, burn or drive check")
+    c.add_argument("--send", action="store_true", help="do it, instead of showing what would be shared")
+    c = command("sharing", pitforge.cmd_sharing, "share every result by itself, or stop doing that", device=False)
+    c.add_argument("what", nargs="?", choices=("on", "off", "now"), help="turn it on or off, or send what waits now")
     c = command("database", pitforge.cmd_database, "what everyone has found and shared", device=False)
     c.add_argument("find", nargs="*", metavar="WORD", help="only what has these words in it, such as a maker's code")
     c.add_argument("--update", action="store_true", help="fetch the latest from GitHub first")

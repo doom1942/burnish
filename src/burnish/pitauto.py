@@ -11,7 +11,7 @@
 import argparse
 import statistics
 
-from . import auto, burn, drivers, forge, learn, mmc, warmth, writer
+from . import auto, burn, drivers, forge, learn, mmc, signs, warmth, writer
 from .drive import INTERRUPTED, DriveError
 from .output import disc_line, gb, take
 from .pitburn import cmd_burn, confirm, disc_to_write, erase, names_a_drive
@@ -26,7 +26,7 @@ def cmd_auto(args, out):
         args.out_dir = args.out_dir or learn.folder()
         args.what = [*filter(None, [args.device]), *args.what]
         rest = {"speed": burn.AUTO, "compare": True, "after": "quick", "copies": args.copies, "simulate": False,
-                "careful": False, "switches": 0, "book_type": None, "layer_break": None, "calibrate": True,
+                "careful": False, "book_type": None, "layer_break": None, "calibrate": True,
                 "underrun_protection": True, "tool": None, "cdrecord_dev": None}
         return cmd_burn(argparse.Namespace(**{**vars(args), **rest}), out)
     confirm(args, "replaces what is on the disc")
@@ -116,7 +116,7 @@ def _burn_once(out, drive, session, disc, size, source, kbps, name):
 
 def cmd_discs(args, out):
     """Every disc that was burned and scanned, and how good it is."""
-    found = auto.discs(args.dir)
+    found = signs.translated(auto.discs(args.dir))
     out.event("discs", discs=found)
     for d in found:
         out.hint(f"{d['date'][:10]}  {d['score']:6.0f}  {d['disc']} {d['code'] or ''}  {d['name']}")

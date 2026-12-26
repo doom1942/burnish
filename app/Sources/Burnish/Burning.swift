@@ -137,6 +137,31 @@ struct BurnPlan {
     /// What it is called: the file, or the name of the disc.
     var title: String { source == .image ? image?.lastPathComponent ?? "" : ownName ?? about.label.string ?? "" }
 
+    /// Sets the speed and the switches to one of the ways that others have burned such a disc.
+    mutating func use(_ way: JSON) {
+        speed = BurnPlan.own
+        switches = Set(way.switches.array.compactMap(\.string))
+        habits.recipe = recipe(of: way)
+        if way.recipe.array.count < 2 { speed = way.x.double ?? 0 }
+    }
+
+    /// Whether these are set to that way.
+    func uses(_ way: JSON) -> Bool {
+        guard switches == Set(way.switches.array.compactMap(\.string)) else { return false }
+        return way.recipe.array.count < 2 ? speed == way.x.double : speed == BurnPlan.own && habits.recipe == recipe(of: way)
+    }
+
+    /// "6, 4@3230", as someone would write it.
+    private func recipe(of way: JSON) -> String {
+        let room = target.room.double ?? 2_295_104
+        var parts: [String] = []
+        for part in way.recipe.array {
+            let speed = String(format: "%g", part[1].double ?? 0), from = Int((part[0].double ?? 0) * room * 2048 / 1e6)
+            parts.append(from > 0 ? "\(speed)@\(from)" : speed)
+        }
+        return parts.joined(separator: ", ")
+    }
+
     mutating func forgetDisc() {
         disc = nil
         silence = nil
@@ -263,7 +288,7 @@ extension AppModel {
 
     /// Asks the drive about the disc in it. This leaves the disc mounted.
     func lookAtDisc() {
-        guard running == nil, disc != nil, plan.disc == nil, plan.silence == nil, !plan.isLooking else { return }
+        guard running == nil, disc != nil, plan.disc == nil, plan.silence == nil, !plan.isLooking, !isAskingDrive else { return }
         plan.isLooking = true
         let which = plan.discsSeen
         quietly(["info", driveID, "--shared"], onEvent: { [weak self] event in
@@ -271,6 +296,7 @@ extension AppModel {
             if event.event.string == "info" {
                 self.plan.disc = event
                 self.plan.speed = event.known.exists ? BurnPlan.best : 0
+                self.plan.switches = self.switchesAlwaysOn
                 self.plan.layerBreak = 0
                 self.noticeBlankDisc()
             }
@@ -278,7 +304,8 @@ extension AppModel {
         }, onEnd: { [weak self] in
             guard let self else { return }
             self.plan.isLooking = false
-            if self.plan.discsSeen != which { self.lookAtDisc() }
+            if self.plan.discsSeen != which { return self.lookAtDisc() }
+            if !self.isDriveUpToDate { self.lookAtDrive() }
         })
     }
 
@@ -377,6 +404,22 @@ extension AppModel {
         launch(.burn, ["erase", driveID, "--yes", "--unmount", "--type", whole ? "full" : "quick"], saying: "Erase started")
     }
 
+    /// For a disc that some program burned something on and never finished.
+    func askToClose() {
+        let alert = NSAlert()
+        alert.messageText = "Close this \(plan.kind)?"
+        alert.informativeText = "Some program burned something on it and left it open, so other drives and players may not read it. "
+            + "Closing takes a few minutes. Nothing can be added to the disc after that."
+        alert.addButton(withTitle: "Close the Disc")
+        alert.addButton(withTitle: "Cancel")
+        makeDeliberate(alert.buttons[0])
+        if alert.runModal() == .alertFirstButtonReturn { closeDisc() }
+    }
+
+    func closeDisc() {
+        launch(.burn, ["close", driveID, "--yes", "--unmount"], saying: "Closing the disc")
+    }
+
     /// For what cannot be undone, pressing Return is not enough.
     func makeDeliberate(_ button: NSButton) {
         button.hasDestructiveAction = true
@@ -445,6 +488,7 @@ struct BurnView: View {
 
     private func title(_ shown: Results) -> String? {
         if shown.erased { return "Erased" }
+        if shown.closed { return "Closed" }
         if shown.made != nil { return "Image made" }
         guard shown.record.burn.exists else { return nil }
         return shown.record.stopped.exists ? "Not finished" : shown.record.simulated.bool ? "Tested" : "Burned"
@@ -452,6 +496,7 @@ struct BurnView: View {
 
     private func detail(_ shown: Results) -> String? {
         if shown.erased { return "The disc is blank." }
+        if shown.closed { return "Other drives and players can read it now." }
         return shown.made != nil ? "You can burn it now or later." : shown.record.summary.string
     }
 
@@ -573,6 +618,10 @@ private struct DiscBox: View {
                 }
                 if plan.target.erasable.bool, plan.target.replaces.bool { Button("Erase…") { model.askToErase() } }
             }
+            if model.disc != nil, plan.target.is_open.bool {
+                Text("It was never closed, so other players may not read it.").foregroundStyle(.secondary)
+                Button("Close it…") { model.askToClose() }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .disabled(model.running != nil)
@@ -595,6 +644,7 @@ private struct BurnOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
+            WaysToBurn(ways: model.plan.disc?.ways.array ?? [])
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow {
                     Text("Speed").foregroundStyle(.secondary)
@@ -655,7 +705,9 @@ private struct BurnOptions: View {
                 Text(Recipe(model.plan.habits.recipe)?.meaning ?? "6, 4@2300 is 6x, and 4x from 2,300 MB on.")
             } else {
                 if let recipe = bestRecipe { Text(recipe) }
-                Text(known.from.string == "others" ? "From test burns that others have shared." : "From your own test burns.")
+                Text(known.from.string != "others" ? "From your own discs."
+                     : known.same.bool ? "From what others have shared."
+                     : "From what others have shared, with another firmware in the same drive.")
             }
         }
         .foregroundStyle(.secondary)
@@ -719,13 +771,67 @@ private struct BurnOptions: View {
                 }
             }
             if model.hasSwitches {
-                Text("The drive’s own switches").foregroundStyle(.secondary).padding(.top, 4)
-                    .help("Settings that this drive has, but that its maker does not document. They are put back after the burn.")
+                HStack {
+                    Text("Of this drive").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("What are these?") { model.tab = .drive }.buttonStyle(.link)
+                }
+                .padding(.top, 4)
                 ForEach(Array((model.plan.disc?.info.switches.array ?? []).enumerated()), id: \.offset) { _, item in
                     Toggle(item.name.string ?? "", isOn: has(item.key.string ?? "")).help(item.text.string ?? "")
                 }
             }
         }
+    }
+}
+
+/// How others have burned this kind of disc in the same drive, the best way first. A click sets the speed to it.
+private struct WaysToBurn: View {
+    @EnvironmentObject private var model: AppModel
+    let ways: [JSON]
+
+    var body: some View {
+        if !ways.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What has worked for others").font(.headline)
+                if !ways[0].same.bool {
+                    Text("Their drives are like yours, but have another firmware.").foregroundStyle(.secondary)
+                }
+                ForEach(Array(ways.prefix(5).enumerated()), id: \.offset) { n, way in
+                    Button { choose(way, isBest: n == 0) } label: { row(way, isBest: n == 0) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    /// Whether the best known way is one of these, and not one that someone's own discs have shown.
+    private var isBestKnown: Bool { model.plan.disc?.known.from.string == "others" }
+
+    private func choose(_ way: JSON, isBest: Bool) {
+        if isBest, isBestKnown { model.plan.speed = BurnPlan.best } else { model.plan.use(way) }
+    }
+
+    private func row(_ way: JSON, isBest: Bool) -> some View {
+        let isChosen = model.plan.speed == BurnPlan.best ? isBest && isBestKnown : model.plan.uses(way)
+        let extra = way.more.int ?? 0
+        let note = isBest ? "best" : extra > 0 ? "+\(extra)% errors" : ""
+        return HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: isChosen ? "smallcircle.filled.circle.fill" : "circle")
+                .foregroundColor(isChosen ? Ink.accent : .secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack {
+                    Text(way.name.string ?? "").fontWeight(isBest ? .semibold : .regular)
+                    Spacer(minLength: 4)
+                    Text(note).foregroundColor(isBest ? Ink.good : .secondary)
+                }
+                Text(way.said.string ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

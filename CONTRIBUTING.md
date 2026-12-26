@@ -1,25 +1,23 @@
 # Contributing
 
-## Without writing code
+You don't have to write any code to be a big help.
 
-**Report your drive.** Put in a disc, choose Drive > Drive Check and press Start, then choose
-Help > Report This Drive. It fills in the form for you, and a program adds it to
-[the disc database](docs/database.md). Drives that do not work are as useful to know about as
-those that do.
+**Tell me about your drive.** Put in a disc, go to **Your drive > Check** and press Start, then choose **Help > Report
+This Drive**. It fills in the form for you, and it goes into [the disc database](docs/database.md). I want to hear about
+drives that don't work just as much as about ones that do.
 
-**Share what you find.** After a burn, choose Share what it found.
+**Share your results.** Say yes when Burnish asks, or turn on **Share Results Automatically** in the Burnish menu.
 
-**Report a problem** with Help > Report a Problem.
+**Tell me what's broken**, with **Help > Report a Problem**.
 
-## Building
+## Building it
 
-You need Apple's Command Line Tools: `xcode-select --install`. Keep the folder outside
-Desktop, Documents and Downloads, because macOS restricts drive access for programs
-run from there.
+You need Apple's Command Line Tools: `xcode-select --install`. Don't put the folder on your Desktop, in Documents or in
+Downloads, because macOS won't let programs in there near a drive.
 
 ```sh
-git clone https://github.com/doom1942/pitglyph.git
-cd pitglyph
+git clone https://github.com/doom1942/burnish.git
+cd burnish
 make app
 open "build/Burnish.app"
 ```
@@ -29,39 +27,35 @@ open "build/Burnish.app"
 | `make` | The helper, which is all the command line needs |
 | `make app` | The app for this Mac |
 | `make test` | Tests for the tools |
-| `make app-test` | Everything in the app. Saves a picture of each screen to `build/tour` and `build/tour-disc` |
-| `make lint` | Style checks. First run `python3 -m pip install -r requirements-dev.txt` |
+| `make app-test` | Tries everything in the app, and saves a picture of each screen to `build/tour` and `build/tour-disc` |
+| `make lint` | Style checks. Run `python3 -m pip install -r requirements-dev.txt` first |
 
-No drive is needed. The tests use a simulated one, which can also be scratched, empty
-or unplugged: see the top of `tests/fake_drive.c`. `tests/replies` holds what real
-drives answered. With `brew install cdrtools`, the tests also let `cdrecord` burn
-simulated discs.
+You don't need a drive. The tests bring their own, a simulated one that can also be scratched, empty, unplugged or in a
+bad mood. The top of `tests/fake_drive.c` says how. `tests/replies` has what real drives answered. If you
+`brew install cdrtools`, the tests also have `cdrecord` burn simulated discs, to keep the simulation honest.
 
-[How it works](docs/ARCHITECTURE.md) explains the parts.
+[How it works](docs/ARCHITECTURE.md) shows you around the code.
 
 ## Pull requests
 
-- For anything big, open an issue first, so that you do not work for nothing.
-- Keep each one about one thing, and add a test.
-- Add a line to `CHANGELOG.md` if people will notice the change.
-- The checks have to pass before it can be merged. They also build a disk image, which
-  you can download from the run to try the change.
+- For anything big, open an issue first. I'd hate for you to work on something that can't go in.
+- One thing at a time, please, with a test.
+- If people will notice the change, add a line to `CHANGELOG.md`.
+- The checks have to pass. They build a disk image too, so you can download your change from the run and try it.
 
-## Rules
+## A few rules
 
-- **Standard library only** for the Python code. The app and the helper use only what
-  comes with macOS.
-- **The app does not measure or judge.** That belongs in the Python code, so that the
-  app and the command line always agree.
-- **Do not copy code from GPL projects** such as QPxTool, cdrtools or redumper. Reading
-  them to learn how a drive behaves is fine. Say so where you did.
-- **Be honest about hardware.** Say which drive and firmware something was tested on, or
-  that it was only the simulated one.
-- **Anything that can change a disc needs `--yes`**, and a button in the app that says so. If there
-  is something on the disc, the app has to ask once more. It must be sure which drive it is for.
-- New source files start with the licence header that the others have.
+- **Only the standard library** in the Python code. The app and the helper only use what comes with macOS.
+- **The app doesn't measure or judge anything.** The Python code does that, so that the app and the command line always
+  say the same.
+- **No code from GPL projects** such as QPxTool, cdrtools or redumper. Do read them to learn how a drive behaves, and say
+  where you learned it. But write your own.
+- **Be honest about hardware.** Say which drive and firmware you tried something on, or that it was only the simulated
+  one.
+- **Anything that can change a disc needs `--yes`**, and in the app a button that says so. If there's something on the
+  disc, the app has to ask again. And it has to be sure which drive it's talking to.
+- Start new source files with the same licence header as the others.
 
-By contributing you agree to license your work under [Apache-2.0](LICENSE), and confirm
-that you have the right to.
+By contributing you agree to license your work under [Apache-2.0](LICENSE), and confirm that you have the right to.
 
-Please read the [code of conduct](CODE_OF_CONDUCT.md).
+There's a [code of conduct](CODE_OF_CONDUCT.md) as well. It's short.

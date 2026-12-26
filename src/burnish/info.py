@@ -123,7 +123,8 @@ def panel(info):
     rows = {"drive": [("Drive", f"{drive['vendor']} {drive['product']}"), ("Firmware", drive["revision"])],
             "disc": []}
     if info.get("switches"):
-        rows["drive"].append(("Burn switches", ", ".join(s["name"].replace(" off", "") for s in info["switches"])))
+        names = [s.get("turns_off") or s["name"].partition(",")[0] for s in info["switches"]]
+        rows["drive"].append(("Burn switches", ", ".join(names)))
 
     def row(label, value):
         if value not in (None, "", []):

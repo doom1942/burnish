@@ -1,11 +1,11 @@
-## What this changes
+## What changes
 
-<!-- What is different for someone using Burnish, and why. -->
+<!-- What's different for someone using Burnish, and why? -->
 
-## How it was tested
+## How you tested it
 
-<!-- "make test" and "make app-test" need no drive. If you used a real one, say which model and firmware. -->
+<!-- "make test" and "make app-test" don't need a drive. If you used a real one, which model and firmware? -->
 
 - [ ] `make test` passes
-- [ ] `CHANGELOG.md` says what changed, if people will notice it
-- [ ] No code was copied from a GPL project
+- [ ] There's a line in `CHANGELOG.md`, if people will notice this
+- [ ] None of it comes from a GPL project

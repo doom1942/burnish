@@ -16,7 +16,7 @@ or later and runs on Intel and Apple Silicon.
 
 The first time you open it, macOS says that Apple could not verify it. Click **Done**. Then
 open System Settings, choose Privacy & Security, scroll down and click **Open Anyway**.
-[More help](https://github.com/doom1942/pitglyph/blob/main/docs/troubleshooting.md)
+[More help](https://github.com/doom1942/burnish/blob/main/docs/troubleshooting.md)
 """
 
 

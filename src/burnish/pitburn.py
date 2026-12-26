@@ -16,12 +16,15 @@ from . import (
     booktype,
     burn,
     careful,
+    files,
     images,
     info,
     learn,
     mmc,
+    pitdrive,
     report,
     shared,
+    signs,
     switches,
     warmth,
     writer,
@@ -209,6 +212,83 @@ def cmd_erase(args, out):
     return 0
 
 
+def cmd_close(args, out):
+    """Close a disc that some program burned something on and then left open."""
+    confirm(args, "means that nothing can be added to the disc any more")
+    drive, session = take(args, out)
+    with session, burn.awake():
+        out.event("opening", drive=drive.name)
+        disc = disc_to_write(session)
+        out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}, {disc.get('disc_status', 'state unknown')}")
+        if not writer.is_open(disc):
+            raise DriveError({"blank": "there is nothing on this disc, so there is nothing to close",
+                              "complete": "this disc is closed already"}.get(disc.get("disc_status"),
+                                                                             "a disc like this cannot be closed"))
+        out.event("stage", stage="close")
+        out.say("Closing the disc. That can take a few minutes, and nothing can stop it.")
+        out.saving = out.burning = True
+        writer.Writer(session, disc).finish_open(lambda share: share and out.progress(share, "closing"))
+        out.end_progress()
+        out.burning = False
+        writer.look_afresh(session)
+        disc = disc_to_write(session)
+        if writer.is_open(disc):
+            raise DriveError("the drive says that it is done, but also that the disc is still open")
+        out.say("Closed. Other drives and players can read it now.")
+    out.event("closed", target=writer.target(disc))
+    return 0
+
+
+def cmd_sector_of(args, out):
+    """Show what is in a sector, byte by byte."""
+    try:
+        args.sector = int(_one_path(args).replace(",", ""))
+    except ValueError as e:
+        raise DriveError("say which sector, as a number") from e
+    if not 1 <= args.count <= 1024:
+        raise DriveError("between 1 and 1,024 sectors can be shown at once")
+    with open_bench(args, out) as b:
+        last = b.disc["blocks"] - 1
+        if not 0 <= args.sector <= last:
+            raise DriveError(f"this disc has sectors 0 to {last:,}")
+        count = min(args.count, last + 1 - args.sector)
+        try:
+            data = b.reader.read(args.sector, count)
+        except bench.ReadError as e:
+            raise DriveError(f"sector {args.sector:,} cannot be read: {e}" if count == 1 else
+                             f"one of the sectors {args.sector:,} to {args.sector + count - 1:,} cannot be read: "
+                             f"{e}") from e
+        size, where = len(data) // count, None
+        if args.files:
+            where = _file_at(b, args.sector)
+    out.event("sectors", first=args.sector, count=count, size=size, last=last, file=where,
+              lines=list(images.dump(data[:size])))
+    if args.out:
+        try:
+            with open(args.out, "wb") as f:
+                f.write(data)
+        except OSError as e:
+            raise DriveError(f"{args.out} could not be written: {e.strerror}") from e
+        out.say(f"{len(data):,} bytes in {args.out}")
+    elif not args.events:
+        for n in range(count):
+            out.hint(f"Sector {args.sector + n:,}" + (f", {where['path']} from byte {where['at']:,}"
+                                                      if where and not n else ""))
+            out.hint("\n".join(images.dump(data[n * size:(n + 1) * size])))
+    return 0
+
+
+def _file_at(b, sector):
+    """The file that a sector belongs to, as {"path", "at", "size"}, or None."""
+    start = 0
+    if b.session:
+        r = b.session.execute(mmc.read_last_session(), alloc=12)
+        start = mmc.parse_last_session(r.data) if r.ok and len(r.data) >= 12 else 0
+    tree = files.read_tree(b.reader, b.disc["blocks"], start)
+    found = files.at(tree, sector) if tree else None
+    return {"path": found[0].path, "at": found[1], "size": found[0].size} if found else None
+
+
 def cmd_eject(args, out):
     with take(args, out)[1] as session:
         writer.eject(session)
@@ -234,10 +314,14 @@ def cmd_burn(args, out):
         if args.simulate:
             args.copies = 1
         drive, session = take(args, out)
+        wanted = args.switches, getattr(args, "without", ())
         with session, burn.awake():
             out.event("opening", drive=drive.name)
-            if args.speed == burn.AUTO:
-                _say_plan(args, out, drive, session, what)
+            args.switches, args.without = (signs.meant(drive.name, names) for names in wanted)
+            if args.speed == burn.AUTO and _say_plan(args, out, drive, session, what):
+                out.event("step", key="switches")
+                pitdrive.tell_apart_first(out, drive, session, disc_to_write(session), args.out_dir)
+                args.switches, args.without = (signs.meant(drive.name, names) for names in wanted)
             args.warmed = _warm_up(args, out, drive, session, what)
             for copy in range(1, args.copies + 1):
                 if copy > 1:
@@ -252,19 +336,30 @@ def cmd_burn(args, out):
     return 0
 
 
+def _plan(args, drive, session, disc, sectors):
+    """How Auto goes about this disc."""
+    theirs = switches.Switches(session)
+    theirs.need(args.switches)
+    return auto.Plan(drive.name, disc, sectors, theirs.available, args.switches, args.without)
+
+
 def _say_plan(args, out, drive, session, what):
-    """What is going to happen, and how long each part of it takes."""
+    """What is going to happen, and how long each part of it takes. Returns whether to find out about the drive's
+    hidden switches first."""
     disc = disc_to_write(session)
     sectors, _target = _check_room(args, disc, what, True)
     if args.warm_up is None:
         args.warm_up = auto.warming(drive.name)
-    plan = auto.Plan(drive.name, disc, sectors, switches.Switches(session).available)
-    minutes = {"warm": args.warm_up, **auto.minutes_for(disc["kind"], sectors, plan.parts()[0][2])}
-    wanted = {"warm": args.warm_up, "write": True, "verify": args.compare, "quality": args.after != "none"}
+    plan = _plan(args, drive, session, disc, sectors)
+    minutes = {"switches": auto.TO_TELL_APART, "warm": args.warm_up,
+               **auto.minutes_for(disc["kind"], sectors, plan.parts()[0][2])}
+    wanted = {"switches": plan.to_find_out, "warm": args.warm_up, "write": True, "verify": args.compare,
+              "quality": args.after != "none"}
     before = auto.discs_of(plan.before)
     out.event("plan", steps=[{"key": key, "minutes": minutes[key]} for key in wanted if wanted[key]],
               text=plan.in_words(), number=len(plan.before) + 1, before=[d["score"] for d in before],
               last=auto.curve_of(before[-1]) if before else [])
+    return plan.to_find_out
 
 
 def _burn_and_check(args, out, drive, session, what, copy):
@@ -365,7 +460,7 @@ def _chosen(args, out, drive, disc):
         out.say("Nothing is known yet about this kind of disc in this drive, so it is burned at full speed.")
         return 0, args.switches
     if known["from"] == "others":
-        out.say("The best way to burn it comes from test burns that others have shared.")
+        out.say(f"The best way to burn it is what others have found {shared.with_what(known)}.")
     best, room = known["best"], disc.get("room")
     speed = [(round(share * room), x) for share, x in best["recipe"]] if best.get("recipe") and room else best["x"]
     return speed, args.switches | switches.named(best["switches"])
@@ -418,7 +513,7 @@ def _burn(args, out, drive, session, what, copy):
     way = writer.Way(args.simulate, args.calibrate, args.underrun_protection, args.layer_break or about["layer_break"])
     plan = None
     if args.speed == burn.AUTO:
-        plan = auto.Plan(drive.name, disc, sectors, switches.Switches(session).available)
+        plan = _plan(args, drive, session, disc, sectors)
     speed, bits = (None, plan.bits) if plan else _chosen(args, out, drive, disc)
     parts = plan.parts() if plan else burn.parts_of(disc, speed, sectors)
     at = ("" if not parts[0][2] else ", one part after the other" if plan and plan.varies else

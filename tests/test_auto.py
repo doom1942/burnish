@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 from test_burnish import connect  # noqa: E402
 from test_forge import Small  # noqa: E402
 
-from burnish import ahead, auto, forge, learn, mmc, scan, shared, switches, warmth, writer  # noqa: E402
+from burnish import ahead, auto, forge, learn, mmc, scan, shared, signs, switches, warmth, writer  # noqa: E402
 
 ROOM = 2295104
 FAKE = "ASUS SDRW-08D2S-U FAKE"
@@ -204,17 +204,29 @@ class TestChoice(unittest.TestCase):
 
     def test_a_drive_that_does_not_list_its_speeds(self):
         choice = auto.Choice({**DISC, "write_speeds_kbps": []}, [self.burned(6.0, 50)])
-        self.assertEqual((choice.speeds, choice.switches(0x2E)), ([], (0, False)))
+        self.assertEqual((choice.speeds, choice.switches(0x02)), ([], (0, False)))
+
+    def test_what_nobody_has_used_waits(self):
+        """The first disc keeps to speeds that others have used. The next one can find out about another one."""
+        def choose(tests, burns=20, speeds=(6.0, 4.0)):
+            ways = [{"x": x, "switches": [], "curve": [40, 50, 60]} for x in speeds]
+            others = auto.Others({"tests": 0, "burns": burns, "ways": ways})
+            return [x for x, _kbps in auto.Choice(DISC, tests, others).speeds]
+        self.assertEqual(choose([]), [6.0, 4.0])
+        self.assertEqual(choose([self.burned(6.0, 50)]), [8.0, 6.0, 4.0])
+        self.assertEqual(choose([], burns=1), [8.0, 6.0, 4.0], "that is not much to go by")
+        self.assertEqual(choose([], speeds=(16.0,)), [8.0, 6.0, 4.0], "this drive cannot do that")
 
     def test_the_switch(self):
-        def choose(*scores, available=0x2E):
+        on = switches.named(["a"])
+
+        def choose(*scores, bits=on):
             """What comes after discs with these scores, where a negative one had the switch on."""
             tests = [self.burned(6.0, abs(score), ["a"] if score < 0 else []) for score in scores]
-            return auto.Choice(DISC, tests).switches(available)
-        on = switches.named(["a"])
+            return auto.Choice(DISC, tests).switches(bits)
         self.assertEqual(choose(), (0, False))
         self.assertEqual(choose(60), (on, True))
-        self.assertEqual(choose(60, available=0x20), (0, False))
+        self.assertEqual(choose(60, bits=0), (0, False))
         self.assertEqual(choose(60, -30), (on, False))
         self.assertEqual(choose(60, -120), (0, False))
         self.assertEqual(choose(60, -30, -30, -30, -30, -30), (on, False))
@@ -347,7 +359,7 @@ class TestAutoBurns(Discs):
         self.assertEqual(titles[:2], ["A good start", "Your best one yet"])
         self.assertIn("burns best at 4x", record["auto"]["lesson"])
         self.assertIn("This goes by 2 earlier discs of the same kind.", out)
-        self.assertIn("switch A is on, because that was better so far", out)
+        self.assertIn("A hidden switch that is probably HyperTuning is on, because that was better so far", out)
         with connect() as session:
             self.assertEqual(switches.Switches(session).now, 0)
         # and what is known about it now
@@ -372,7 +384,7 @@ class TestAutoBurns(Discs):
         names = [e["event"] for e in events]
         self.assertEqual([names.count(n) for n in ("plan", "verdict", "error")], [1, 1, 0])
         plan = events[names.index("plan")]
-        self.assertEqual([s["key"] for s in plan["steps"]], ["write", "verify", "quality"])
+        self.assertEqual([s["key"] for s in plan["steps"]], ["switches", "write", "verify", "quality"])
         self.assertEqual((plan["number"], plan["before"], plan["last"]), (1, [], []))
         start = next(e for e in events if e["event"] == "start")
         checks = [e["check"] for e in events if e["event"] == "checked"]
@@ -401,8 +413,8 @@ class TestAutoBurns(Discs):
         with mock.patch.object(shared, "SMALLEST", 1000):
             data, text = shared.contents(path)
             self.assertIsNone(shared.problem_with(json.loads(json.dumps(data))))
-        self.assertEqual((data["test"], data["sectors"], len(data["ways"])), ("tune", 65536, 3))
-        self.assertTrue(text.startswith("Burn in parts\n"), text)
+        self.assertEqual((data["test"], data["sectors"], len(data["ways"])), ("disc", 48832, 3))
+        self.assertTrue(text.startswith("Burn\n"), text)
 
     def test_a_disc_that_is_burned_in_one_go(self):
         self.put_in("dvd-r")
@@ -493,11 +505,33 @@ class TestAutoBurns(Discs):
 
     def test_what_others_found_comes_first(self):
         """On a kind of disc that was never burned here, it starts with the best way that others know."""
-        found = {"ways": [{"x": x, "switches": [], "score": score} for x, score in ((6.0, 90), (4.0, 80), (2.0, 20))]}
+        found = {"tests": 1, "ways": [{"x": x, "switches": [], "score": score}
+                                      for x, score in ((6.0, 90), (4.0, 80), (2.0, 20))]}
         about = {**DISC, "type": "DVD-R", "manufacturer_code": "X", "write_speeds_kbps": [8310, 5540, 2770]}
         with mock.patch.object(shared, "others", return_value=found):
             plan = auto.Plan(FAKE, about, ROOM)
         self.assertEqual(plan.parts(), [(0, 2770, 2.0)])
+
+    def test_somebody_who_knows_better(self):
+        """A switch that is always on, or never, whatever the discs have shown."""
+        def burn(*args):
+            self.new_disc(FAKE_LASER="a")
+            code, out, _err = self.auto(*args)
+            self.assertEqual(code, 0)
+            return {h & 16 for h in self.how()}, out
+        on, out = burn("--switches", "hypertuning")
+        self.assertEqual(on, {16})
+        self.assertIn("It has switch A on, because you chose that.", out)
+        self.assertEqual(burn("--without", "a")[0], {0})        # it was better with it, but still
+        self.assertEqual(burn()[0], {16})
+        # the name is that of the switch that has shown to be HyperTuning
+        signs.remember(FAKE, {"b": {"is": "hypertuning", "why": "It took longer."}})
+        on, out = burn("--switches", "hypertuning")
+        self.assertEqual(on, {0}, "that is switch A")
+        self.assertIn("It has HyperTuning on, because you chose that.", out)
+        self.assertEqual({key for way in self.result("burn")["ways"] for key in way["switches"]}, {"b"})
+        self.new_disc(FAKE_MAKER="lg")
+        self.assertIn("no burn switches", self.auto("--switches", "a")[2])
 
     def test_it_needs_a_yes(self):
         self.put_in("dvd+r")
