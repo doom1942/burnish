@@ -59,9 +59,9 @@ you can [build it yourself](CONTRIBUTING.md#building-it).
 
 > [!WARNING]
 > **This is new, so start with a rewritable disc.** I've only got one drive to test on, an ASUS
-> SDRW-08D2S-U. Error counts work on it. So did the burn commands, though I sent those from an earlier
-> script, and nobody has told me about a disc burned with the app itself yet. Anything that only reads
-> can't hurt a disc.
+> SDRW-08D2S-U. Error counts work on it. So do the burn commands, though I've only sent those from an
+> earlier script, and nobody has told me about a disc burned with the app itself yet. Anything that only
+> reads can't hurt a disc.
 >
 > If you try it, please run **Your drive > Check** and send me what it says. It takes two minutes, and
 > it's the most useful thing you can do for this project.
