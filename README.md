@@ -92,10 +92,9 @@ All of it runs from the [command line](docs/command-line.md) too.
 
 ## Your discs can help someone else
 
-If somebody with the same drive has burned the same kind of disc, why start from nothing? Burnish asks
-once whether it may share your results. Say yes, and it sends how each disc was burned and how it
-turned out. It never sends what's on it, or who you are. In return, your first disc starts from
-[what everyone else has found](docs/database.md).
+If somebody with the same drive has burned the same kind of disc, why start from nothing? With your OK,
+Burnish shares how each of your discs was burned and how it turned out. It never shares what's on it, or
+who you are. In return, your first disc starts from [what everyone else has found](docs/database.md).
 
 ## More
 

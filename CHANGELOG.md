@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
-## 0.12.0 (24 December 2026)
+## 0.12.0 (26 December 2026)
 
 **Burnish digs up the settings your drive never told you about, and learns from everyone's discs as well as your own.**
 
@@ -17,7 +17,8 @@ still change.
 - **Settings for Plextor and Pioneer drives**, such as PoweRec, VariRec, GigaRec and quiet mode.
 - **Share your results automatically.** Burnish asks once. If you say yes, it sends every result when it's done: which drive
   and which kind of disc, how it was burned, and how it came out. There's no account and no form, and nobody can tell which
-  results are yours. You can change your mind in the Burnish menu. [What's sent](docs/database.md#sharing-yours)
+  results are yours. You can change your mind in the Burnish menu. [What's sent](docs/database.md#sharing-yours).
+  It isn't switched on yet, because I still have to set up the place where results go. Burnish asks you once that's there.
 - **The best way to burn, out of everyone's discs.** A program on GitHub goes through the results every hour, puts discs
   together that were burned alike, and works out which way leaves the fewest errors. It says how often each way was used and
   how many of those discs were right. What drives say about themselves goes in too, so if somebody with a drive like yours

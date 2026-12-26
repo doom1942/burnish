@@ -27,6 +27,10 @@ don't want it to, turn off **Keep it up to date** on the same screen.
 
 ## Sharing yours
 
+> [!NOTE]
+> **Automatic sharing isn't switched on yet.** I still have to set up the place where results go. Until then, Burnish
+> doesn't ask, and **Share** on a result opens a form on GitHub that's already filled in.
+
 As soon as there's something to share, Burnish asks if it may do that automatically. It asks once. If you say
 yes, it sends every result when it's done, plus the ones you already have. You don't need an account and
 there's nothing to fill in. If you say no, nothing goes anywhere, unless you press **Share** on a result.
