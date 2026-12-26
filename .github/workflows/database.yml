@@ -7,7 +7,7 @@ name: Database
 
 on:
   schedule:
-    - cron: "23 * * * *" # what Burnish has sent to the collector by itself
+    - cron: "23 * * * *" # what Burnish has sent to the collector by itself, if there is one
   issues:
     types: [opened, labeled]
   workflow_dispatch:
@@ -23,8 +23,9 @@ jobs:
   add:
     name: Add shared results
     if: >-
-      github.event_name != 'issues' || github.event.label.name == 'withdrawn' ||
-      contains(github.event.issue.labels.*.name, 'shared result')
+      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' && vars.COLLECTOR != '' ||
+      github.event_name == 'issues' && (github.event.label.name == 'withdrawn' ||
+      contains(github.event.issue.labels.*.name, 'shared result'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -265,8 +265,8 @@ def tables(data, day):
 [Burnish]({shared.HOME}) looks when you burn a kind of disc for the first time. It reads
 [burnish.json](burnish.json), and the tables below say the same for people.
 
-Most of this comes straight from people's Macs, once they've said yes to that. A program checks it, puts discs
-together that were burned alike, and works out which way is best.
+All of this comes from people who burn with it and share how that went. A program checks it, puts discs together
+that were burned alike, and works out which way is best.
 [Here's how]({shared.HOME}/blob/main/docs/database.md#how-it-finds-the-best-way)
 
 An error score of 0 is perfect, and 100 is about as much as a player should have to put up with. You can't compare
