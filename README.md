@@ -1,20 +1,22 @@
 # What people have found with Burnish
 
-1 result, last updated on 2026-12-23. Burnish fetches
-[burnish.json](burnish.json) and goes by it, unless you have made a test burn of your own.
+1 result so far, the last one from 2026-12-23. This is where
+[Burnish](https://github.com/doom1942/burnish) looks when you burn a kind of disc for the first time. It reads
+[burnish.json](burnish.json), and the tables below say the same for people.
 
-**To add yours**, press Share in Burnish and submit the form that opens. A program checks it and
-adds it, and these tables are made anew. [How it works](https://github.com/doom1942/pitglyph/blob/main/docs/database.md)
+All of this comes from people who burn with it and share how that went. A program checks it, puts discs together
+that were burned alike, and works out which way is best.
+[Here's how](https://github.com/doom1942/burnish/blob/main/docs/database.md#how-it-finds-the-best-way)
 
-The error score is 0 for a perfect disc. 100 is about as much as a player should have to cope with. Scores
-from different drives cannot be compared, because every drive counts in its own way. All of this is under
-[the same licence](https://github.com/doom1942/pitglyph/blob/main/LICENSE) as Burnish.
+An error score of 0 is perfect, and 100 is about as much as a player should have to put up with. You can't compare
+scores between drives, because each of them counts in its own way. It's all under
+[the same licence](https://github.com/doom1942/burnish/blob/main/LICENSE) as Burnish, so help yourself.
 
 ## The best way to burn
 
-| Disc | Maker's code | Drive | Burns best at | Error score | Test burns |
-|---|---|---|---|---|---|
-| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x (no clear winner) | 314 | 1 |
+| Disc | Maker's code | Drive | The best way | Error score | Used | Right | And then |
+|---|---|---|---|---|---|---|---|
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x (no clear winner) | 314 | 0 |  | 4x (+13%) |
 
 ## How burns came out
 
@@ -23,3 +25,10 @@ Nobody has shared a burn yet.
 ## Drives
 
 Nobody has shared a drive check yet.
+
+## What the drives say about themselves
+
+Nobody has shared this yet.
+
+Some drives have settings that their maker never explained. The last column says where they are. If you work out
+what one of them does, [please tell me](https://github.com/doom1942/burnish/issues/new/choose), and Burnish can learn to use it.
