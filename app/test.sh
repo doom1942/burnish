@@ -73,7 +73,7 @@ film="build/tour-disc/Holiday film.iso"
 for n in 1 2 3 4; do head -c 155000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
 hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
 MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns \
-    FAKE_SIGNS=hos FAKE_LASER_PACE=8 FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
+    FAKE_SIGNS=hos FAKE_LASER_PACE=5 FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
     BURNISH_TOUR_IMAGE="$root/$film" BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
 for n in 2 3; do head -c "$(stat -f %z "$film")" "build/tour-disc/disc.$n" | cmp - "$film"; done
 rm -rf build/tour-disc/disc* build/tour-disc/files "$film"

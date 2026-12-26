@@ -65,6 +65,7 @@
  * FAKE_SIGNS says what burn switches A, B and C do, with a letter for each: h is HyperTuning, which takes the
  * laser longer to set, o is Online HyperTuning, which stops a burn now and then, and s is OverSpeed, which offers
  * a faster speed. Any other letter is a switch that does nothing. FAKE_LASER_PACE is like FAKE_PACE, only for that.
+ * FAKE_CLOCK names a file. Then the drive only adds the seconds for its laser to those in there, and takes no time.
  * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_KEPT names a file where a drive keeps its region, and a Plextor or a Pioneer its own settings.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
@@ -200,6 +201,18 @@ static void take_time_at(const char *pace, double seconds) {
 }
 
 static void take_time(double seconds) { take_time_at(getenv("FAKE_PACE"), seconds); }
+
+/* The time that setting the laser takes. A test that measures it has a clock for that, which this puts forward
+ * instead, because a busy computer takes longer over everything. */
+static void take_time_for_laser(double seconds) {
+    const char *own = getenv("FAKE_LASER_PACE"), *clock = getenv("FAKE_CLOCK");
+    if (!clock) { take_time_at(own ? own : getenv("FAKE_PACE"), seconds); return; }
+    double until_now = 0;
+    FILE *f = fopen(clock, "rb");
+    if (f) { if (fscanf(f, "%lf", &until_now) != 1) until_now = 0; fclose(f); }
+    f = fopen(clock, "wb");
+    if (f) { fprintf(f, "%f", until_now + seconds / (own ? atof(own) : 1)); fclose(f); }
+}
 
 /* What it does by itself after saying yes, such as erasing. */
 static double busy_from, busy_until;
@@ -441,7 +454,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (getenv("FAKE_SIGNS")) {
             static int again;                             /* and never quite as long as the last time */
             double seconds = (does('h') ? 31 : 12) + 0.3 * (again++ * 7 % 5 - 2);
-            take_time_at(getenv(getenv("FAKE_LASER_PACE") ? "FAKE_LASER_PACE" : "FAKE_PACE"), seconds);
+            take_time_for_laser(seconds);
         }
         return 0;
     case 0x35:                                            /* flush. Written in one go, that also finishes the disc */

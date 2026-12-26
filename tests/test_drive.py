@@ -11,6 +11,7 @@ import gzip
 import json
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -20,7 +21,7 @@ import test_forge  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 from test_burnish import connect  # noqa: E402
 
-from burnish import auto, drive, explore, files, images, makers, mmc, shared, signs, switches  # noqa: E402
+from burnish import auto, drive, explore, files, images, makers, mmc, shared, signs, switches, writer  # noqa: E402
 
 DRIVE = "ASUS SDRW-08D2S-U FAKE"
 
@@ -29,6 +30,36 @@ def tries(speeds=(8, 6, 4), **seconds):
     """What the drive did, with the seconds that it took each time: none=[12, 13], a=[30, 31]..."""
     return [{"switches": [] if key == "none" else [key], "speeds": list(speeds), "laser_s": s}
             for key, all_of_them in seconds.items() for s in all_of_them]
+
+
+class Clock:
+    """Time that also passes when the simulated drive says that it would have been busy with its laser. It takes none
+    for that, so these tests are quick, and a busy computer makes no difference."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def monotonic(self):
+        with contextlib.suppress(OSError, ValueError), open(self.path, encoding="ascii") as f:
+            return time.monotonic() + float(f.read())
+        return time.monotonic()
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+class WithClock(test_forge.Small):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(writer, "time", Clock(self.clock()))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def clock(self):
+        return os.path.join(self.folder, "clock")
+
+    def put_in(self, kind, **env):
+        super().put_in(kind, **{"FAKE_PACE": 1000, "FAKE_CLOCK": self.clock(), "FAKE_SIGNS": "hos", **env})
 
 
 class TestJudging(unittest.TestCase):
@@ -161,17 +192,8 @@ class TestWhatADriveSays(WithDisc):
                                                                                       "that")
 
 
-class TestTellingApart(test_forge.Small):
+class TestTellingApart(WithClock):
     """On a blank disc, which stays blank."""
-
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch.multiple(signs, LEAST=0.1, DOES_NOTHING=0.03)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def put_in(self, kind, **env):
-        super().put_in(kind, **{"FAKE_PACE": 1000, "FAKE_LASER_PACE": 100, "FAKE_SIGNS": "hos", **env})
 
     def identify(self):
         code, out, err = self.cli("settings", "--identify", "--out-dir", self.folder)
@@ -234,7 +256,7 @@ class TestTellingApart(test_forge.Small):
     def test_a_test_burn_finds_the_one_that_stops(self):
         """The drive counts for itself how often it does. The other two do nothing here, so that it is not the last
         one that is left."""
-        self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_SIGNS="-o-", FAKE_PACE=1000)
+        self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_SIGNS="-o-")
         code, out, _err = self.tune("--try-switches", "--speeds", "4", "--out-dir", self.folder)
         self.assertEqual(code, 0)
         self.assertIn("Your drive has Online HyperTuning", out)
@@ -278,7 +300,7 @@ class TestTellingApart(test_forge.Small):
         plan = next(e for e in events if e["event"] == "plan")
         self.assertEqual([s["key"] for s in plan["steps"]], ["switches", "write", "verify", "quality"])
         tried = [e for e in events if e["event"] == "try"]
-        self.assertEqual((tried[0]["count"], tried[-1]["count"]), (14, len(tried)))     # more on a Mac that is busy
+        self.assertEqual((tried[0]["count"], tried[-1]["count"], len(tried)), (14, 14, 14))
         self.assertIn("HyperTuning", next(e for e in events if e["event"] == "signs")["record"]["verdict"]["title"])
         with open(self.disc, "rb") as f:                                # and the same disc was burned after that
             self.assertEqual(f.read(self.SIZE), self.content)
@@ -303,7 +325,7 @@ class TestTellingApart(test_forge.Small):
         self.assertFalse(signs.to_find_out(DRIVE, {"profile": 0x1B, "disc_status": "blank"}, 0x2E), "once is enough")
 
 
-class TestSoFar(test_forge.Small):
+class TestSoFar(WithClock):
     """What Burnish has found out about a drive until now."""
 
     def about(self):
@@ -312,8 +334,7 @@ class TestSoFar(test_forge.Small):
         return next(e for e in events if e["event"] == "settings")["about"]
 
     def test_everything_that_there_is_to_find_out(self):
-        self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_SIGNS="hos", FAKE_LASER="a", FAKE_PACE=1000, FAKE_LASER_PACE=100,
-                    FAKE_DRIVE="secret")
+        self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_LASER="a", FAKE_DRIVE="secret")
         about = self.about()
         self.assertEqual([(step["key"], step["done"]) for step in about["so_far"]],
                          [("speeds", False), ("warm", False), ("switches", False), ("helps", False)])
@@ -322,8 +343,7 @@ class TestSoFar(test_forge.Small):
         self.assertEqual((about["region"]["text"], about["regions"][1][0]),
                          ("Not set yet. It can still be changed 5 times", 2))
         self.assertEqual(about["file"], signs.files()[0])
-        with mock.patch.multiple(signs, LEAST=0.1, DOES_NOTHING=0.03):
-            self.assertEqual(self.tune("--try-switches", "--speeds", "4", "--out-dir", self.folder)[0], 0)
+        self.assertEqual(self.tune("--try-switches", "--speeds", "4", "--out-dir", self.folder)[0], 0)
         steps = {step["key"]: step for step in self.about()["so_far"]}
         self.assertEqual([key for key, step in steps.items() if step["done"]], ["speeds", "switches", "helps"])
         self.assertEqual(steps["switches"]["text"], "This drive has HyperTuning, Online HyperTuning and OverSpeed.")
