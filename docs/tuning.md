@@ -200,13 +200,21 @@ set to the best known, and draws what the recipe asked for next to what the driv
 
 A laser changes as it warms up, and the drive only sets it just before a burn. If the drive was cold at that
 moment, the setting may not fit any more a few minutes later. On my ASUS, the first burn after 40 minutes of
-rest had over 60% more errors than the ten that came after it. It only happened the once, so I wouldn't bet
-on it, but it's easy to test.
+rest had over 60% more errors than the ten that came after it. When Burnish got to know the same drive a few
+days later, it was a third more.
 
-To warm a drive up, Burnish keeps it busy for ten minutes without writing anything. Depending on the disc,
-the laser follows the empty groove, goes through a burn on low, or just reads. If the disc in the drive isn't
-good for any of that, Burn by hand asks for another one first and then for yours again. Auto doesn't bother
-you with that and starts right away.
+**More isn't better.** Those ten burns took over an hour, and they didn't get any better along the way. After a
+few minutes, a drive loses heat as fast as it makes it, and that's as warm as it gets. Too much heat can hurt,
+too: [somebody's two-layer discs](https://forum.imgburn.com/topic/17817-dvdr-dl-blanks-like-it-cool) kept failing
+until he let the drive cool down in between.
+
+To warm a drive up, Burnish keeps it busy for ten minutes without writing anything. It skips that if the drive
+has been busy in the last twenty. Depending on the disc, the laser follows the empty groove, goes through a burn
+on low, or just reads. If the disc in the drive isn't good for any of that, Burn by hand asks for another one
+first and then for yours again. Auto doesn't bother you with that and starts right away.
+
+I don't know of a DVD drive that says how warm it is. Burnish asks yours anyway. If it answers, you'll see that
+under **Your drive**.
 
 The **warm-up test** shows whether it does yours any good. It burns the same DVD-RW or DVD+RW six times:
 twice after half an hour of rest, twice straight after other work, and twice after a rest and a warm-up. It

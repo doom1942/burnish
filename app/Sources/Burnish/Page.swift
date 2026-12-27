@@ -166,8 +166,8 @@ extension AppModel {
         page.title = "Put in a disc"
         page.text = "A blank one to burn something on it, or any other one to see how good it is."
         if !isSetUp {
-            page.text = "If you have a DVD-RW, start with that. Burnish gets to know your drive with it, and you can use the "
-                + "disc again afterwards."
+            page.text = "If you have a DVD-RW or a DVD+RW, start with that. Burnish gets to know your drive with it, and you can "
+                + "use the disc again afterwards."
             page.note = "A blank disc to burn something on it will do as well, and so will any other one, to see how good it is."
         }
         page.others = [Deed("Open the drive", isOn: !ejecting) { self.eject() }]
@@ -209,7 +209,7 @@ extension AppModel {
         history(&page, auto.discs.array.compactMap { $0.score.double }, auto.lesson.string)
         if page.lesson.text.isEmpty, !isSetUp {
             page.note = "Burnish does not know this drive yet, so the first disc also shows it how the drive burns. Setting it up "
-                + "with a DVD-RW first makes that one better."
+                + "with a DVD-RW or a DVD+RW first makes that one better."
         }
         if auto.tells_apart.bool, hidesHyperTuning {
             page.rows.append(Deed("Find out what the drive’s hidden switches do") { self.tellApart() })

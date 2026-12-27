@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Sharing results: what goes out, what is let in, and what comes of it."""
 
-import http.server
 import importlib.util
 import json
 import math
@@ -13,7 +12,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import threading
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -24,7 +22,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import inbox  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 
-from burnish import auto, drive, learn, shared, warmth  # noqa: E402
+from burnish import auto, drive, github, learn, shared, warmth  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("database", HERE.parent / ".github" / "database.py")
 database = importlib.util.module_from_spec(spec)
@@ -205,48 +203,81 @@ class TestAdding(unittest.TestCase):
 
 
 class TestStore(WithDisc):
-    """What is kept of the results that Burnish sends by itself."""
+    """What is kept of the results that Burnish leaves in the inbox."""
 
     def store(self):
         return database.Store(self.folder)
 
-    def sent(self, *results, start=1):
-        """As the collector has them."""
-        return [(start + n, {"by": "ab" * 8, **data}) for n, data in enumerate(results)]
+    def sent(self, *results, who=1, by="ab" * 8):
+        """A comment, as someone has left it."""
+        return who, [{"by": by, **data} for data in results]
 
     def written(self):
         return json.loads(Path(self.folder, "burnish.json").read_text("utf-8"))
 
-    def test_from_the_collector_to_the_database(self):
+    def test_from_the_inbox_to_the_database(self):
         store = self.store()
-        sent = self.sent(made(), made(seed=1), checked(), warmed(), tune(code="OTHER"))
-        self.assertEqual(store.take(sent, "2027-01-01"), 5)
-        store.write("2027-01-01")
+        found = [self.sent(made(), made(seed=1)), self.sent(checked(), warmed(), tune(code="OTHER"))]
+        self.assertEqual(store.take(found, "2027-01-01"), 5)
+        Path(self.folder, "state.json").write_text("{}")            # version 0.12.0 had this
+        store.write("2027-01-01", 36)
         data = self.written()
-        self.assertEqual((data["results"], len(data["kinds"]), len(data["drives"])), (5, 2, 1))
+        self.assertEqual((data["results"], len(data["kinds"]), len(data["drives"]), data["inbox"]), (5, 2, 1, 36))
         self.assertEqual((data["kinds"][0]["burns"], data["kinds"][0]["people"]), (2, 1))
         names = sorted(path.name for path in Path(self.folder, "kinds").iterdir())
         self.assertEqual(len(names), 3)
         self.assertRegex(names[1], r"^ASUS-SDRW-08D2S-U-BA01-DVD\+R-MBIPG101-R05-001-[0-9a-f]{6}\.json$")
-        again = self.store()
-        self.assertEqual((again.last, len(again.everything())), (5, 5))
+        self.assertEqual(len(self.store().everything()), 5)
+        self.assertFalse(Path(self.folder, "state.json").exists())
 
     def test_what_does_not_go_in(self):
         store = self.store()
         wrong = [{**made(), "by": "someone"}, {**made(), "by": None}, {**made(), "score": -1}, {**made(), "extra": 1}]
-        sent = [(n, data) for n, data in enumerate([*wrong, None, [], "text", 7, {}], 1)]
-        self.assertEqual((store.take(sent, "2027-01-01"), store.last), (0, 9))
-        same = self.sent(made(), made(), {**made(), "by": "cd" * 8}, start=10)
-        self.assertEqual(store.take(same, "2027-01-01"), 2)         # someone else can have had the same
+        found = [(1, [self.sent(w)[1][0] for w in wrong]), *((1, w) for w in (None, [], "text", 7, {}, [None, 7]))]
+        self.assertEqual((store.take(found, "2027-01-01"), store.everything()), (0, []))
+        same = [self.sent(made(), made()), self.sent({**made(), "burnish": "0.13.0"}), self.sent(made(), by="cd" * 8),
+                self.sent(made(), who=2)]
+        self.assertEqual(store.take(same, "2027-01-01"), 3)         # someone else can have had the same
         self.assertEqual(store.take(same, "2027-01-02"), 0)
+        store.reports = {7: {"by": "MDQ6VXNlcjE=", "day": "2026-12-23", "data": made(seed=7)}}
+        self.assertEqual(store.take([self.sent(made(seed=7))], "2027-01-02"), 0)    # it came with a form already
+        with mock.patch.object(database, "AT_ONCE", 3):
+            self.assertEqual(store.take([self.sent(*(made(seed=n) for n in range(10, 20)))], "2027-01-03"), 3)
+
+    def test_nobody_can_tell_who_it_was(self):
+        """Not even someone who knows all accounts of GitHub, and no one can pass for someone else."""
+        store = self.store()
+        store.take([self.sent(made(), who=583231)], "2027-01-01")
+        (kept,) = store.everything()
+        self.assertRegex(kept["by"], r"^[0-9a-f]{16}$")
+        self.assertNotIn(kept["by"], ("ab" * 8, database.bound(583231, ""), database.bound("", "ab" * 8)))
+        store.take([self.sent(made(seed=1), who=583231), self.sent(made(seed=2), who=2, by=kept["by"])], "2027-01-01")
+        self.assertEqual([r["by"] == kept["by"] for r in store.everything()], [True, True, False])
+
+    def test_taking_it_all_back(self):
+        store, secret, other = self.store(), "12" * 16, "34" * 16
+        results = [made(), made(seed=1), made(code="OTHER"), checked(), warmed()]
+
+        def of(secret, who):
+            return who, [{"by": shared.mark(secret, data), **data} for data in results]
+        self.assertEqual(store.take([of(secret, 1), of(other, 1), of(secret, 2)], "2027-01-01"), 15)
+        for who, wish in ((1, "56" * 16), (3, secret), (1, 7), (1, None), (1, secret[:-1])):    # none is theirs
+            store.take([(who, {"take_back": wish})], "2027-01-01")
+            self.assertEqual(len(store.everything()), 15)
+        store.take([(1, {"take_back": secret})], "2027-01-01")
+        self.assertEqual(len(store.everything()), 10)
+        store.take([(1, {"take_back": other}), (2, {"take_back": secret}), of("78" * 16, 1)], "2027-01-01")
+        self.assertEqual(len(store.everything()), 5)                # and starting anew works
+        store.take([(1, {"take_back": "78" * 16})], "2027-01-01")
+        self.assertEqual(store.kinds, {})
 
     def test_old_ones_are_only_counted(self):
         store = self.store()
         with mock.patch.multiple(database, KEPT=20, AGAIN=6):
             people = [f"{n:016x}" for n in range(8)]
-            sent = [(n, {"by": people[n % 8], **made(seed=n, verified=n != 5)}) for n in range(64)]
+            found = [self.sent(made(seed=n, verified=n != 5), who=n % 8, by=people[n % 8]) for n in range(64)]
             for n in range(0, 64, 16):
-                store.take(sent[n:n + 16], "2027-01-01")
+                store.take(found[n:n + 16], "2027-01-01")
         self.assertEqual(len(store.everything()), 20)
         store.write("2027-01-01")
         self.store().write("2027-01-02")                            # nothing is lost by reading it again
@@ -256,42 +287,6 @@ class TestStore(WithDisc):
         self.assertEqual((data["results"], kind["burns"], kind["people"]), (64, 64, 8))
         self.assertEqual([first[k] for k in ("name", "used", "right", "wrong", "people")], ["6x", 64, 63, 1, 8])
 
-    def test_fetching(self):
-        """With a collector and a GitHub of our own."""
-        class There(http.server.BaseHTTPRequestHandler):
-            def answer(self, what):
-                self.server.asked.append((self.command, self.path, self.headers["Authorization"]))
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(json.dumps(what).encode())
-
-            def do_GET(self):
-                if self.path.startswith("/note"):
-                    return self.answer({"value": "signed"})
-                after = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)["after"][0])
-                rest = [n for n in range(1, 6) if n > after]
-                return self.answer({"results": [{"n": n, "data": {"n": n}} for n in rest[:2]], "more": len(rest) > 2})
-
-            def do_DELETE(self):
-                self.answer({})
-
-            def log_message(self, *args):
-                pass
-        there = http.server.HTTPServer(("127.0.0.1", 0), There)
-        there.asked = []
-        threading.Thread(target=there.serve_forever, daemon=True).start()
-        self.addCleanup(there.server_close)
-        self.addCleanup(there.shutdown)
-        place = f"http://127.0.0.1:{there.server_port}"
-        with mock.patch.dict(os.environ, ACTIONS_ID_TOKEN_REQUEST_URL=place + "/note?v=1",
-                             ACTIONS_ID_TOKEN_REQUEST_TOKEN="mine"):
-            collector = database.Collector(place + "/results")
-            self.assertEqual(collector.fetch(1), [(n, {"n": n}) for n in (2, 3, 4, 5)])
-            collector.forget(5)
-        self.assertEqual(there.asked, [("GET", "/note?v=1&audience=burnish-collector", "Bearer mine"), *(
-            (method, "/results?" + what, "Bearer signed")
-            for method, what in (("GET", "after=1"), ("GET", "after=3"), ("DELETE", "until=5")))])
-
 
 FAKE_GH = f"""#!{sys.executable}
 import json, os, sys
@@ -300,6 +295,9 @@ if sys.argv[1:3] == ["issue", "list"]:
     label = sys.argv[sys.argv.index("--label") + 1]
     issues = json.load(open(os.path.join(folder, "issues.json")))
     print(json.dumps([i for i in issues if label in [l["name"] for l in i["labels"]]]))
+elif sys.argv[1:4] == ["api", "--paginate", "--slurp"]:
+    assert sys.argv[4] == "repos/{{owner}}/{{repo}}/issues/36/comments?per_page=100", sys.argv
+    print(open(os.path.join(folder, "comments.json")).read())
 else:
     with open(os.path.join(folder, "said"), "a") as f:
         f.write(json.dumps(sys.argv[1:]) + "\\n")
@@ -320,8 +318,11 @@ class TestTheWorkflow(WithDisc):
             subprocess.run(["git", *command], check=True, capture_output=True)
         self.use(PATH=self.folder + os.pathsep + os.environ["PATH"], GH_FOLDER=self.folder)
 
-    def run_it(self, issues):
-        """Have it go through these issues: {number: (data, names of labels)}. Returns what it said."""
+    def run_it(self, issues, comments=()):
+        """Have it go through these issues: {number: (data, names of labels)}, and through what is in the inbox, as
+        [(who, text)]. Returns what it said."""
+        found = [{"id": 100 + n, "user": who and {"id": who}, "body": text} for n, (who, text) in enumerate(comments)]
+        Path(self.folder, "comments.json").write_text(json.dumps([found[:2], found[2:]]), "utf-8")
         Path(self.folder, "issues.json").write_text(json.dumps([
             {"number": n, "body": form(data), "author": {"id": f"U_{n}", "login": "someone"},
              "labels": [{"name": label} for label in labels], "createdAt": "2026-12-23T10:00:00Z"}
@@ -359,6 +360,21 @@ class TestTheWorkflow(WithDisc):
         self.assertEqual(self.run_it({7: (tune(), ["shared result", "withdrawn"])}), [])
         self.assertEqual(json.loads(self.pushed("burnish.json"))["kinds"], [])
         self.assertEqual((self.pushed("reports/7.json"), bool(self.pushed("reports/9.json"))), ("", True))
+
+    def test_from_the_inbox_to_the_database(self):
+        """Only what Burnish has left there is taken, and then it is gone."""
+        here = {36: (None, ["inbox"])}
+        letter = shared._letter("A burn", [{"by": "ab" * 8, **made(seed=n)} for n in range(3)])
+        left = [(1, letter), (2, "What is this?"), (3, "### Data\n\nnot today"), (None, letter), (1, None)]
+        said = self.run_it(here, left)
+        self.assertEqual(said, [["api", "--method", "DELETE", f"repos/{{owner}}/{{repo}}/issues/comments/{n}"]
+                                for n in (100, 102, 103)])
+        data = json.loads(self.pushed("burnish.json"))
+        self.assertEqual((data["results"], data["inbox"], self.commits()), (6, 36, ["Shared results: 6 from Burnish"]))
+        self.assertEqual(self.run_it(here), [])
+        self.assertEqual(len(self.commits()), 1)
+        self.run_it(here, [(1, shared._letter("Please", {"take_back": "0" * 32}))])
+        self.assertEqual(len(self.commits()), 1)                    # nobody has that secret
 
     def test_burnish_goes_by_it(self):
         """A drive that has never made a test burn burns the way that others have found."""
@@ -529,28 +545,13 @@ class TestSharing(WithDisc):
             shared.link_for(path)
 
 
-class TestCollector(unittest.TestCase):
-    def test_without_cloudflare(self):
-        """collector.test.mjs has the tests. They need SQLite, which Node has had since 22.13."""
-        node = shutil.which("node")
-        version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout if node else "v0.0"
-        if [int(n) for n in version.strip()[1:].split(".")[:2]] < [22, 13]:
-            self.skipTest("there is no Node 22.13 or later")
-        done = subprocess.run([node, "--test", HERE / "collector.test.mjs"], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-
-
 class TestSending(WithDisc):
-    """What goes out by itself once someone has agreed to it."""
+    """What goes out by itself once someone has signed in."""
 
     def setUp(self):
         super().setUp()
-        self.box = inbox.open_at(answer=202)
-        threading.Thread(target=self.box.serve_forever, daemon=True).start()
-        self.addCleanup(self.box.server_close)
-        self.addCleanup(self.box.shutdown)
-        self.address = f"http://127.0.0.1:{self.box.server_port}/results"
-        self.use(BURNISH_RESULTS=self.folder, BURNISH_COLLECTOR=self.address)
+        self.use(BURNISH_RESULTS=self.folder)
+        self.there = inbox.There().open(self)
 
     def result(self, n, **changes):
         """A test burn that is already here."""
@@ -560,74 +561,150 @@ class TestSending(WithDisc):
         path.write_text(json.dumps(record), "utf-8")
         return path
 
+    def sign_in(self):
+        return shared.sign_in(lambda *_code: None)
+
     def test_only_with_a_yes(self):
         self.result(1)
-        self.assertIsNone(shared.settings()["on"])
-        self.assertIn("Nothing is shared by itself", self.cli("sharing", "now")[1])
-        self.assertEqual(self.box.got, [])
-        out = self.cli("sharing", "on")[1]
-        self.assertIn("Every result is shared, and which settings your drive has, so that", out)
-        self.assertIn("Shared 1 result.", out)
-        self.assertEqual(len(self.box.got), 1)
+        self.assertEqual(shared.state(), {"on": None, "account": None})
+        self.assertIn("sign in with GitHub: burnish sign-in", self.cli("sharing", "now")[1])
+        self.assertIn("sign in with GitHub first", self.cli("sharing", "on")[2])
+        self.assertEqual((self.there.tried, shared.state()["on"]), (0, None))
+        code, out, _err = self.cli("sign-in")
+        self.assertEqual(code, 0)
+        for said in ("Open https://github.com/login/device and type in this code", inbox.CODE,
+                     "You are signed in as octocat", "All it can do is write in its own project",
+                     "Every result is shared", "Shared 1 result."):
+            self.assertIn(said, out)
+        self.assertEqual((len(self.there.got), shared.state()), (1, {"on": True, "account": "octocat"}))
+        self.assertIn("signed in as octocat already", self.cli("sign-in")[1])
         self.result(2)
         self.cli("sharing", "off")
-        self.cli("sharing", "now")
-        self.assertEqual(len(self.box.got), 1)
+        self.assertIn("burnish sharing on", self.cli("sharing", "now")[1])
+        self.assertEqual(len(self.there.got), 1)
+        self.assertIn("Shared 1 result.", self.cli("sharing", "on")[1])
+
+    def test_for_the_app(self):
+        """It gets the code as an event, and whether someone has decided."""
+        def events(*args):
+            return [json.loads(line) for line in self.cli(*args, "--events")[1].splitlines()]
+        self.assertEqual(events("sharing"), [{"event": "sharing", "on": None, "account": None, "sent": 0}])
+        self.assertEqual(events("sign-in"), [
+            {"event": "code", "code": inbox.CODE, "page": "https://github.com/login/device", "seconds": 900},
+            {"event": "signed_in", "account": "octocat"},
+            {"event": "sharing", "on": True, "account": "octocat", "sent": 0}])
+        self.assertEqual(events("sign-out"), [{"event": "sharing", "on": False, "account": None, "sent": 0}])
 
     def test_everything_once(self):
         self.result(1)
         self.result(2, manufacturer_code="OTHER")
         self.result(3)
-        shared.turn(True)
+        self.sign_in()
         self.assertEqual((shared.send_all(), shared.send_all()), (3, 0))
-        by = [data["by"] for data in self.box.got]
+        ((number, text),) = self.there.letters                      # all of them in one comment
+        self.assertEqual(number, shared.INBOX)
+        self.assertTrue(text.startswith("Test burn\nDrive: ASUS SDRW-08D2S-U BA01\nDisc: DVD-RW OPTODISCW004\n"), text)
+        by = [data["by"] for data in self.there.got]
         self.assertEqual((by[0], by[0] == by[1]), (by[2], False))       # another kind of disc could be from anyone
-        for data in self.box.got:
+        for data in self.there.got:
             self.assertTrue(database.WHO.fullmatch(data.pop("by")))
             self.assertIsNone(shared.problem_with(data))
-        text = json.dumps(self.box.got)
-        for private in (shared.settings()["secret"], self.folder, "131549"):
+        for private in (shared.settings()["secret"], self.folder, "131549", "octocat"):
             self.assertNotIn(private, text)
+        # and the workflow can read it
+        self.assertEqual(len(database._data_in(text)[0]), 3)
+
+    def test_in_several_comments_if_there_are_many(self):
+        for n in range(1, 6):
+            self.result(n)
+        self.sign_in()
+        with mock.patch.object(shared, "ROOM", 3000):
+            self.assertEqual(shared.send_all(), 5)
+        self.assertGreater(len(self.there.letters), 1)
+        self.assertEqual((len(self.there.got), shared.waiting()), (5, []))
 
     def test_one_by_hand(self):
         path = self.result(1)
+        self.assertIn("sign in with GitHub first", self.cli("share", str(path), "--send")[2])
+        self.sign_in()
+        shared.turn(False)
         code, out, _err = self.cli("share", str(path), "--send")
-        self.assertEqual((code, len(self.box.got), shared.waiting()), (0, 1, []))
+        self.assertEqual((code, len(self.there.got), shared.waiting()), (0, 1, []))
         self.assertIn("Thank you", out)
-        self.box.answer = 503
-        self.assertIn("Try again later", self.cli("share", str(self.result(2)), "--send")[2])
-        self.assertIsNone(shared.settings()["on"])
+        self.there.status = 403
+        self.assertIn("GitHub did not take it: Not now", self.cli("share", str(self.result(2)), "--send")[2])
+        self.assertEqual((len(shared.waiting()), shared.state()["on"]), (1, False))
 
-    def test_what_nobody_takes(self):
+    def test_what_is_not_taken(self):
         self.result(1)
-        shared.turn(True)
-        for answer in (429, 503, 500):
-            self.box.answer = answer
+        self.sign_in()
+        for status in (403, 404, 500):
+            self.there.status = status
             self.assertEqual((shared.send_all(), len(shared.waiting())), (0, 1))        # another time
-        self.box.answer = 400
-        self.assertEqual((shared.send_all(), shared.waiting()), (1, []))                # never
+        self.there.status = 422
+        self.assertEqual((shared.send_all(), shared.waiting()), (0, []))                # never
         self.result(2)
-        self.use(BURNISH_RESULTS=self.folder, BURNISH_COLLECTOR="http://127.0.0.1:9/results")
+        self.use(BURNISH_GITHUB="http://127.0.0.1:9")
+        self.assertEqual((shared.send_all(), len(shared.waiting()), shared.state()["on"]), (0, 1, True))
+
+    def test_github_does_not_know_them_any_more(self):
+        """The permission can be taken away on GitHub. Then the app asks again."""
+        self.result(1)
+        self.sign_in()
+        self.there.given += 7
         self.assertEqual((shared.send_all(), len(shared.waiting())), (0, 1))
+        self.assertEqual(shared.state(), {"on": None, "account": None})
+        self.assertIn("sign in with GitHub: burnish sign-in", self.cli("sharing", "now")[1])
+        self.sign_in()
+        self.assertEqual(shared.send_all(), 1)
+
+    def test_signing_out(self):
+        self.result(1)
+        self.assertIn("Nobody was signed in", self.cli("sign-out")[1])
+        self.sign_in()
+        self.assertEqual(shared.send_all(), 1)
+        out = self.cli("sign-out")[1]
+        self.assertIn("nothing is shared any more", out)
+        self.assertIn("settings/apps/authorizations", out)
+        self.assertEqual((shared.state(), github._kept(), len(self.there.letters)),
+                         ({"on": False, "account": None}, None, 1))
+        self.assertEqual(shared.waiting(), [])                      # they are still there
+
+    def test_taking_everything_back(self):
+        self.result(1)
+        self.sign_in()
+        shared.send_all()
+        secret = shared.settings()["secret"]
+        self.assertIn("deleted within a few minutes", self.cli("sign-out", "--delete")[1])
+        text = self.there.letters[-1][1]
+        self.assertEqual(database._data_in(text), ({"take_back": secret}, None))
+        self.assertTrue(text.startswith("Please delete everything"))
+        store = database.Store(self.folder)
+        store.take([(7, self.there.got)], "2027-01-01")
+        self.assertEqual(len(store.everything()), 1)
+        store.take([(7, database._data_in(text)[0])], "2027-01-01")
+        self.assertEqual(store.everything(), [])
+        self.assertEqual((shared.settings()["secret"], len(shared.waiting())), ("", 1))     # it could go out again
+        self.sign_in()
+        shared.send_all()
+        self.assertNotEqual(shared.settings()["secret"], secret)
 
     def test_what_is_nothing_for_others(self):
         path = Path(self.folder, "burnish-burn-20261220-100000.json")
         path.write_text(json.dumps({"format": 2, "test": "burn", "simulated": True, "disc": {"kind": "dvd"}}), "utf-8")
-        shared.turn(True)
+        self.sign_in()
         self.assertEqual((shared.send_all(), len(shared.waiting())), (0, 1))    # it could still be going on
         os.utime(path, (1, 1))
         self.assertEqual((shared.send_all(), shared.waiting()), (0, []))
-        self.assertEqual(self.box.got, [])
+        self.assertEqual(self.there.tried, 0)
 
     def test_where_it_goes(self):
-        """Only to a safe address, and only to the one that the database names."""
-        with mock.patch.dict(os.environ):
-            del os.environ["BURNISH_COLLECTOR"]
-            self.assertIsNone(shared.collector())
-            for address, good in (("https://burnish.example.workers.dev/results", True), (7, False),
-                                  ("http://example.com/results", False), ("file:///etc/passwd", False)):
-                with mock.patch.object(shared, "load", return_value={"collector": address}):
-                    self.assertEqual(bool(shared.collector()), good)
+        """The database can name another issue, but never another place."""
+        for said, number in ((40, 40), *((wrong, shared.INBOX) for wrong in (None, "../../x", -1, 0))):
+            with self.subTest(said), mock.patch.object(shared, "load", return_value={"inbox": said}):
+                self.assertEqual(shared.inbox(), number)
+        with mock.patch.object(shared, "load", return_value=None):
+            self.assertEqual(shared.inbox(), shared.INBOX)
 
 
 if __name__ == "__main__":

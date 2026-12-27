@@ -68,6 +68,7 @@
  * FAKE_CLOCK names a file. Then the drive only adds the seconds for its laser to those in there, and takes no time.
  * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_KEPT names a file where a drive keeps its region, and a Plextor or a Pioneer its own settings.
+ * FAKE_DEGREES is how warm it says that it is. Without it, it does not know that question, as is usual.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
@@ -412,6 +413,13 @@ static int settings_command(const uint8_t *c, const uint8_t *d, size_t cap, uint
         *len = head + n; *asked = c[0] == 0x1A ? c[4] : (size_t)(c[7] << 8 | c[8]);
         if (head == 4) r[0] = (uint8_t)(*len - 1);
         else put16(r, (uint32_t)*len - 2);
+        return 0;
+    }
+    case 0x4D: {                                          /* LOG SENSE: how warm it is */
+        const char *degrees = getenv("FAKE_DEGREES");
+        if (!degrees || (c[2] & 0x3F) != 0x0D) return NOT_MINE;
+        r[0] = 0x0D; put16(r + 2, 12); r[7] = 2; r[9] = (uint8_t)atoi(degrees); r[11] = 1; r[13] = 2; r[15] = 70;
+        *len = 16; *asked = c[7] << 8 | c[8];
         return 0;
     }
     case 0x5C:                                            /* how full the buffer is. During a burn that changes */

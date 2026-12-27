@@ -15,9 +15,7 @@ from . import (
     learn,
     mmc,
     pitdrive,
-    rank,
     report,
-    shared,
     signs,
     strategies,
     switches,
@@ -25,7 +23,7 @@ from . import (
     writer,
 )
 from .drive import INTERRUPTED, DriveError
-from .output import disc_line, duration, finish, gb, minutes, new_record, take
+from .output import disc_line, duration, finish, gb, minutes, new_record, take, times
 from .picture import COLUMNS
 from .pitburn import confirm, disc_to_write, erase
 
@@ -343,7 +341,7 @@ def cmd_strategies(args, out):
     out.hint(f"Mode: {own.mode}. The drive {strategies.MEANINGS[own.mode]}.")
     for s in rows:
         out.hint(f"  {s['number']:2}  {'on ' if s['on'] else 'off'}  {s['disc']}  {s['code']:12}  {s['x']}x, "
-                 f"used {_times(s['used'], 'time')}")
+                 f"used {times(s['used'], 'time')}")
     if not rows:
         out.hint("It has made none so far.")
     return 0
@@ -369,75 +367,3 @@ def cmd_learned(args, out):
     if not kinds:
         out.hint("Nothing yet. Test burns find out how a drive burns a kind of disc best: burnish tune")
     return 0
-
-
-# --------------------------------------------------------------------------
-# what others have found
-
-def cmd_share(args, out):
-    """Share one saved result, or say what that would be, with a link for doing it by hand."""
-    if args.send:
-        if not shared.send(args.result):
-            raise DriveError("it could not be sent now. Try again later")
-        out.event("shared", result=args.result)
-        out.hint("Thank you. Everyone has it within a day.")
-        return 0
-    link, text = shared.link_for(args.result)
-    out.event("share", url=link, text=text)
-    out.hint(f"This would be shared:\n\n{text}\n\nTo do that, open this link and submit the form there:\n{link}")
-    return 0
-
-
-def cmd_sharing(args, out):
-    """Whether every result is shared by itself, and sending those that others do not have yet."""
-    if args.what in ("on", "off"):
-        shared.turn(args.what == "on")
-    sent = shared.send_all() if args.what in ("on", "now") else 0
-    on, there = shared.settings()["on"], bool(shared.collector())
-    out.event("sharing", on=on, possible=there, sent=sent)
-    out.hint("Every result is shared, and which settings your drive has, so that everyone's first disc of a kind is "
-             "a good one. What you burned and who you are is never in it. The app sends them by itself, and here it "
-             "takes: burnish sharing now\n"
-             "To stop that: burnish sharing off" if on else
-             "Nothing is shared by itself. To have every result shared: burnish sharing on")
-    if on and not there:
-        out.hint("There is nowhere to send them yet. Look for that with: burnish database --update")
-    if sent:
-        out.say(f"Shared {_times(sent, 'result')}.")
-    return 0
-
-
-def cmd_database(args, out):
-    """What is in the shared database."""
-    fetched = (args.update or args.update_if_old) and shared.update(args.update_if_old)
-    if fetched and not args.json:
-        out.say("Fetched what others have found.")
-    data = shared.load()
-    if data:
-        data = {**data, "kinds": signs.translated(data["kinds"]), "burns": signs.translated(data["burns"])}
-    out.event("database", database=data, page=shared.PAGE, fetched=bool(fetched))
-    if args.json:
-        print(json.dumps(data, indent=2))
-        return 0
-    if not data:
-        out.hint("There is no copy of the database on this computer yet. To fetch it: burnish database --update")
-        return 0
-
-    def wanted(row):
-        return all(word.lower() in " ".join(str(v) for v in row.values()).lower() for word in args.find)
-    for title, rows, line in (
-            ("The best way to burn", data["kinds"], lambda k: f"{k['disc']} {k['code']} in {k['drive']}: "
-             f"{shared.in_short(k)}" + (f", from {_times(k['tests'], 'test burn')}" if "options" not in k else
-                                        "".join(f"\n    {o['name']}: {rank.in_words(o)}" for o in k["options"]))),
-            ("How burns came out", data["burns"], lambda b: f"{b['disc']} {b['code']} in {b['drive']} at "
-             f"{b['x'] or 0:g}x: error score {b['score']:g}, from {_times(b['burns'], 'burn')}"),
-            ("Drives", data["drives"], lambda d: f"{d['drive']}: error counts by {d['counts'] or 'no known command'}")):
-        found = [line(row) for row in rows if wanted(row)]
-        if found:
-            out.hint(f"{title}\n  " + "\n  ".join(found))
-    out.hint(f"All of it: {shared.PAGE}")
-    return 0
-
-
-def _times(count, what):
-    return f"{count} {what}{'' if count == 1 else 's'}"

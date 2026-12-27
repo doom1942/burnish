@@ -41,6 +41,7 @@ enum Tour {
             return ["no drive was found. The log says: \(model.log.map(\.text))"]
         }
         guard await wait(seconds: 20, until: { window?.isVisible ?? false }) else { return ["there is no window"] }
+        failures += await welcome(folder)
         model.show(.burn)
         await picture("0 at first", folder)
         failures += await aboutDrive(folder)
@@ -378,19 +379,40 @@ enum Tour {
         return failures
     }
 
-    /// Says yes to sharing every result. "make app-test" looks at what arrives.
+    /// When it opens for the first time, the app asks whether to sign in with GitHub. The answer is no for now.
+    static func welcome(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
+            return ["it did not ask whether to sign in"]
+        }
+        await picture("0 welcome", folder, of: sheet)
+        model.useWithoutSigningIn()
+        let isOver = await wait(seconds: 30) { window?.attachedSheet == nil && model.sharesResults == false }
+        return isOver ? [] : ["it cannot be used without signing in"]
+    }
+
+    /// Signs in, which is a yes to sharing every result. "make app-test" looks at what arrives.
     private static func sharingEverything(_ folder: URL) async -> [String] {
         let model = AppModel.shared
-        if model.sharesResults != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results without having asked"] }
-        model.mayAskAboutSharing = true
-        model.shareResults()
+        if model.account != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results although nobody has signed in"] }
+        model.askToSignIn()
         guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
-            return ["it did not ask whether to share the results"]
+            return ["there is no way to sign in"]
         }
-        await picture("8k may it share", folder, of: sheet)
-        sheet.defaultButtonCell?.performClick(nil)
+        await picture("8k sign in", folder, of: sheet)
+        model.beginSignIn()
+        guard await wait(seconds: 30, until: { if case .code? = model.signIn { return true } else { return false } }) else {
+            return ["GitHub gave no code: \(String(describing: model.signIn))"]
+        }
+        await picture("8k1 the code", folder, of: sheet)
+        guard await wait(seconds: 60, until: { if case .done? = model.signIn { return true } else { return false } }) else {
+            return ["nobody could sign in: \(String(describing: model.signIn))"]
+        }
+        await picture("8k2 signed in", folder, of: sheet)
+        model.leaveSignIn()
         guard await wait(seconds: 60, until: { model.sharing.sent.int ?? 0 > 0 }) else { return ["nothing was shared"] }
-        return model.sharesResults == true ? [] : ["it does not remember that results are shared"]
+        let isKept = model.sharesResults == true && model.account == "octocat"
+        return isKept && window?.attachedSheet == nil ? [] : ["it does not remember who has signed in"]
     }
 
     /// Moves the pointer onto the first graph, to show what it says there.

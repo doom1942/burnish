@@ -27,10 +27,17 @@ struct Menus: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Burnish") { Help.about() }
             Button("Check for Updates…") { Updates.check() }
-            if model.sharing.possible.bool {
-                Divider()
+            Divider()
+            if let account = model.account {
+                Text("Signed In as \(account)")
                 Toggle("Share Results Automatically", isOn: Binding(get: { model.sharesResults ?? false },
                                                                     set: { model.shareResults($0) }))
+                Button("Sign Out…") { model.askToSignOut() }
+            } else {
+                Button("Sign In with GitHub…") {
+                    openWindow(id: "main")
+                    model.askToSignIn()
+                }
             }
         }
         CommandGroup(replacing: .newItem) {

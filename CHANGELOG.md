@@ -3,6 +3,24 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.13.0 (27 December 2026)
+
+**Sign in with GitHub once, and your discs help everyone with a drive like yours. Or don't.**
+
+- **Burnish asks when you open it for the first time.** If you sign in, it shares every result by itself: which drive and
+  which kind of disc, how it was burned, and how it came out. If you don't, everything else works just the same, and you still
+  get what others have found. [What's shared](docs/database.md#sharing-yours)
+- **It all happens on GitHub**, without a server in between. You type in a short code there, and Burnish never sees your
+  password. All it can do with your account is write in this project. GitHub shows your name next to a result for about a
+  minute, until the database has it. There are no names in the database.
+- **Changed your mind?** You can sign in or out in the Burnish menu, and have everything deleted that you've shared.
+- **A DVD+RW is as good as a DVD-RW for getting to know your drive.** It always was, but Burnish only mentioned one of them.
+- **Burnish has burned its first real disc.** On my ASUS, a DVD-RW got an error score of 408 with the drive cold, and 307 once
+  it was warm. So on that drive, warming up pays.
+- **Your drive** now shows how warm the drive is, if it says so. I don't know of one that does, so tell me if yours is the
+  first.
+- On the command line, there are `sign-in` and `sign-out`.
+
 ## 0.12.0 (26 December 2026)
 
 **Burnish digs up the settings your drive never told you about, and learns from everyone's discs as well as your own.**

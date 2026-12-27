@@ -37,7 +37,7 @@ command=$app/Contents/Resources/bin/burnish
 mkdir -p build/tour/PitGlyph/Scans
 MACSCSI=$root/build/macscsi-fake FAKE_BLOCKS=8192 "$command" quality --out-dir build/tour/PitGlyph/Scans >/dev/null
 
-# Where the app sends results after a yes
+# A GitHub to sign in to, where the app then leaves results
 python3 tests/inbox.py 8425 build/tour/sent &
 inbox=$!
 
@@ -45,8 +45,8 @@ inbox=$!
 # have shared comes from a file
 MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
     FAKE_DISC_FILE=$root/build/tour/disc FAKE_KEPT=$root/build/tour/kept BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
-    BURNISH_DATABASE=file://$root/tests/replies/database.json BURNISH_COLLECTOR=http://127.0.0.1:8425/results \
-    "$app/Contents/MacOS/Burnish"
+    BURNISH_DATABASE=file://$root/tests/replies/database.json BURNISH_GITHUB=http://127.0.0.1:8425 \
+    BURNISH_KEYCHAIN=$root/build/tour/keychain "$app/Contents/MacOS/Burnish"
 # The one of PitGlyph, a full scan, one that was stopped, a quick one, one after the burn, and one that was cut
 # short by quitting
 test "$(find build/tour/results -name 'burnish-quality-*.json' | wc -l)" -eq 6
@@ -60,8 +60,8 @@ diff -r build/tour/files build/tour/mounted/files
 cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
-# The drive check, the test burn, the burn that was scanned and what the drive says about itself were shared. Nothing
-# else says anything to others
+# The drive check, the test burn, the burn that was scanned and what the drive says about itself were shared, but only
+# after the sign-in. Nothing else says anything to others
 grep -ho '"test": "[a-z]*"' build/tour/sent/*.json
 test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 4
 

@@ -6,7 +6,7 @@ You don't have to write any code to be a big help.
 This Drive**. It fills in the form for you, and it goes into [the disc database](docs/database.md). I want to hear about
 drives that don't work just as much as about ones that do.
 
-**Share your results.** Say yes when Burnish asks, or turn on **Share Results Automatically** in the Burnish menu.
+**Share your results.** Choose **Sign In with GitHub** in the Burnish menu, and it does the rest.
 
 **Tell me what's broken**, with **Help > Report a Problem**.
 

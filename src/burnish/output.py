@@ -97,6 +97,10 @@ def sentence(text):
     return text[0].upper() + text[1:] + "."
 
 
+def times(count, what):
+    return f"{count} {what}{'' if count == 1 else 's'}"
+
+
 def disc_line(disc):
     return f"{disc['type']}, {disc['manufacturer_code'] or 'no manufacturer code'}"
 

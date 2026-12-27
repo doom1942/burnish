@@ -133,15 +133,17 @@ for other times, and `--mb` for the size of each burn.
 ```sh
 burnish database --update                         # fetch the latest, and show it
 burnish database OPTODISC                         # only what has this in it
-burnish sharing on                                # share every result from now on. Or off
+burnish sign-in                                   # sign in with GitHub, and share every result from now on
 burnish sharing now                               # send what others don't have yet
+burnish sharing off                               # stay signed in, but share nothing. Or on
 burnish share result.json --send                  # share only this one
+burnish sign-out                                  # with --delete, what you've shared is deleted too
 ```
 
 `database` only goes online with `--update`, or with `--update-if-old`, which looks once a day at most. `burn` and `info`
-use the copy on your Mac. The command line never sends anything by itself. That takes a `sharing now`, and even that
-does nothing until you've said `sharing on`. The app has the same setting. Without `--send`, `share` just shows you what
-it would share, plus a link to a form on GitHub with that filled in.
+use the copy on your Mac. `sign-in` gives you a code to type in on GitHub, and then sends what you have. After that, the
+command line only sends something with `sharing now`. The app shares its sign-in with the command line, and sends results by
+itself. Without `--send`, `share` just shows you what it would share, plus a link to a form on GitHub with that filled in.
 
 ## Write strategies of a Plextor
 

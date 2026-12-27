@@ -73,7 +73,7 @@ on a simulated one that answers the way drives are supposed to. **R** means it h
 | Jitter | S | S | |
 | Blank discs | S | S | |
 | Copy and compare | S | S | S |
-| Erase and burn | S | S | |
+| Erase and burn | S | R | |
 | Test burns, recipes, and burns that check themselves | | S | |
 | Warming up | S | S | |
 | Settings, hidden switches, DVD region | | S | |
@@ -84,10 +84,11 @@ This is the one I have. It's a slim USB drive made by Lite-On (`1c6b:a223`, firm
 
 - Disc quality has scanned a whole DVD+R on it, and the tests check Burnish against [what it
   answers](../tests/replies).
-- The burn commands work. A script of mine that came before PitBurn used the same ones to erase and burn a
-  DVD-RW and to burn a DVD+R, which came out as a DVD-ROM. It also did a test burn on a DVD-RW, counted errors
-  on a disc that wasn't finished yet, and flipped the burn switches.
-- PitBurn and PitForge themselves haven't burned a disc on it yet. Neither has Auto.
+- Auto has erased and burned a DVD-RW on it while it got to know the drive. The error score was 408 with the
+  drive cold, and 307 once it was warm.
+- Burnish hasn't burned a DVD+R on it yet. A script of mine that came before PitBurn has, with the same commands,
+  and it came out as a DVD-ROM. The script also did a test burn on a DVD-RW, counted errors on a disc that wasn't
+  finished yet, and flipped the burn switches.
 - It doesn't take Lite-On's command for the book type.
 - [Read speed and surface](../examples/sample-transfer-report.html) worked with version 0.1.0.
 

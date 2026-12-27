@@ -445,8 +445,9 @@ final class AppModel: ObservableObject {
     @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
     @Published var database = JSON(nil)     // and what those of others have
     @Published var isFetching = false
-    @Published var sharing = JSON(nil)      // whether results are shared by themselves, and whether that is possible
-    var mayAskAboutSharing = Core.tour == nil           // once, and in the self-check only when it is time for that
+    @Published var sharing = JSON(nil)      // whether results are shared by themselves, and who is signed in
+    @Published var signIn: SignIn?          // where someone is on the way to that
+    var signInRun: Run?
     @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
         didSet {
             Core.defaults?.set(keepsUpToDate, forKey: "database")
@@ -475,6 +476,7 @@ final class AppModel: ObservableObject {
 
     func begin() {
         try? FileManager.default.removeItem(at: Self.copies)        // left over from another time
+        lookAtSharing()
         refresh()
         reloadSaved()
         reloadDiscs()
@@ -720,9 +722,10 @@ final class AppModel: ObservableObject {
     }
 
     /// Runs a command that is not a test, such as listing drives.
-    func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void, onEnd: @escaping () -> Void = {}) {
+    @discardableResult
+    func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void, onEnd: @escaping () -> Void = {}) -> Run? {
+        var mine: Run?
         do {
-            var mine: Run?
             mine = try Run(arguments, onEvent: onEvent) { [weak self] code, errors in
                 if code != 0, !errors.isEmpty { self?.say(errors) }
                 self?.side.removeAll { $0 === mine }
@@ -732,6 +735,7 @@ final class AppModel: ObservableObject {
         } catch {
             say(error.localizedDescription)
         }
+        return mine
     }
 
     // MARK: saved results

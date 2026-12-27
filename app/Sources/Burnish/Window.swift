@@ -14,6 +14,7 @@ enum Windows {
 /// nothing jumps when one gives way to the other.
 struct MainWindow: View {
     @State private var isAdvanced = AppModel.shared.isAdvanced
+    @State private var asksToSignIn = false
 
     var body: some View {
         Group {
@@ -29,6 +30,8 @@ struct MainWindow: View {
         }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .onReceive(AppModel.shared.$isAdvanced) { isAdvanced = $0 }
+        .onReceive(AppModel.shared.$signIn) { asksToSignIn = $0 != nil }
+        .sheet(isPresented: $asksToSignIn) { SignInView().environmentObject(AppModel.shared).tint(Ink.accent) }
         .background(InWindow { window in
             window.titleVisibility = .hidden
             Windows.main = window

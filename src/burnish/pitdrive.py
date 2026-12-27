@@ -127,6 +127,7 @@ def cmd_settings(args, out):
                 record, paths = tell_apart(out, drive, session, disc, args.out_dir)
             about = explore.look(session, drive)
             about["region"], about["regions"] = region_of(session), [[n, REGIONS[n]] for n in REGIONS]
+            about["temperature"] = explore.temperature(session)
             about["settings"] = [s.describe() for s in makers.settings(session, drive.vendor)]
     about["file"] = os.path.abspath(explore.keep(about))
     if about.get("region"):
@@ -156,6 +157,9 @@ def as_text(about):
         lines.append(f"Holds {about['buffer_kb']:,} KB before it has to write")
     if about.get("region"):
         lines.append(region_in_words(about["region"]))
+    if "temperature" in about:
+        warm = about["temperature"]
+        lines.append(f"It is {warm} °C warm" if warm else "It does not say how warm it is")
     if about["switches"]:
         lines += ["", "For burning, with: burnish burn --switches"]
         lines += [f"  {s['key']:15} {s['name']}{' (on)' if s['on'] else ''}. {s['text']}" for s in about["switches"]]

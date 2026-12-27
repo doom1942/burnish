@@ -27,14 +27,15 @@ don't want it to, turn off **Keep it up to date** on the same screen.
 
 ## Sharing yours
 
-> [!NOTE]
-> **Automatic sharing isn't switched on yet.** I still have to set up the place where results go. Until then, Burnish
-> doesn't ask, and **Share** on a result opens a form on GitHub that's already filled in.
+The first time you open Burnish, it asks if you want to sign in with GitHub. If you do, it shares every result
+when it's done, plus the ones you already have, and you never have to think about it again. If you don't,
+nothing goes anywhere, and everything else works just the same. Changed your mind? **Sign In with GitHub** and
+**Sign Out** are in the Burnish menu.
 
-As soon as there's something to share, Burnish asks if it may do that automatically. It asks once. If you say
-yes, it sends every result when it's done, plus the ones you already have. You don't need an account and
-there's nothing to fill in. If you say no, nothing goes anywhere, unless you press **Share** on a result.
-Changed your mind? It's **Share Results Automatically** in the Burnish menu.
+**Signing in takes a minute.** Burnish shows you a short code. You type that in on GitHub and press
+**Authorize**. Burnish never sees your password. GitHub says there that Burnish can "act on your behalf", which
+sounds like a lot, but all it can do is write in the issues of this project. You can
+[take that back](https://github.com/settings/apps/authorizations) whenever you like.
 
 | What's sent | |
 |---|---|
@@ -46,24 +47,30 @@ Changed your mind? It's **Share Results Automatically** in the Burnish menu.
 | Drive check | How the drive is connected, the version of macOS, Intel or Apple Silicon, and what works |
 | Your drive | Who made it, what it burns, how much it buffers, which settings it has, and which hidden switch turned out to be what |
 
-It never sends what you burned, the names of discs or files, your name, or the drive's serial number. Burns of
-CDs aren't shared yet.
+It never sends what you burned, the names of discs or files, or the drive's serial number. Burns of CDs aren't
+shared yet.
 
-**Nobody can tell which results are yours.** Each carries a code, so that results from the same person about
-the same kind of disc can be told from everyone else's. Your Mac makes that code from a secret it never sends,
-and a different one for every drive and every kind of disc. The flip side is that a single result can't be
-found and taken out again later.
+**Can people see that it was you?** For about a minute. Burnish leaves your results as a comment on
+[one issue](https://github.com/doom1942/burnish/issues/36), and GitHub puts your name next to it, as on any
+comment. A program takes it from there into the database and deletes it. The database has no names. Each result
+in it carries a code, so that results from the same person about the same kind of disc can be told from everyone
+else's. Your Mac makes that code from a secret, so nobody can work out from it who you are.
 
-**How it gets there.** GitHub doesn't take anything from people without an account. So your results go to
-[a small program at Cloudflare](../collector/README.md) first, and GitHub picks them up from there every hour.
-Like anything on the internet, that program gets told the address a result comes from. It counts those in
-memory for an hour so that nobody can flood it, and never writes one down.
+**Want yours deleted?** Choose **Sign Out** in the Burnish menu, then **Sign Out and Delete Them**. A few minutes
+later they're out of the database. Older versions of it are still in its history on GitHub, without your name.
+
+**Only want to share one?** Press **Share** on it and choose the form instead. That one stays on GitHub, with
+your name on it.
+
+Why sign in at all? Because GitHub doesn't take anything from people it doesn't know, and I don't want to run a
+server for this. The upside is that nobody can pretend to be a hundred people.
 
 Whatever you share is public, under the [same licence](../LICENSE) as Burnish.
 
 ## How it finds the best way
 
-A program does this every hour. I don't have to look at anything, and neither does anyone else.
+A program does this whenever something new comes in. I don't have to look at anything, and neither does anyone
+else.
 
 1. **It checks every result.** If a number in it can't be true, or there's something in it that doesn't belong
    there, out it goes.

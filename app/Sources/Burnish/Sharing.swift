@@ -26,36 +26,20 @@ extension AppModel {
     /// Whether every result is shared by itself. Nil as long as nobody has decided.
     var sharesResults: Bool? { sharing.on.exists ? sharing.on.bool : nil }
 
-    /// Sends what others do not have yet, if someone has agreed to that. If nobody has been asked yet, this does it.
-    func shareResults() {
-        quietly(["sharing", "now"]) { [weak self] event in
+    /// Finds out what someone has decided about it.
+    func lookAtSharing() { askAboutSharing([]) }
+
+    /// Sends what others do not have yet, if someone has agreed to that.
+    func shareResults() { askAboutSharing(["now"]) }
+
+    func shareResults(_ wanted: Bool) { askAboutSharing([wanted ? "on" : "off"]) }
+
+    private func askAboutSharing(_ what: [String]) {
+        quietly(["sharing"] + what) { [weak self] event in
             guard let self, event.event.string == "sharing" else { return }
             self.sharing = event
-            self.askAboutSharing()
+            self.askToSignInOnce()
         }
-    }
-
-    func shareResults(_ wanted: Bool) {
-        quietly(["sharing", wanted ? "on" : "off"]) { [weak self] event in
-            if event.event.string == "sharing" { self?.sharing = event }
-        }
-    }
-
-    /// Once, when there is something to share for the first time.
-    private func askAboutSharing() {
-        guard mayAskAboutSharing, sharing.possible.bool, sharesResults == nil, running == nil,
-              saved.contains(where: \.isWorthSharing), let window = Windows.main, window.attachedSheet == nil else { return }
-        mayAskAboutSharing = false
-        let alert = NSAlert()
-        alert.messageText = "Share your results automatically?"
-        alert.informativeText = "After each disc, Burnish then sends which drive and which kind of disc it was, how it was burned, "
-            + "and how many errors it has. It also sends the results that you have already, and which settings your drive has. So "
-            + "the next person with a drive like yours gets a good disc at the first try, and so do you.\n\nWhat you burned, your "
-            + "name and the drive’s serial number are never sent. You can change this in the Burnish menu."
-        alert.addButton(withTitle: "Share Automatically")
-        alert.addButton(withTitle: "Don’t Share")
-        alert.window.preventsApplicationTerminationWhenModal = false
-        alert.beginSheetModal(for: window) { [weak self] answer in self?.shareResults(answer == .alertFirstButtonReturn) }
     }
 
     // MARK: sharing one result
@@ -72,11 +56,11 @@ extension AppModel {
         path.replacingOccurrences(of: ".html", with: ".json", options: [.anchored, .backwards])
     }
 
-    /// Shows what would be shared, and does it after a yes. Without a collector it takes a form on GitHub.
+    /// Shows what would be shared, and does it after a yes. For someone who is not signed in, there is a form on GitHub.
     func share(_ path: String) {
         prepareToShare(path) { [weak self] event in
             guard let self else { return }
-            let alert = NSAlert(), isSent = self.sharing.possible.bool
+            let alert = NSAlert(), isSignedIn = self.account != nil
             guard let link = event.url.string.flatMap({ URL(string: $0) }) else {
                 alert.messageText = "This cannot be shared"
                 alert.informativeText = (event.message.string ?? "").sentence
@@ -84,14 +68,18 @@ extension AppModel {
                 return
             }
             alert.messageText = "Share this with everyone?"
-            alert.informativeText = (event.text.string ?? "") + "\n\n" + (isSent
-                ? "Your name is not in it. Everyone’s Burnish has it within a day."
-                : "A form on GitHub opens with this in it. Submit it there, and a program adds it to the database. It takes a "
-                    + "GitHub account, and everyone can see the form, with your name on it.")
-            alert.addButton(withTitle: isSent ? "Share" : "Open the Form")
+            alert.informativeText = (event.text.string ?? "") + "\n\n" + (isSignedIn
+                ? "Everyone’s Burnish has it within a day."
+                : "Sign in with GitHub, and Burnish shares this and every other result by itself. Or fill in a form on GitHub for just "
+                    + "this one. Everyone can see that form, with your GitHub name on it.")
+            alert.addButton(withTitle: isSignedIn ? "Share" : "Sign In…")
             alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-            if isSent { self.send(path) } else { NSWorkspace.shared.open(link) }
+            if !isSignedIn { alert.addButton(withTitle: "Open the Form") }
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: if isSignedIn { self.send(path) } else { self.askToSignIn() }
+            case .alertThirdButtonReturn: NSWorkspace.shared.open(link)
+            default: break
+            }
         }
     }
 
@@ -120,7 +108,7 @@ extension AppModel {
             if event.event.string == "database" {
                 self.database = event.database
                 if event.fetched.bool { self.goByDatabase() }
-                self.shareResults()                 // it says where they go
+                self.shareResults()                 // it says where they go, and there may be some from another time
             }
             if event.event.string == "error" {
                 if fetching == .now { self.say((event.message.string ?? "").sentence) }
@@ -185,11 +173,13 @@ struct DatabaseView: View {
             HStack(spacing: 12) {
                 Text(status).foregroundStyle(.secondary)
                 Spacer()
-                if model.sharing.possible.bool {
+                if model.account == nil {
+                    Button("Sign in to share yours…") { model.askToSignIn() }
+                } else {
                     Toggle("Share my results", isOn: Binding(get: { model.sharesResults ?? false }, set: { model.shareResults($0) }))
                         .help("Sends every result by itself: which drive and kind of disc, how it was burned, and how many errors it "
-                              + "has. It also sends which settings the drive has. What you burned, your name and the drive’s "
-                              + "serial number are never in it.")
+                              + "has. It also sends which settings the drive has. What you burned and the drive’s serial number are "
+                              + "never in it.")
                 }
                 Toggle("Keep it up to date", isOn: $model.keepsUpToDate)
                     .help("Fetches the latest from GitHub once a day while Burnish is open.")

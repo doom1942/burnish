@@ -11,7 +11,20 @@ import argparse
 import signal
 import sys
 
-from . import VERSION, burn, pitauto, pitburn, pitdrive, pitforge, pitglyph, scan, strategies, switches, warmth
+from . import (
+    VERSION,
+    burn,
+    pitauto,
+    pitburn,
+    pitdrive,
+    pitforge,
+    pitglyph,
+    pitshare,
+    scan,
+    strategies,
+    switches,
+    warmth,
+)
 from .drive import DriveError
 from .output import Output
 
@@ -267,12 +280,16 @@ def build_parser():
     c.add_argument("--json", action="store_true")
     c = command("discs", pitauto.cmd_discs, "every disc that was burned and scanned, and how good it is", device=False)
     c.add_argument("--dir", help="where the results are (default: with those of the app)")
-    c = command("share", pitforge.cmd_share, "share one saved result with everyone", device=False)
+    command("sign-in", pitshare.cmd_sign_in, "sign in with GitHub, and share every result from then on", device=False)
+    c = command("sign-out", pitshare.cmd_sign_out, "sign out of GitHub, and share nothing any more", device=False)
+    c.add_argument("--delete", action="store_true", help="also have everything deleted that was shared from this Mac")
+    c = command("share", pitshare.cmd_share, "share one saved result with everyone", device=False)
     c.add_argument("result", help="a saved test burn, warm-up test, burn or drive check")
-    c.add_argument("--send", action="store_true", help="do it, instead of showing what would be shared")
-    c = command("sharing", pitforge.cmd_sharing, "share every result by itself, or stop doing that", device=False)
+    c.add_argument("--send", action="store_true", help="do it, instead of showing what would be shared. That takes a "
+                   "sign-in")
+    c = command("sharing", pitshare.cmd_sharing, "share every result by itself, or stop doing that", device=False)
     c.add_argument("what", nargs="?", choices=("on", "off", "now"), help="turn it on or off, or send what waits now")
-    c = command("database", pitforge.cmd_database, "what everyone has found and shared", device=False)
+    c = command("database", pitshare.cmd_database, "what everyone has found and shared", device=False)
     c.add_argument("find", nargs="*", metavar="WORD", help="only what has these words in it, such as a maker's code")
     c.add_argument("--update", action="store_true", help="fetch the latest from GitHub first")
     c.add_argument("--update-if-old", action="store_true", help="the same, but at most once a day")

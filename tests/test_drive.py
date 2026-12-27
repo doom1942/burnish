@@ -13,10 +13,12 @@ import os
 import sys
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import inbox  # noqa: E402
 import test_forge  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 from test_burnish import connect  # noqa: E402
@@ -555,19 +557,29 @@ class TestSharingADrive(test_forge.Small):
         self.assertIn("template=share.yml", shared.link_for(path)[0])
         self.assertNotIn("why", json.dumps(data))
 
+    def test_how_warm_it_is(self):
+        """Only if it says so. It is not kept, because it changes all the time."""
+        def said(**env):
+            self.use(BURNISH_RESULTS=self.folder, **env)
+            return self.cli("settings")[1]
+        self.assertIn("It is 41 °C warm", said(FAKE_DEGREES=41))
+        self.assertIn("It does not say how warm it is", said(FAKE_DEGREES=255))         # which is how a drive says so
+        self.assertIn("It does not say how warm it is", said())
+        self.assertNotIn("temperature", Path(signs.files()[0]).read_text("utf-8"))
+        for wrong in (b"\x0d\0\0\x06\0\x01\x01\x02\0\x46", b"\x0e\0\0\x06\0\0\x01\x02\0\x29"):
+            self.assertIsNone(mmc.parse_temperature(wrong))
+
     def test_again_only_if_something_is_new(self):
         path = self.look()
-        with mock.patch.object(shared, "collector", lambda: "https://example.org/results"), \
-                mock.patch.object(shared, "_post", lambda _address, data: self.sent.append(data) or 202):
-            self.sent = []
-            shared.turn(True)
-            self.assertEqual((shared.waiting(), shared.send_all(), shared.send_all()), ([path], 1, 0))
-            self.look()
-            self.assertEqual(shared.waiting(), [])
-            signs.remember(DRIVE, {"a": {"is": "hypertuning", "why": "It took longer."}})
-            self.assertEqual((shared.send_all(), shared.waiting()), (1, []))
-        self.assertEqual([s["signs"] for s in self.sent], [{}, {"a": "hypertuning"}])
-        self.assertEqual(len({s["by"] for s in self.sent}), 1)
+        there = inbox.There().open(self)
+        shared.sign_in(lambda *_code: None)
+        self.assertEqual((shared.waiting(), shared.send_all(), shared.send_all()), ([path], 1, 0))
+        self.look()
+        self.assertEqual(shared.waiting(), [])
+        signs.remember(DRIVE, {"a": {"is": "hypertuning", "why": "It took longer."}})
+        self.assertEqual((shared.send_all(), shared.waiting()), (1, []))
+        self.assertEqual([s["signs"] for s in there.got], [{}, {"a": "hypertuning"}])
+        self.assertEqual(len({s["by"] for s in there.got}), 1)
 
     def test_what_is_let_in(self):
         good = shared.contents(self.look())[0]

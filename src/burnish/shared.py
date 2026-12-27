@@ -4,19 +4,21 @@
 """What people have found out about drives and discs, for everyone.
 
 There is a database on GitHub, in the branch "database" of this project. Once someone has
-agreed to it, every result goes there by itself, by way of a collector (collector/worker.js),
-because GitHub takes nothing from people without an account. A workflow fetches the results,
-checks them, and works out what all of them say together (rank.py). Burnish fetches that, and
-goes by it where someone has no results of their own yet.
+signed in with GitHub (github.py), every result goes there by itself. Burnish leaves it as a
+comment on one issue, the inbox. A workflow takes it from there within a minute, checks it,
+deletes the comment, and works out what all results say together (rank.py). Burnish fetches
+that, and goes by it where someone has no results of their own yet.
 
 What is shared is what contents() puts in: the drive, the kind of disc and what came out. It
 leaves out what was burned, the name of the disc and anything that would tell two drives of
 the same kind apart. "by" says which results came from the same person, so that nobody counts
-for too much. It is made from a secret that never leaves this Mac, and is another one for each
-drive and kind of disc, so nobody can tell from it what else someone has shared.
+for too much. It is made from a secret that stays on this Mac, and is another one for each
+drive and kind of disc, so nobody can tell from the database who someone is, or what else they
+have shared.
 """
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import math
@@ -28,18 +30,20 @@ import subprocess
 import time
 import urllib.parse
 
-from . import VERSION, explore, learn, mmc, rank, report, signs, switches, warmth, writer
+from . import VERSION, explore, github, learn, mmc, rank, report, signs, switches, warmth, writer
 from .drive import DriveError
 
 FORMAT = 1
-HOME = "https://github.com/doom1942/burnish"
+HOME = f"{github.WEB}/{github.PROJECT}"
 PAGE = HOME + "/tree/database"
 ADDRESS = HOME + "/raw/database/burnish.json"
 LONGEST = 7500              # characters in a link. GitHub takes about 8,000
 EVERY = 20 * 3600           # seconds between two looks for something new
 MOST = 5_000_000            # bytes. The database would have to be split up long before that
+INBOX = 36                  # the issue where results are left, unless the database names another one
 MOST_SENT = 3000            # names of results to remember
 AT_ONCE = 30                # results that are sent in one go
+ROOM = 60_000               # characters of results in one comment. GitHub takes 65,536
 SMALLEST = 10_000           # sectors of a burn that says something about a disc
 FASTEST = 40                # x. No DVD writer is faster
 DISCS = {"CD-R", "CD-RW", "DVD-R", "DVD-RW", "DVD-R DL", "DVD+R", "DVD+RW", "DVD+R DL"}
@@ -152,8 +156,8 @@ def contents(path):
 
 
 def link_for(path):
-    """A link to the form on GitHub with this result filled in, and what is in it. For someone who does not want to
-    share everything by itself."""
+    """A link to the form on GitHub with this result filled in, and what is in it. For someone who does not want
+    Burnish to sign in."""
     data, text = contents(path)
     name = next((said for kind, said, _pick in KINDS.values() if kind == data["test"]), "settings")
     disc = f" of {data['disc']} {data['code'] or ''}".rstrip() + " in" if "disc" in data and data["test"] != "check" \
@@ -174,11 +178,12 @@ def _settings_file():
 
 
 def settings():
-    """{"on": whether results are shared, None as long as nobody has decided; "secret"; "sent": names of results}."""
+    """{"on": whether results are shared, None as long as nobody has decided; "account": who is signed in, or None;
+    "secret"; "sent": names of results}."""
     found = {}
     with contextlib.suppress(OSError, ValueError), open(_settings_file(), encoding="utf-8") as f:
         found = json.load(f)
-    return {"on": None, "secret": "", "sent": [], **(found if isinstance(found, dict) else {})}
+    return {"on": None, "account": None, "secret": "", "sent": [], **(found if isinstance(found, dict) else {})}
 
 
 def _keep(changed):
@@ -189,53 +194,129 @@ def _keep(changed):
     os.replace(part, _settings_file())
 
 
+def state():
+    """What someone has decided, as {"on", "account"}. "on" is None as long as nobody has. A yes does not count if
+    nobody is signed in, because nothing comes of it."""
+    now = settings()
+    return {"on": now["on"] if now["account"] or now["on"] is False else None, "account": now["account"]}
+
+
 def turn(on):
     """Share every result from now on, or no longer."""
+    if on and not settings()["account"]:
+        raise DriveError("sign in with GitHub first: burnish sign-in")
     _keep({**settings(), "on": bool(on)})
 
 
-def collector():
-    """Where results are sent, or None as long as there is no such place. The database says so."""
-    address = os.environ.get("BURNISH_COLLECTOR") or (load() or {}).get("collector")
-    return address if isinstance(address, str) and re.match(r"https://|http://127\.0\.0\.1:", address) else None
+def sign_in(show):
+    """Have someone sign in with GitHub. That is a yes to sharing. `show` is for github.sign_in(). Returns the name of
+    the account."""
+    account = github.sign_in(show)
+    _keep({**settings(), "account": account, "on": True})
+    return account
 
 
-def _signed(data, secret):
-    """With something that tells results of the same person apart from those of others."""
+def sign_out(delete=False):
+    """Share nothing any more, and forget who was signed in. With `delete`, everything that was shared from this Mac is
+    taken out of the database again."""
+    if delete and settings()["secret"]:
+        with _alone(), _noticing():
+            github.comment(inbox(), _letter("Please delete everything that I have shared.",
+                                            {"take_back": settings()["secret"]}))
+            _keep({**settings(), "secret": "", "sent": []})
+    github.sign_out()
+    _keep({**settings(), "account": None, "on": False})
+
+
+def inbox():
+    """The number of the issue where results are left."""
+    number = (load() or {}).get("inbox")
+    return number if isinstance(number, int) and number > 0 else INBOX
+
+
+def mark(secret, data):
+    """Something that tells results of the same person apart from those of others."""
     kind = (data["disc"], str(data["code"])) if data["test"] in ("disc", "tune") else (data["test"],)
     about = "|".join([secret, data["drive"], *kind])
-    return {"by": hashlib.sha256(about.encode("utf-8")).hexdigest()[:16], **data}
+    return hashlib.sha256(about.encode("utf-8")).hexdigest()[:16]
 
 
-def _post(address, data):
-    """Send it. Returns what the collector answers, as a number of HTTP, or 0 if it cannot be reached."""
-    only = "=http" if address.startswith("http:") else "=https"
-    try:
-        done = subprocess.run(["curl", "--silent", "--max-time", "30", "--proto", only, "--output", os.devnull,
-                               "--write-out", "%{http_code}", "--header", "Content-Type: application/json",
-                               "--data-binary", "@-", "--", address],
-                              input=json.dumps(data, separators=(",", ":")).encode("utf-8"), capture_output=True,
-                              timeout=60)
-        return int(done.stdout or 0)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return 0
-
-
-def send(path):
-    """Share one result. Returns whether it is settled, which it also is if nobody wants it."""
-    address = collector()
-    if not address:
-        raise DriveError("there is nowhere to send results yet")
+def _secret():
     mine = settings()
     if not mine["secret"]:
         mine["secret"] = secrets.token_hex(16)
         _keep(mine)
-    data, _text = contents(path)
-    answer = _post(address, _signed(data, mine["secret"]))
-    settled = 200 <= answer < 300 or answer in (400, 413)
-    if settled:
-        _settle(path)
-    return settled
+    return mine["secret"]
+
+
+def _short(data):
+    return json.dumps(data, separators=(",", ":"))
+
+
+def _letter(said, data):
+    """A comment: what is in it for people, and then the same for the program that takes it in."""
+    return f"{said}\n\n### Data\n\n```json\n{_short(data)}\n```\n"
+
+
+@contextlib.contextmanager
+def _alone():
+    """Only one at a time, or some results would go out twice."""
+    os.makedirs(learn.folder(), exist_ok=True)
+    with open(os.path.join(learn.folder(), "sharing.lock"), "w", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def _noticing():
+    """Remember it if GitHub does not know someone any more."""
+    try:
+        yield
+    except github.SignedOut:
+        _keep({**settings(), "account": None})
+        raise
+
+
+def _packed(paths):
+    """These results in as few comments as they fit in, as lists of (path, data, text)."""
+    found, room = [], 0
+    for path in paths:
+        try:
+            data, text = contents(path)
+        except (DriveError, OSError, ValueError, LookupError, TypeError):
+            with contextlib.suppress(OSError):
+                if time.time() - os.path.getmtime(path) > 3600:     # it is nothing for others, and that will not change
+                    _settle([path])
+            continue
+        data = {"by": mark(_secret(), data), **data}
+        size = len(text) + len(_short(data)) + 10
+        if not found or size > room:
+            found.append([])
+            room = ROOM
+        found[-1].append((path, data, text))
+        room -= size
+    return found
+
+
+def _leave(results):
+    """Put them into the inbox. They are settled then, which they also are if GitHub can never take them."""
+    said = "\n\n".join(text for _path, _data, text in results)
+    paths = [path for path, _data, _text in results]
+    try:
+        with _noticing():
+            github.comment(inbox(), _letter(said, [data for _path, data, _text in results]))
+    except github.Refused as e:
+        if e.never:
+            _settle(paths)
+        raise
+    _settle(paths)
+
+
+def send(path):
+    """Share this one result, whatever is decided about the others."""
+    data, text = contents(path)
+    with _alone():
+        _leave([(path, {"by": mark(_secret(), data), **data}, text)])
 
 
 def _called(path):
@@ -244,14 +325,14 @@ def _called(path):
         return os.path.basename(path)
     with contextlib.suppress(OSError, ValueError, LookupError, TypeError, DriveError):
         data = {k: v for k, v in _of_drive(path)[0].items() if k not in ("date", "burnish")}
-        mark = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
-        return f"{os.path.basename(path)}#{mark}"
+        digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+        return f"{os.path.basename(path)}#{digest}"
     return None
 
 
-def _settle(path):
+def _settle(paths):
     now = settings()
-    _keep({**now, "sent": [*now["sent"], _called(path)][-MOST_SENT:]})
+    _keep({**now, "sent": [*now["sent"], *map(_called, paths)][-MOST_SENT:]})
 
 
 def waiting():
@@ -267,17 +348,20 @@ def waiting():
 
 def send_all():
     """Share everything that others do not have yet, if someone has agreed to that. Returns how many it were."""
-    if not settings()["on"] or not collector():
+    if not state()["on"]:
         return 0
     count = 0
-    for path in waiting()[-AT_ONCE:]:
-        try:
-            if not send(path):
-                break                           # it cannot be reached, so the rest has to wait too
-            count += 1
-        except (DriveError, OSError, ValueError, LookupError, TypeError):
-            if time.time() - os.path.getmtime(path) > 3600:     # it is nothing for others, and that will not change
-                _settle(path)
+    with _alone():
+        for results in _packed(waiting()[-AT_ONCE:]):
+            try:
+                _leave(results)
+            except github.Refused as e:
+                if not e.never:
+                    break
+            except DriveError:                  # it cannot be reached, so the rest has to wait too
+                break
+            else:
+                count += len(results)
     return count
 
 
@@ -535,9 +619,9 @@ def _what_it_is(said):
             "not_known": [explore.in_words(s) for s in explore.not_known(pages, switches.named(has))]}
 
 
-def combine(reports, older=None, collector_at=None):
+def combine(reports, older=None, left_at=None):
     """The database: what these results say together. They have all been checked. `older` is what rank.counted() made
-    of discs that are not kept any more, for each (drive, disc, code)."""
+    of discs that are not kept any more, for each (drive, disc, code). `left_at` is the number of the inbox."""
     by_test = {name: [r for r in reports if r["test"] == name] for name in RULES}
     kinds, burns, older = [], [], older or {}
     for about, said in _grouped([r for name in ("tune", "disc", "burn") for r in by_test[name] if r["code"]],
@@ -563,7 +647,7 @@ def combine(reports, older=None, collector_at=None):
             **(_what_it_is(asked) if asked else {})})
     count = len(reports) + sum(old["used"] for ways in older.values() for old in ways)
     return {"format": FORMAT, "results": count, "kinds": kinds, "burns": burns, "drives": drives,
-            **({"collector": collector_at} if collector_at else {})}
+            **({"inbox": left_at} if left_at else {})}
 
 
 def in_short(kind):

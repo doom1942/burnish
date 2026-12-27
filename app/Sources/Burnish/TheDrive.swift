@@ -231,6 +231,7 @@ struct DriveView: View {
         return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 7) {
             fact("Burns", about.burns.array.compactMap(\.string).listed)
             if let buffer = about.buffer_kb.int { fact("Buffer", "\(buffer.formatted()) KB") }
+            if let told = temperature { fact("Temperature", told) }
             region
         }
         .textSelection(.enabled)
@@ -241,6 +242,13 @@ struct DriveView: View {
         let firmware = (about.drive.string ?? "").split(separator: " ").last.map(String.init) ?? ""
         let maker = about.made_by.string.map { "made by \($0)" }
         return ["Firmware \(firmware)", maker, about.connection.string].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// No DVD drive is known that says it. But people ask, so this says that theirs does not either.
+    private var temperature: String? {
+        let told = model.aboutWhenFree
+        guard told.region.exists else { return nil }        // it was not asked everything
+        return told.temperature.int.map { "\($0) °C" } ?? "It doesn’t say."
     }
 
     private func fact(_ name: String, _ text: String) -> some View {

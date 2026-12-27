@@ -79,17 +79,17 @@ If the drive can't be opened, `info` falls back to `dvd+rw-mediainfo` if you hav
 | `src/burnish/learn.py` | What earlier burns say about the best way to burn a kind of disc |
 | `src/burnish/auto.py` | The rules of Auto: which speed is next, what came of it, and what to do with the disc in the drive |
 | `src/burnish/shared.py` | The shared database: what goes in, what's let in, and going by it |
+| `src/burnish/github.py` | Signs in with GitHub, keeps the key, and writes a comment |
 | `src/burnish/rank.py` | Which way to burn a kind of disc is best, out of everyone's discs |
 | `src/burnish/picture.py` | Turns readings into something a chart can show, while they come in |
 | `src/burnish/report.py` | Judges, saves and loads results |
 | `src/burnish/pages.py` | Draws the web pages |
 | `src/burnish/output.py` | Text for people or events for programs, and the steps that commands share |
-| `src/burnish/pitauto.py`, `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py`, `src/burnish/pitdrive.py` | The commands |
+| `src/burnish/pitauto.py`, `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py`, `src/burnish/pitdrive.py`, `src/burnish/pitshare.py` | The commands |
 | `src/burnish/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image that people download |
 | `.github/database.py` | Adds what people share to the database. A workflow runs it |
-| `collector/` | Holds what people share until that has fetched it. Runs on Cloudflare |
 
 ### The app
 
@@ -108,8 +108,8 @@ Anything left from PitGlyph and Pit Tools, as the app used to be called, moves t
 
 `make app-test` starts the app twice with `BURNISH_TOUR` set. The first time, it runs every tool on the simulated drive. It
 stops one halfway, erases, burns, compares and copies a disc, does a test burn and a warm-up test, changes a setting of the
-drive, closes a disc, burns files on two more, and opens a saved result. Afterwards macOS mounts an image that it made, to see
-that all the files are in there. The second time, it goes through the simple view: it gets to know the drive with a DVD-RW,
+drive, closes a disc, burns files on two more, signs in to a made-up GitHub, and opens a saved result. Afterwards macOS mounts an
+image that it made, to see that all the files are in there. The second time, it goes through the simple view: it gets to know the drive with a DVD-RW,
 finds HyperTuning, burns two DVD+Rs, and presses the buttons a person would press. In between it keeps going over to the
 advanced view and back. It takes a picture of everything, and fails if anything went wrong.
 
@@ -449,16 +449,24 @@ itself as well, the speed that the checks allow is the limit.
 
 ## The shared database
 
-[database.md](database.md) says what it's for. `shared.contents()` picks what's shared of a saved result, mostly as short lists of
-numbers. Once somebody has said yes, `shared.send_all()` posts every result to the collector with `curl`, and remembers its name in
-`sharing.json`, next to the results. What a drive says about itself goes along when there's something new in it. The database says where
-the collector is. If it doesn't, `shared.link_for()` puts a result in a link to the form `ISSUE_TEMPLATE/share.yml`. GitHub allows
+[database.md](database.md) says what it's for. GitHub only takes something from people it knows, so `github.py` signs them in. It uses
+[the way for programs that can't keep a secret](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app):
+GitHub hands out a code, the person types that in on GitHub's website, and `github.py` keeps asking until there's a key. The "GitHub
+App" behind it belongs to me. It's installed in this project only, and may do nothing but write in its issues, so that's all a key is
+good for. The client ID in `github.py` isn't a secret, and there is no other. A key lasts eight hours and comes with the means to get the
+next one. Both are in the Keychain, put there by Apple's `security`, so that a new version of the app can still read them. Neither ever
+shows up in the arguments of a program.
+
+`shared.contents()` picks what's shared of a saved result, mostly as short lists of numbers. `shared.send_all()` puts everything that
+others don't have yet into one comment on the inbox, which is [an issue](https://github.com/doom1942/burnish/issues/36), and remembers
+the names of those results in `sharing.json`, next to them. What a drive says about itself goes along when there's something new in it.
+For people who'd rather not sign in, `shared.link_for()` puts one result in a link to the form `ISSUE_TEMPLATE/share.yml`. GitHub allows
 about 8,000 letters for that.
 
-[The collector](../collector/README.md) only holds results. Every hour, and whenever somebody sends a form, the workflow
-`database.yml` runs `.github/database.py`, which
+Whenever there's a new comment on the inbox, or somebody sends a form, the workflow `database.yml` runs `.github/database.py`, which
 
-1. fetches what the collector holds, and reads every open issue with the label "shared result",
+1. reads the comments that Burnish has left on the open issue with the label "inbox", and every open issue with the label "shared
+   result",
 2. lets in what `shared.problem_with()` has nothing against. That only knows a fixed set of fields and what each may hold, because
    anyone on the internet can send something. The text never becomes part of a command, and only its letters and digits become part of
    a file name,
@@ -466,10 +474,16 @@ about 8,000 letters for that.
    `reports/<number of the issue>.json` if it came from a form. A file keeps the latest 250 results, and at most 60 of one person. Of
    older ones, `rank.counted()` only keeps how often each way was used and what came of it,
 4. makes `burnish.json` and the tables in `README.md` anew from all of them, with `shared.combine()`,
-5. has the collector delete what's in the branch now, and answers and closes the forms. If it doesn't let one in, it says why.
+5. deletes the comments, now that what they said is in the branch, and answers and closes the forms. If it doesn't let one in, it says
+   why.
 
-`state.json` has the number of the last result that was fetched, so if something goes wrong halfway, nothing gets lost and nothing gets
-taken twice. An issue with the label "withdrawn" is taken out. Nothing in the branch is ever run.
+If something goes wrong halfway, the comments are still there for the next run, and nothing gets in twice.
+
+Each result comes with a code, `by`, that `shared.mark()` makes from a secret on that Mac, the drive and the kind of disc. The workflow
+mixes it with the number of the account before it keeps it. So nobody can work out the account from it, or send something in somebody
+else's name. If someone wants their results deleted, Burnish sends that secret, and the workflow can tell which ones are theirs.
+
+An issue with the label "withdrawn" is taken out. Nothing in the branch is ever run.
 
 ### Which way is best
 
@@ -492,7 +506,7 @@ On made-up discs, the way that ends up first leaves 1 to 3% more errors on avera
 
 ### What's in it
 
-`burnish.json` has `format`, `results`, `updated`, `collector`, where to send results, and three lists:
+`burnish.json` has `format`, `results`, `updated`, `inbox`, the number of the issue for new ones, and three lists:
 
 | List | One for each | Holds |
 |---|---|---|
@@ -574,7 +588,9 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `strategies` | `strategies` | `mode`, `modes` with what each means, `on_request`, whether the drive makes one when it is asked, `strategies`, and those that are `new` |
 | `share` | `share` | `url` of the form, and `text`, what is in it |
 | `shared` | `share --send` | `result`, the file that was sent |
-| `sharing` | `sharing` | `on`, whether results are shared, or `null` if nobody has decided, `possible`, whether there is a collector, and how many were `sent` just now |
+| `code` | `sign-in` waits for someone to type it in | `code`, the `page` on GitHub for that, and for how many `seconds` it's good |
+| `signed_in` | `sign-in` has worked | `account`, its name |
+| `sharing` | `sharing`, `sign-in`, `sign-out` | `on`, whether results are shared, or `null` if nobody has decided, `account`, who is signed in, and how many were `sent` just now |
 | `database` | `database` | `database`, the same as burnish.json, `page` on GitHub, and whether it was `fetched` just now |
 | `erased`, `closed` | `erase` or `close` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |

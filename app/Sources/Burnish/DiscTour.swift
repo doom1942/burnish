@@ -15,7 +15,8 @@ enum DiscTour {
         guard let image = ProcessInfo.processInfo.environment["BURNISH_TOUR_IMAGE"].map({ URL(fileURLWithPath: $0) }) else {
             return ["there is no image to burn"]
         }
-        var failures = await see("Get to know your drive")
+        var failures = await Tour.welcome(folder)
+        failures += await see("Get to know your drive")
         await Tour.picture("1 a drive that Burnish does not know", folder)
         failures += press("Start")
         _ = await Tour.wait(seconds: 180) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }

@@ -143,6 +143,7 @@ def write_parameters(simulate=False, cd=False, protect=True, in_steps=False):
 # commands: a maker's own settings. switches.py knows what they are
 
 EVERY_PAGE = 0x3F           # instead of the number of one
+TEMPERATURE = 0x0D          # and the page of a log, which was made for hard disks
 OWN_FEATURES = 0xFF00       # from here on, the features are up to the maker
 
 
@@ -153,6 +154,11 @@ def mode_sense(page, changeable=False, alloc=252):
 
 def mode_select(page, body):
     return _mode_select(bytes([page, len(body)]) + body)
+
+
+def log_sense(page, alloc=252):
+    """LOG SENSE, for something that the drive keeps count of, as it is now."""
+    return bytes([0x4D, 0, 0x40 | page, 0, 0, 0, 0]) + alloc.to_bytes(2, "big") + b"\0"
 
 
 def report_region():
@@ -334,6 +340,14 @@ def parse_region(data):
     allowed = [n + 1 for n in range(8) if not data[5] >> n & 1]
     return {"region": allowed[0] if data[4] >> 6 and len(allowed) == 1 else None, "left": data[4] & 7,
             "enforced": data[6] != 0}
+
+
+def parse_temperature(data):
+    """How warm a drive is, in degrees Celsius, or None if it does not know either."""
+    _need(data, 10, "LOG SENSE")
+    if data[0] & 0x3F != TEMPERATURE or data[4:6] != b"\0\0" or data[7] < 2 or data[9] in (0, 0xFF):
+        return None
+    return data[9]
 
 
 def parse_track_information(data):
