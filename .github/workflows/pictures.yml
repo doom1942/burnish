@@ -1,7 +1,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-# Temporary: what the real GitHub and a real Keychain say to signing in. This branch is deleted afterwards.
+# Temporary: pictures for the documents. This branch is deleted afterwards.
 name: pictures
 on:
   push:
@@ -9,11 +9,30 @@ on:
 permissions:
   contents: read
 jobs:
-  signing-in:
+  pictures:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: /usr/bin/python3 tmp-check/signing_in.py
+      - run: make && make build/macscsi-fake
+      - run: set -o pipefail; make app 2>&1 | tail -20
+      - run: |
+          root=$PWD
+          mkdir -p build/tour-disc/files
+          film="build/tour-disc/Holiday film.iso"
+          for n in 1 2 3 4; do head -c 155000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
+          hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
+          time (MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns,smart \
+            FAKE_SIGNS=hos FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc \
+            BURNISH_TOUR_OF=disc BURNISH_TOUR_IMAGE="$root/$film" BURNISH_DATABASE=file://$root/tests/replies/database.json \
+            "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -20) || true
+      - if: always()
+        run: |
+          ls -la build/tour-disc/*.png
+          for f in build/tour-disc/*your\ drive*.png build/tour-disc/*finding\ out*.png build/tour-disc/*ready*.png; do
+            [ -e "$f" ] || continue
+            sips -g pixelWidth -g pixelHeight "$f"
+            echo "PICTURE $(basename "$f")"; base64 -b 4000 -i "$f"; echo "END"
+          done
