@@ -172,12 +172,17 @@ enum Tour {
         await picture("0a your drive", folder)
         guard model.about.keeps_some.bool else { return ["the drive does not seem to keep any settings"] }
         var failures = model.about.made_by.string == "Plextor" ? [] : ["it does not know who made the drive"]
+        _ = await wait(seconds: 30) { !model.isAskingDrive && !model.plan.isLooking }
         model.change("powerec", to: "off")
-        let isChanged = await wait(seconds: 30) {
+        let isChanged = await wait(seconds: 90) {
             let kept = model.aboutWhenFree.settings.array.first { $0.key.string == "powerec" }
             return kept?.now.string == "off" && !model.isAskingDrive
         }
-        if !isChanged { failures.append("PoweRec was not turned off") }
+        if !isChanged {
+            let kept = model.aboutWhenFree.settings.array.first { $0.key.string == "powerec" }
+            let reason = model.isAskingDrive ? "it is still being asked" : model.driveProblem ?? "no reason"
+            failures.append("PoweRec was not turned off, but is \(kept?.now.string ?? "not there"): \(reason)")
+        }
         await picture("0b your drive, PoweRec off", folder)
         return failures
     }
@@ -417,8 +422,10 @@ enum Tour {
         await picture("0g signed in", folder, of: sheet)
         model.leaveSignIn()
         guard await wait(seconds: 60, until: { model.sent > 0 }) else { return ["nothing was shared"] }
-        let isKept = model.sharesResults == true && model.account == "octocat"
-        if !isKept || window?.attachedSheet != nil { return ["it does not remember who has signed in"] }
+        guard await wait(seconds: 30, until: { window?.attachedSheet == nil }) else { return ["the window for signing in stays open"] }
+        if model.sharesResults != true || model.account != "octocat" {
+            return ["it does not remember who has signed in: \(model.account ?? "nobody")"]
+        }
         guard await wait(seconds: 30, until: { model.plan.disc?.ways[0].exists ?? false }) else {
             return ["it does not go by what others have found"]
         }

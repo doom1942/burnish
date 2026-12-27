@@ -156,8 +156,8 @@ def _can(disc, way):
 
 
 def _of_others(kind):
-    """The same without what someone's own discs say, or None if nobody else has sent anything. In a large crowd nobody
-    is told apart, because one person makes no difference there."""
+    """The same without what someone's own discs say, or None if nobody else has tried the best way. In a large crowd
+    nobody is told apart, because one person makes no difference there."""
     me = person(settings()["id"], kind["drive"], kind["disc"], kind["code"])
     if kind.get("who") == [me]:
         return None
@@ -167,7 +167,7 @@ def _of_others(kind):
             scores = [float(score) for who, score in way["each"] if who != me]
             way = {**way, "each": scores, "tried": len(scores), "agree": rank.agreeing(scores)}
         ways.append(way)
-    return {**kind, "options": ways}
+    return {**kind, "options": ways} if not ways or ways[0].get("tried", 1) else None
 
 
 def found(drive_name, disc):

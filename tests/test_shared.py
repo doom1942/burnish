@@ -565,6 +565,8 @@ class TestCrowd(WithDisc):
         self.there(self.mine(), self.mine(seed=1))
         self.assertIsNone(self.found())
         self.assertEqual(crowd.ways(DRIVE, self.live), [])
+        self.there(self.mine(), made(by="aaa", seed=1, parts=((0, 2),), score=90))
+        self.assertIsNone(self.found(), "nobody else has tried the best way")
         self.there(self.mine(), made(by="aaa", seed=1, score=70))
         found = self.found()
         (score,) = found["options"][0]["each"]
