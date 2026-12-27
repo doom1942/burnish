@@ -622,7 +622,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `stripe` | a test burn begins with the next stripe | `n`, `count` and `way`, which is a number in `ways` of the record |
 | `counted` | it has counted the errors in one | `stripe`: where it is, how it was burned and what was found |
 | `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share`. Auto adds `next_x`, the speed that comes now, and whether it is only a try, as `new` and `next_new` |
-| `trial` | it burns the start of the disc once more, to see what the switches do | `n`, `count`, which can still grow, the `switches` that are on, and the same in words as `text` |
+| `trial` | it burns the start of the disc once more, to see what the switches do | `n`, `count`, which can still grow, the `switches` that are on, the same in words as `text`, and `about`, what the hidden ones probably are |
 | `burned` | the errors of one burn are counted, of those or of a warm-up test | `n`, and `result`: the `switches` that were on or what came before it, and the score in each place. `n` is `null` for one that was there already |
 | `trials` | all of those are done | `effects`, what each switch does in words, with the `ratio` of the errors and whether that's `sure`, those to have `on` from now on, and `text` |
 | `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |

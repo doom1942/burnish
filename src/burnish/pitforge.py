@@ -233,8 +233,7 @@ def try_switches(out, drive, session, disc, first=None, size=None):
     such a burn with nothing on, if there was one just before. Returns what to keep of it, or None if it was too little
     to say anything, the switches to have on from now on, and the disc as it is then."""
     theirs, source = switches.Switches(session), forge.test_data()
-    kbps, x = burn.pick_speed(disc, 0)
-    tried = {"x": x, "kbps": kbps, "sectors": trials.size_for(disc, size), "burns": [], "notes": []}
+    tried = {"x": None, "kbps": None, "sectors": trials.size_for(disc, size), "burns": [], "notes": []}
     todo = trials.order(theirs.available)
     if first:
         tried["burns"].append({"switches": [], **first})
@@ -245,14 +244,19 @@ def try_switches(out, drive, session, disc, first=None, size=None):
         while todo:
             bits = todo.pop(0)
             on, keys = switches.in_words(bits), switches.keys(bits)
-            out.event("trial", n=made, count=count, switches=keys, text=on)
+            out.event("trial", n=made, count=count, switches=keys, text=on, about=switches.probably(out.names or {}))
             try:
                 if writer.target(disc)["erases_first"]:
                     disc = erase(out, session, False)
+                if not tried["x"]:                  # it can offer others for a disc with something on it
+                    tried["kbps"], tried["x"] = burn.pick_speed(disc, 0)
+                    if not tried["x"]:
+                        raise Useless("the drive does not list its write speeds for this disc, so there is nothing to "
+                                      "compare")
                 theirs.set(bits)
                 writer.look_afresh(session)         # so that it takes in the disc with them on
                 theirs.keep(bits)
-                burned, disc = burn_once(out, drive, session, disc, tried["sectors"], source, kbps,
+                burned, disc = burn_once(out, drive, session, disc, tried["sectors"], source, tried["kbps"],
                                          f"burn {made + 1} of {count}")
                 if theirs.read() != bits:
                     raise DriveError("the drive changed its switches by itself")

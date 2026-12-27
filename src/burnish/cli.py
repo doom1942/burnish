@@ -164,8 +164,8 @@ def build_parser():
     c.add_argument("--eject", action="store_true", help="open the drive when it is all done")
     c.add_argument("--no-warm-up", dest="warm_up", action="store_const", const=0, help="start right away")
     c.add_argument("--switches", type=_switches, default=(), metavar="LIST",
-                   help="burn switches of the drive to always have on, such as hypertuning. By itself it only tries "
-                        "that one, and keeps it if it helps")
+                   help="burn switches of the drive to always have on, such as hypertuning. By itself it has on what "
+                        "has helped so far")
     c.add_argument("--without", type=_switches, default=(), metavar="LIST", help="those that it must not even try")
     c.add_argument("--warm-up-minutes", dest="warm_up", type=float, metavar="N",
                    help=f"warm the drive up for this long first (default: {warmth.MINUTES}, unless it is still warm or "
@@ -200,6 +200,8 @@ def build_parser():
                    help="do not, whatever a test has shown")
     c.add_argument("--switches", type=_switches, default=(), metavar="LIST",
                    help="switches of the drive to have on: " + ",".join(s.key for s in switches.SWITCHES))
+    c.add_argument("--without", type=_switches, default=(), metavar="LIST",
+                   help="those to leave off, even if --speed best would have them on")
     c.add_argument("--book-type", choices=("rom", "own"),
                    help="have a DVD+R call itself a DVD-ROM, or what it is (default: up to the drive)")
     c.add_argument("--layer-break", type=int, help="sectors on the first layer of a DVD+R DL (default: half)")

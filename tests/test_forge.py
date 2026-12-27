@@ -754,6 +754,14 @@ class TestBestSpeed(Small):
         with connect() as session:
             self.assertEqual(switches.Switches(session).now, 0)
 
+    def test_leaving_a_switch_off(self):
+        """The best known way has it on, but somebody does not want it."""
+        self.know(4, ["a"])
+        self.put_in("dvd+r", FAKE_LASER="a")
+        self.assertEqual(self.burn("--speed", "best", "--without", "a", "--after", "none")[0], 0)
+        record = self.result("burn")
+        self.assertEqual((record["settings"], record["speed"]["requested_x"]), ([], 4.0))
+
     def test_switches_that_are_not_there(self):
         self.put_in("dvd+r", FAKE_MAKER="benq")
         code, _out, err = self.burn("--switches", "a")

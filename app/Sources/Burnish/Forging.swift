@@ -109,7 +109,7 @@ struct TestBurnView: View {
             if !ways.isEmpty {
                 TestBurnGraphs(shown: shown)
             } else if !shown.burned.isEmpty {
-                TrialsPlot(burns: shown.burned, names: model.switchNames)
+                TrialsPlot(burns: shown.burned, names: model.switchTitles)
                 Spacer(minLength: 0)
             } else if shown.tries.isEmpty {
                 Introduction()
@@ -248,7 +248,7 @@ struct TestBurnGraphs: View {
         if shown.record.learned.best.recipe.exists {
             RecipeStrip(parts: shown.record.learned.best.recipe.array, ways: plain, sectors: shown.end).frame(height: 82)
         }
-        if shown.record.trials.exists { TrialsPlot(burns: shown.record.trials.burns.array, names: model.switchNames) }
+        if shown.record.trials.exists { TrialsPlot(burns: shown.record.trials.burns.array, names: model.switchTitles) }
     }
 
     /// The stripes that were burned in one way.

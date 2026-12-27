@@ -779,6 +779,15 @@ class TestSetUp(Discs):
         self.assertEqual(self.paths(".json"), [])
         with connect() as session:
             self.assertEqual(switches.Switches(session).now, 0)
+        # What the switches do is known by now, so that is not lost
+        self.new_disc("dvd", FAKE_LASER="1,smart")
+        with mock.patch.object(forge.Test, "burn", side_effect=KeyboardInterrupt):
+            self.set_up()
+        record = self.result("tune")
+        self.assertEqual((record["stripes"], record["trials"]["on"]), ([], ["smartburn-off"]))
+        self.assertEqual(record["learned"]["best"]["name"], "6x with SmartBurn off")
+        self.assertIn("Partial test", self.saved_page("tune"))
+        self.assertEqual(self.events("info")[1][-1]["known"]["best"]["switches"], ["smartburn-off"])
 
     def test_what_it_would_do(self):
         self.put_in("dvd")

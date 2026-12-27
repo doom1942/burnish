@@ -22,7 +22,9 @@ enum DiscTour {
         _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.trial.n.int ?? 0) > 3 || model.running == nil }
         await Tour.picture("1a trying its settings", folder, wait: 0.2)
         await advanced("1b trying its settings, advanced", folder)
-        if !model.page.note.contains("SmartBurn off") { failures.append("it does not say which settings it tries: \(model.page.note)") }
+        if !model.page.note.hasPrefix("Burn ") || !model.page.note.contains("Switch A is probably HyperTuning") {
+            failures.append("it does not say which settings it tries: \(model.page.note)")
+        }
         _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
         await Tour.picture("2 getting to know it", folder, wait: 0.2)
         await advanced("2a getting to know it, advanced", folder)
@@ -37,13 +39,12 @@ enum DiscTour {
         }
         failures += press("Eject")
 
+        // The disc that it has got to know the drive with is empty too, so it takes a moment until this is about the next one
+        if !(await Tour.wait(seconds: 60) { model.page.rows.contains { $0.name.hasPrefix("Sign in") } }) {
+            failures.append("it does not say what signing in is for: “\(model.page.title)” with \(model.page.rows.map(\.name))")
+        }
         failures += await see("What goes on it?")
         await Tour.picture("5 a blank disc", folder)
-        // It can look at the disc once more, and says nothing about it as long as that takes
-        if !(await Tour.wait(seconds: 30) { model.page.rows.contains { $0.name.hasPrefix("Sign in") } }) {
-            failures.append("it does not say what signing in is for: “\(model.page.title)” with \(model.page.rows.map(\.name)), "
-                            + "\(model.sharing.raw ?? "nothing about sharing")")
-        }
         let name = image.deletingPathExtension().lastPathComponent
         for number in 1...2 {
             failures += await burn(image, name, number, folder)
