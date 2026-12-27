@@ -316,8 +316,9 @@ def waiting():
     return sorted(found, key=lambda path: os.path.getmtime(path))
 
 
-def send_all():
-    """Share everything that others do not have yet, if someone has agreed to that. Returns how many it were."""
+def send_all(on_problem=lambda why: None):
+    """Share everything that others do not have yet, if someone has agreed to that. Returns how many it were.
+    `on_problem` gets the reason if some have to wait."""
     if not state()["on"]:
         return 0
     count = 0
@@ -327,8 +328,10 @@ def send_all():
                 _leave(results)
             except github.Refused as e:
                 if not e.never:
+                    on_problem(str(e))
                     break
-            except DriveError:                  # it cannot be reached, so the rest has to wait too
+            except DriveError as e:             # it cannot be reached, so the rest has to wait too
+                on_problem(str(e))
                 break
             else:
                 count += len(results)

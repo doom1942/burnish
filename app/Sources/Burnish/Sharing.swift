@@ -42,10 +42,12 @@ extension AppModel {
         }
     }
 
-    /// What the tool says about it, and how many results it has just sent.
+    /// What the tool says about it, how many results it has just sent, and why the others have to wait.
     func noteSharing(_ event: JSON) {
+        let before = sharing.problem.string, problem = event.problem.string
         sharing = event
         sent += event.sent.int ?? 0
+        if let problem, problem != before { say("Your results could not be shared yet. \(problem.sentence)") }
     }
 
     // MARK: sharing one result
@@ -221,6 +223,7 @@ struct DatabaseView: View {
     }
 
     private var status: String {
+        if let problem = model.sharing.problem.string { return "Your results could not be shared yet. \(problem.sentence)" }
         guard model.database.exists, let date = model.databaseDate else { return model.isFetching ? "Fetching it" : "Not fetched yet." }
         let count = model.database.results.int ?? 0
         return "\(count.formatted()) \(count == 1 ? "result" : "results"), fetched \(date.formatted(date: .abbreviated, time: .shortened))"

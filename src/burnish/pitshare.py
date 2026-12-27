@@ -58,7 +58,7 @@ def cmd_sign_out(args, out):
     except github.SignedOut as e:
         raise DriveError("GitHub does not know you any more, so it would not say whose results to delete. Sign in "
                          "again for that") from e
-    out.event("sharing", **shared.state(), sent=0)
+    out.event("sharing", **shared.state(), sent=0, problem=None)
     out.hint(("You are signed out. Nothing is shared any more, and what others have found is gone from this computer."
               if account else "Nobody was signed in.")
              + (" What you have shared is deleted within a few minutes." if args.delete else "")
@@ -74,9 +74,10 @@ def cmd_sharing(args, out):
 
 
 def _send_and_say(out, is_wanted=True):
-    sent = shared.send_all() if is_wanted else 0
+    problems = []
+    sent = shared.send_all(problems.append) if is_wanted else 0
     now = shared.state()
-    out.event("sharing", **now, sent=sent)
+    out.event("sharing", **now, sent=sent, problem=problems[0] if problems else None)
     if now["on"]:
         out.hint("Every result is shared, and which settings your drive has, so that everyone's first disc of a kind "
                  "is a good one. What you burned is never in it. The app sends them by itself, and here it takes: "
@@ -87,6 +88,8 @@ def _send_and_say(out, is_wanted=True):
             ", and to see what others have found, sign in with GitHub: burnish sign-in"))
     if sent:
         out.say(f"Shared {times(sent, 'result')}.")
+    if problems:
+        out.hint(f"The rest has to wait: {problems[0]}.")
     return 0
 
 

@@ -605,7 +605,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `shared` | `share --send` | `result`, the file that was sent |
 | `code` | `sign-in` waits for someone to type it in | `code`, the `page` on GitHub for that, and for how many `seconds` it's good |
 | `signed_in` | `sign-in` has worked | `account`, its name |
-| `sharing` | `sharing`, `sign-in`, `sign-out` | `on`, whether results are shared, or `null` if nobody has decided, `account`, who is signed in, and how many were `sent` just now |
+| `sharing` | `sharing`, `sign-in`, `sign-out` | `on`, whether results are shared, or `null` if nobody has decided, `account`, who is signed in, how many were `sent` just now, and the `problem` if the rest has to wait |
 | `database` | `database` | `database`, the same as burnish.json, `page` on GitHub, and whether it was `fetched` just now |
 | `erased`, `closed` | `erase` or `close` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |

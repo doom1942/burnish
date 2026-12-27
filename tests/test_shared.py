@@ -790,12 +790,18 @@ class TestSending(WithDisc):
         """It gets the code as an event, and whether someone has decided."""
         def events(*args):
             return [json.loads(line) for line in self.cli(*args, "--events")[1].splitlines()]
-        self.assertEqual(events("sharing"), [{"event": "sharing", "on": None, "account": None, "sent": 0}])
+        self.assertEqual(events("sharing"),
+                         [{"event": "sharing", "on": None, "account": None, "sent": 0, "problem": None}])
         self.assertEqual(events("sign-in"), [
             {"event": "code", "code": inbox.CODE, "page": "https://github.com/login/device", "seconds": 900},
             {"event": "signed_in", "account": "octocat"},
-            {"event": "sharing", "on": True, "account": "octocat", "sent": 0}])
-        self.assertEqual(events("sign-out"), [{"event": "sharing", "on": False, "account": None, "sent": 0}])
+            {"event": "sharing", "on": True, "account": "octocat", "sent": 0, "problem": None}])
+        self.result(1)
+        self.there.status = 403
+        self.assertEqual(events("sharing", "now")[0]["problem"], "GitHub did not take it: Not now")
+        self.assertIn("The rest has to wait: GitHub did not take it: Not now.", self.cli("sharing", "now")[1])
+        self.assertEqual(events("sign-out"),
+                         [{"event": "sharing", "on": False, "account": None, "sent": 0, "problem": None}])
 
     def test_everything_once(self):
         self.result(1)
