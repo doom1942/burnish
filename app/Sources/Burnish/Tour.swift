@@ -45,6 +45,7 @@ enum Tour {
         model.show(.burn)
         await picture("0 at first", folder)
         failures += await aboutDrive(folder)
+        failures += blankDiscs()
         failures += await signingIn(folder)
 
         // Results that are already in the folder, if someone put any there
@@ -394,6 +395,16 @@ enum Tour {
         model.useWithoutSigningIn()
         let isOver = await wait(seconds: 30) { window?.attachedSheet == nil && model.sharesResults == false }
         return isOver ? [] : ["it cannot be used without signing in"]
+    }
+
+    /// Has macOS leave blank discs alone, and then not any more.
+    private static func blankDiscs() -> [String] {
+        let model = AppModel.shared
+        if model.keepsOffBlankDiscs { return [] }                // somebody wants it like that on this Mac
+        model.keepMacOffBlankDiscs(true)
+        let works = BlankDiscSetting.isIgnore
+        model.keepMacOffBlankDiscs(false)
+        return works && !BlankDiscSetting.isIgnore ? [] : ["macOS cannot be kept off blank discs"]
     }
 
     /// Signs in. Before that nothing is shared, and what others have found is not there. "make app-test" looks at what arrives.

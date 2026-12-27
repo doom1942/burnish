@@ -9,13 +9,12 @@
 """
 
 import argparse
-import statistics
 
-from . import auto, burn, drivers, forge, learn, mmc, signs, warmth, writer
-from .drive import INTERRUPTED, DriveError
-from .output import disc_line, gb, take
+from . import auto, burn, forge, learn, mmc, signs, switches, trials, warmth, writer
+from .drive import DriveError
+from .output import disc_line, take
 from .pitburn import cmd_burn, confirm, disc_to_write, erase, names_a_drive
-from .pitforge import NO_COUNTS, tune
+from .pitforge import burn_once, try_switches, tune
 
 
 def cmd_auto(args, out):
@@ -49,69 +48,58 @@ def cmd_auto(args, out):
 # finding out about a drive
 
 def _set_up(args, out, drive, session, disc):
-    """Burn the same thing twice, to see what a cold start costs. Then compare all speeds. The disc is
-    empty again afterwards."""
-    cold = auto.is_cold(drive.name)
-    todo = auto.set_up_steps(disc, cold)
+    """Burn the same thing twice, to see what a cold start costs, and then with the switches of the drive on, to see
+    what those do. Then compare all speeds. The disc is empty again afterwards."""
+    cold, theirs = auto.is_cold(drive.name), switches.Switches(session)
+    with theirs.put_back():
+        if theirs.now:
+            theirs.set(0)           # some other program may have left them on
+        return _find_out(args, out, drive, session, disc, cold, auto.set_up_steps(disc, cold, theirs.available))
+
+
+def _find_out(args, out, drive, session, disc, cold, todo):
     out.event("plan", steps=[{"key": key, "minutes": minutes} for key, minutes in todo], number=None, before=[],
               text="Burnish finds out how this drive burns best. The disc is empty again afterwards.")
     out.say(f"Finding out how this drive burns best. That takes about {round(sum(m for _k, m in todo))} minutes, and "
             "nobody has to be there. The disc is empty again afterwards.")
     if not cold:
         out.say("The drive is still warm from its last burn, so this does not show what a cold start costs.")
-    source, scores = forge.test_data(), {}
+    source, made, tries = forge.test_data(), {}, any(step == "trials" for step, _minutes in todo)
     for n, (step, _minutes) in enumerate(todo):
         if step not in ("cold", "warm"):
             break
         out.event("step", key=step)
         if writer.target(disc)["erases_first"]:
             disc = erase(out, session, False)
-        size = min(args.mb * warmth.MB if args.mb else auto.FIRST, disc["room"] // mmc.ECC * mmc.ECC)
-        scores[step], disc = _burn_once(out, drive, session, disc, size, source, burn.pick_speed(disc, 0)[0],
-                                        f"burn {n + 1}")
+        if tries:
+            writer.look_afresh(session)         # as before the burns that these get compared with
+        size = trials.size_for(disc, args.mb * warmth.MB)
+        made[step], disc = burn_once(out, drive, session, disc, size, source, burn.pick_speed(disc, 0)[0],
+                                     f"burn {n + 1}")
         out.say(f"Burn {n + 1}, {'with the drive as it was' if step == 'cold' else 'with the drive warm'}: error score "
-                f"{scores[step]:.0f}")
-        out.event("tried", key=step, score=scores[step])
-    start = auto.cost_of_a_cold_start(scores.get("cold"), scores.get("warm"))
+                f"{made[step]['score']:.0f}")
+        out.event("tried", key=step, score=made[step]["score"])
+    start = auto.cost_of_a_cold_start(*(made[step]["score"] if step in made else None for step in ("cold", "warm")))
     if start:
         out.say(start["text"])
+    tried, on = None, 0
+    if tries:
+        out.event("step", key="trials")
+        out.say("Now the same again with the switches of the drive on, in different combinations")
+        tried, on, disc = try_switches(out, drive, session, disc, made["warm"], size)
     if forge.needs_erasing(disc):
         out.event("step", key="erase")
         out.say("Erasing all of the disc. That takes about as long as filling it.")
         disc = erase(out, session, True)
     out.event("step", key="test")
     args.speeds = ()
-    record = tune(args, out, drive, session, disc, 0, {"cold_start": start} if start else {})
+    more = {**({"cold_start": start} if start else {}), **({"trials": tried} if tried else {})}
+    record = tune(args, out, drive, session, disc, 0, more, always=on)
     if disc["profile"] in writer.ERASABLE and not out.stopped:
         out.event("step", key="clear")
         erase(out, session, False)
     out.event("set_up", record=record, cold_start=start)
     return 0
-
-
-def _burn_once(out, drive, session, disc, size, source, kbps, name):
-    """Burn this much and count the errors in it. Returns the error score, and the disc as it is then."""
-    def show(running, _new):
-        out.progress(0.8 * running.written / size, f"{name}, {gb(running.written)}", sector=running.written)
-    out.event("stage", stage="write")
-    out.burning = True
-    result = writer.run(session, disc, size, source, kbps, on_batch=show)
-    out.burning = False
-    out.end_progress()
-    if result.stopped == INTERRUPTED:
-        raise KeyboardInterrupt
-    if result.stopped:
-        raise DriveError(f"{name} did not work: {result.stopped}")
-    out.event("stage", stage="count")
-    if not writer.fits(session, size):
-        raise DriveError("the drive does not see what it has just burned")
-    try:
-        places = warmth.count(session, drive.vendor, size)
-    except drivers.NotSupported as e:
-        raise DriveError(NO_COUNTS) from e
-    out.progress(1.0, f"{name}, errors counted", sector=size)
-    out.end_progress()
-    return round(statistics.fmean(p["score"] for p in places), 1), disc_to_write(session)
 
 
 def cmd_discs(args, out):

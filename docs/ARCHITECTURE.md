@@ -76,6 +76,7 @@ If the drive can't be opened, `info` falls back to `dvd+rw-mediainfo` if you hav
 | `src/burnish/careful.py` | A burn that checks itself, and when it slows down |
 | `src/burnish/warmth.py` | Warms a drive up, and tests whether that helps |
 | `src/burnish/forge.py` | Test burns: plans the stripes, burns them, and counts their errors |
+| `src/burnish/trials.py` | In what order to try the burn switches, and what came of it |
 | `src/burnish/learn.py` | What earlier burns say about the best way to burn a kind of disc |
 | `src/burnish/auto.py` | The rules of Auto: which speed is next, what came of it, and what to do with the disc in the drive |
 | `src/burnish/shared.py` | The shared database: what goes in, and what's let in |
@@ -382,9 +383,11 @@ Discs differ, so one whole disc at one speed says little about that speed. That'
 burned in one go. It uses the best one that's known, or the one in the middle, and only another one after a disc that scored over
 100.
 
-**Switches** only do something when a burn starts, so HyperTuning is on for all of a disc or not at all: off for the first one, on
-for the second, and then whatever left fewer errors. After four discs, the other way gets another chance if it's too close to call.
-`signs.tuner()` says which switch that is. With the first blank disc, Auto finds that out before it burns anything.
+**Switches** only do something when a burn starts, so one is on for all of a disc or not at all. What `trials.py` has found to help with
+this kind of disc is on, and so is what others have found, if two people agree. A switch that only might help is off for the first
+disc, on for the second, and then whatever left fewer errors. After four discs, the other way gets another chance if it's too close to
+call. Those that might help are the ones that did with another kind of disc in this drive, and HyperTuning. No disc tries more than one.
+`signs.tuner()` says which switch is HyperTuning. With the first blank disc, Auto finds that out before it burns anything.
 
 **On made-up discs**, the real code came this close to the fewest errors that were possible. Each row is 100 made-up drives with four
 speeds and discs that differ by about 30%:
@@ -439,6 +442,27 @@ the same disc. The bar is set so that fewer than one comparison in twenty finds 
 tries that on a few hundred made-up discs, and on the one real test burn there is.
 
 A speed is best if it has the fewest errors, or at most 3% more and is faster. A switch has to be clearly better, by a tenth at least.
+
+### Trying the switches
+
+Stripes can't say what a switch does, because it only does something from the start of a burn. A DVD-RW has to go down in one go, and
+part-way through one, my drive doesn't even look at the disc again when a switch is flipped. So `pitforge.try_switches()` burns the first
+700 MB of a rewritable disc again and again, always at the same speed, and counts the errors in the same 12 places.
+
+`trials.ORDERS` says which switches are on in each burn. With three or four of them it takes eight burns, and with one or two it takes
+four. Every switch is on in half of them. Any two are both on, both off, or only one or the other of them, equally often. That's called
+a factorial design. All eight burns say something about each switch, so it takes half as many as trying them one at a time, and it shows
+if two only do something together. The order is the one in which a drive that slowly changes on the way makes the least difference. The
+first burn has nothing on, and while it gets to know a drive that's the one that it has just made with the drive warm.
+
+For `learn.Model`, each of these burns is one stripe, and a steady one: two burns in the same place differ by about 6%, where two stripes
+of a test burn differ by 15 to 20%. It takes that 6% from my drive and corrects it by what it sees. With several switches on, their
+factors multiply. How many errors these burns had in all is kept out of everything else, because it says nothing about the disc or the
+speeds.
+
+If a switch, or two of them together, clearly helps, there's another burn with just that, unless there has been one. That can happen
+twice. Then the stripes of the test burn come, with whatever helped on all along. On made-up drives, a switch that leaves 20% fewer
+errors is found in 9 of 10, one that leaves 12% fewer in half of them, and one that does nothing seems to help in 1 of 20.
 
 **Recipes.** `Model.recipe()` takes the curves of all speeds at 25 places and looks for the speeds that leave the fewest errors in all,
 with at most three changes. A change costs as much as 15% of the errors in one place, so there has to be a reason for each. The recipe
@@ -589,7 +613,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x`. For a burn, `parts` as `[first sector, x]` |
 | `plan` | Auto starts | `steps`, each with a `key` and about how many `minutes` it takes, and `text`, what is special about it. For a burn also its `number` among the discs of its kind, the scores of those `before` it, and `last`, those of the last one as `[place, score]` |
-| `step` | Auto goes on with the next of them | `key`: `cold`, `warm`, `erase`, `test`, `count` or `clear` while it gets to know a drive, and `switches` before a burn |
+| `step` | Auto goes on with the next of them | `key`: `cold`, `warm`, `trials`, `erase`, `test`, `count` or `clear` while it gets to know a drive, and `switches` before a burn |
 | `tried` | it has burned something with the drive cold or warm | `key` and `score` |
 | `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `switches`, `warm`, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, `strategy` while a drive makes one, or what `check` tries next. A warm-up test also has `rest`, and says which burn it is with `n`, `count` and `after` |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
@@ -598,7 +622,9 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `stripe` | a test burn begins with the next stripe | `n`, `count` and `way`, which is a number in `ways` of the record |
 | `counted` | it has counted the errors in one | `stripe`: where it is, how it was burned and what was found |
 | `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share`. Auto adds `next_x`, the speed that comes now, and whether it is only a try, as `new` and `next_new` |
-| `burned` | a warm-up test has counted the errors of one burn | `n`, and `result`: what came before it, and the score in each place |
+| `trial` | it burns the start of the disc once more, to see what the switches do | `n`, `count`, which can still grow, the `switches` that are on, and the same in words as `text` |
+| `burned` | the errors of one burn are counted, of those or of a warm-up test | `n`, and `result`: the `switches` that were on or what came before it, and the score in each place. `n` is `null` for one that was there already |
+| `trials` | all of those are done | `effects`, what each switch does in words, with the `ratio` of the errors and whether that's `sure`, those to have `on` from now on, and `text` |
 | `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |
 | `strategies` | `strategies` | `mode`, `modes` with what each means, `on_request`, whether the drive makes one when it is asked, `strategies`, and those that are `new` |
 | `share` | `share` | `url` of the form, and `text`, what is in it |

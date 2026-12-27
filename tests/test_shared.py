@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import inbox  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 
-from burnish import auto, crowd, drive, github, learn, rank, shared, warmth  # noqa: E402
+from burnish import auto, crowd, drive, github, learn, rank, shared, switches, trials, warmth  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("database", HERE.parent / ".github" / "database.py")
 database = importlib.util.module_from_spec(spec)
@@ -75,7 +75,24 @@ def warmed(**more):
             "burns": burns, **more}
 
 
-EVERY = (tune, made, burned, checked, warmed)
+def set_up(scores=SCORES, helps=0.75, seed=0, **more):
+    """A shared test burn that tried the switches of the drive first. With SmartBurn off there are this many times the
+    errors, so that is how the rest of it was burned."""
+    luck, burns = random.Random(seed), []
+    for bits in trials.order(0x2E):
+        keys = switches.keys(bits)
+        level = 200 * (helps if "smartburn-off" in keys else 1) * math.exp(luck.gauss(0, 0.05))
+        burns.append([",".join(keys), *(round(level * (1 + n / 40)) for n in range(12))])
+    data = tune(scores)
+    ways = [[x, "smartburn-off"] for x, _keys in data["ways"]]
+    return {**data, "disc": "DVD-RW", "code": "OPTODISCW004", "ways": ways,
+            "trials": {"x": 8.0, "sectors": 358400, "burns": burns}, **more}
+
+
+EVERY = (tune, made, burned, checked, warmed, set_up)
+
+
+BURNS = set_up()["trials"]["burns"]
 
 
 def form(data):
@@ -116,7 +133,14 @@ class TestWhatIsLetIn(unittest.TestCase):
                 (checked, {"works": {}}), (checked, {"works": {script: True}}), (checked, {"works": {"Cache": 7}}),
                 (checked, {"mac": script}), (checked, {"connection": long}), (checked, {"counts": script}),
                 (warmed, {"burns": []}), (warmed, {"burns": [["sleep", 1, 2, 3, 4]] * 6}), (warmed, {"rest": 0}),
-                (warmed, {"burns": [["rest", 1, 2, 3, 4]] * 6}), (warmed, {"burns": [["rest", 1, 2, 3, "4"]] * 6})):
+                (warmed, {"burns": [["rest", 1, 2, 3, 4]] * 6}), (warmed, {"burns": [["rest", 1, 2, 3, "4"]] * 6}),
+                (set_up, {"trials": None}), (set_up, {"trials": []}), (set_up, {"trials": {"burns": BURNS}}),
+                *((set_up, {"trials": {"x": 8.0, "sectors": 358400, "burns": BURNS, **wrong}}) for wrong in (
+                    {"x": 99}, {"x": "8"}, {"sectors": 5}, {"sectors": 9_000_000}, {"burns": BURNS[:3]}, {"extra": 1},
+                    {"burns": BURNS * 9}, {"burns": [["z", 1, 2, 3, 4]] * 4}, {"burns": [["a", 1, 2, 3]] * 4},
+                    {"burns": [["a", 1, 2, 3, 4.5]] * 4}, {"burns": [[7, 1, 2, 3, 4]] * 4}, {"burns": [[]] * 4},
+                    {"burns": [["", 1, 2, 3, -4]] * 4})),
+                (made, {"trials": {"x": 8.0, "sectors": 358400, "burns": BURNS}})):
             with self.subTest(test=make.__name__, changes=str(changes)[:80]):
                 self.assertIsNotNone(shared.problem_with({**make(), **changes}))
         for data in (None, [], "text", 7, {}, {"test": "tune"}, {"test": []}):
@@ -126,7 +150,7 @@ class TestWhatIsLetIn(unittest.TestCase):
                 data = make()
                 del data[name]
                 with self.subTest(test=make.__name__, missing=name):
-                    self.assertIsNotNone(shared.problem_with(data))
+                    self.assertEqual(shared.problem_with(data) is None, name == "trials")
 
     def test_what_is_not_a_form(self):
         for body in (None, "", "hello", "### Data\n\n_No response_", "### Data\n\n```json\n\n```", form("{"),
@@ -143,6 +167,20 @@ class TestTogether(unittest.TestCase):
                          [(CODE, 2, 6.0), ("OTHER-000-000", 1, 6.0)])
         self.assertEqual((data["kinds"][0]["date"], data["results"]), ("2026-12-24", 4))
         self.assertEqual(data["kinds"][0]["verdict"]["title"], "Burns best at 6x")
+
+    def test_a_switch_that_helps(self):
+        """It is part of the best way, if enough people have seen that it helps."""
+        (kind,) = shared.combine([set_up(by="aaa"), set_up(by="bbb", seed=1)])["kinds"]
+        self.assertEqual((kind["best"]["name"], kind["tests"], kind["people"]), ("6x with SmartBurn off", 2, 2))
+        self.assertEqual(kind["best"]["switches"], ["smartburn-off"])
+        self.assertEqual((kind["options"][0]["tried"], kind["options"][0]["agree"]), (2, 2))
+        self.assertIn("With SmartBurn off, there are 2", kind["verdict"]["reason"])
+        others = auto.Others({**kind, "same": True, "sure": True})
+        self.assertEqual((sorted(others.curves), others.switches), ([4.0, 6.0, 8.0], switches.named(["smartburn-off"])))
+        (kind,) = shared.combine([set_up(by="aaa", helps=1)])["kinds"]
+        self.assertEqual(kind["best"]["switches"], [])
+        text = database.tables(shared.combine([set_up(by="aaa")]), "2026-12-23")
+        self.assertIn(f"| DVD-RW | `OPTODISCW004` | {DRIVE} | 6x with SmartBurn off | 4", text)
 
     def test_burns(self):
         data = shared.combine([burned(), burned(score=90.0), burned(score=175.0), burned(switches=""), burned(x=8.0)])

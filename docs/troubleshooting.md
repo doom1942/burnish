@@ -92,12 +92,19 @@ rather choose, use **Burn by hand** in the advanced view. It keeps to whatever y
 Your own discs count for more than everyone else's, so go with **Best known**. Your drive isn't quite like theirs, and
 neither are your discs. [How Burnish checks what others say](database.md#is-it-true)
 
-## The Finder is full of "Untitled DVD"
+## "Untitled DVD" on the desktop and in the Finder
 
-The Finder adds one whenever it sees a blank disc. If a DVD-RW gets erased a few times, it takes it for a new disc each
-time and forgets to clear the old ones away. They're empty and don't take up any space. Eject the disc, and if some are
-left, hold Command and drag them out of the sidebar. While Burnish is open, it asks macOS for blank discs, so that the
-Finder leaves them alone. If you still get them, [let me know](https://github.com/doom1942/burnish/issues/new/choose).
+The Finder makes one when it opens a blank disc. If a DVD-RW gets erased a few times, it takes it for a new disc each
+time and forgets to clear the old ones away.
+
+- **To get rid of them for good**, tick **Keep Blank Discs Off the Desktop** in the Burnish menu. It sets macOS to do
+  nothing when a blank disc turns up. You find the same thing in System Settings > CDs & DVDs, but only while a drive is
+  plugged in. If it doesn't work right away, log out and back in once. Untick it, and macOS does what it did before.
+- **"Untitled DVD.fpbf" on the desktop** is a burn folder. That's where the Finder collects what you'd like to burn. If
+  there's nothing in it, put it in the Bin.
+- **In the sidebar**, eject the disc, and if some are left, hold Command and drag them out.
+
+If you still get them after that, [let me know](https://github.com/doom1942/burnish/issues/new/choose).
 
 ## "The database could not be fetched"
 

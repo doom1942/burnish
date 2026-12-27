@@ -182,8 +182,7 @@ def counted(ways):
 
 def _all_ways(ways, model, best):
     """Those that count, and those that nobody has used yet but that should be good."""
-    known, speeds = {0, *model.extras}, set(model.speeds)
-    ways = [w for w in ways if w.bits in known and {x for _s, x in w.parts} <= speeds]
+    ways = [w for w in ways if all(model.knows(x, w.bits) for _s, x in w.parts)]
     for way in ways:                            # the best one stands for all of them
         way.parts = list(min(_usual(way.tried), key=lambda parts: model.average(_speeds(parts), way.bits)[0]))
     merged = []
@@ -273,7 +272,7 @@ def work_out(discs, room, older=()):
 def _seen_by(model, discs, ways):
     """How good each way is, as (what it ranks by, the errors to expect), both as logarithms. What is unsure or went
     wrong adds to the rank. Ways that this model of some discs knows nothing about come last."""
-    known = [w for w in ways if {x for _s, x in w.parts} <= set(model.speeds) and w.bits in {0, *model.extras}]
+    known = [w for w in ways if all(model.knows(x, w.bits) for _s, x in w.parts)]
     if not known:
         return [(0.0, None)] * len(ways)
     averages = [model.average(_speeds(way.parts), way.bits) for way in known]

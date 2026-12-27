@@ -20,6 +20,7 @@ from . import (
     signs,
     strategies,
     switches,
+    trials,
     warmth,
     writer,
 )
@@ -47,14 +48,18 @@ def cmd_tune(args, out):
         bits = switches.Switches(session).available if args.try_switches else 0
         if args.try_switches and not bits:
             out.say("This drive has no burn switches, so only speeds are compared.")
+        tried, on, more = (), 0, {}
+        if bits and disc["profile"] in warmth.TESTABLE:         # it can be burned as often as that takes
+            out.say("Burning the start of the disc again and again, each time with other switches on")
+            found, on, disc = try_switches(out, drive, session, disc)
+            bits, more = 0, {"trials": found} if found else {}
         if forge.needs_erasing(disc):
             out.say("Erasing all of the disc first. That takes about as long as filling it.")
             disc = erase(out, session, True)
-        tried = ()
         if bits & switches.UNNAMED and signs.problem_with(disc) is None:        # first without burning anything
             tried = pitdrive.tell_apart_first(out, drive, session, disc, args.out_dir)
             disc = disc_to_write(session)
-        tune(args, out, drive, session, disc, bits, tried=tried)
+        tune(args, out, drive, session, disc, bits, more, tried, on)
     return 0
 
 
@@ -86,13 +91,14 @@ class Countdown:
         return max(0.0, self.whole - done) * pace
 
 
-def tune(args, out, drive, session, disc, bits, more=None, tried=()):
-    """A test burn on a disc that is ready for it. `more` is what else to keep with the result, and `tried` is what
-    the switches of the drive did before it. Returns the record."""
+def tune(args, out, drive, session, disc, bits, more=None, tried=(), always=0):
+    """A test burn on a disc that is ready for it. `bits` are the switches of the drive to try, and `always` those to
+    have on all along. `more` is what else to keep with the result, and `tried` is what the switches did before it.
+    Returns the record."""
     theirs = crowd.found(drive.name, disc)
     if theirs:
         out.say(crowd.in_words(theirs))
-    ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits)
+    ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits, always)
     test = forge.Test(session, disc, drive.vendor, ways, out.say)
     burning = forge.seconds_to_burn(test.plan, disc["profile"] in writer.ONCE)
     counting = forge.seconds_to_count(test.plan)
@@ -188,6 +194,93 @@ def _say_learned(out, learned, together):
     out.say(f"{learned['verdict']['title']}. {learned['verdict']['reason']}")
     if together:
         out.say(f"Together with earlier burns: {together['verdict']['title']}. {together['verdict']['reason']}")
+
+
+# --------------------------------------------------------------------------
+# what do the switches do?
+
+def burn_once(out, drive, session, disc, size, source, kbps, name):
+    """Burn this much and count the errors in it. Returns what came of it, and the disc as it is then."""
+    def show(running, _new):
+        out.progress(0.8 * running.written / size, f"{name}, {gb(running.written)}", sector=running.written)
+    out.event("stage", stage="write")
+    out.burning = True
+    result = writer.run(session, disc, size, source, kbps, on_batch=show)
+    out.burning = False
+    out.end_progress()
+    if result.stopped == INTERRUPTED:
+        raise KeyboardInterrupt
+    if result.stopped:
+        raise DriveError(f"{name} did not work: {result.stopped}")
+    out.event("stage", stage="count")
+    disc = _seen_afresh(session, size)
+    try:
+        places = warmth.count(session, drive.vendor, size)
+    except drivers.NotSupported as e:
+        raise Useless(NO_COUNTS) from e
+    out.progress(1.0, f"{name}, errors counted", sector=size)
+    out.end_progress()
+    return {"score": round(sum(p["score"] for p in places) / len(places), 1),
+            "ready_s": round(result.ready_seconds or 0, 1), "places": places}, disc
+
+
+class Useless(DriveError):
+    """Whatever comes after this would not say anything either."""
+
+
+def try_switches(out, drive, session, disc, first=None, size=None):
+    """Burn the start of this disc with the drive's switches in every combination that it takes (trials.py). `first` is
+    such a burn with nothing on, if there was one just before. Returns what to keep of it, or None if it was too little
+    to say anything, the switches to have on from now on, and the disc as it is then."""
+    theirs, source = switches.Switches(session), forge.test_data()
+    kbps, x = burn.pick_speed(disc, 0)
+    tried = {"x": x, "kbps": kbps, "sectors": trials.size_for(disc, size), "burns": [], "notes": []}
+    todo = trials.order(theirs.available)
+    if first:
+        tried["burns"].append({"switches": [], **first})
+        out.event("burned", n=None, result=tried["burns"][0])
+        todo = todo[1:]
+    made, count, more = 0, len(todo), trials.SURE
+    with theirs.put_back():
+        while todo:
+            bits = todo.pop(0)
+            on, keys = switches.in_words(bits), switches.keys(bits)
+            out.event("trial", n=made, count=count, switches=keys, text=on)
+            try:
+                if writer.target(disc)["erases_first"]:
+                    disc = erase(out, session, False)
+                theirs.set(bits)
+                writer.look_afresh(session)         # so that it takes in the disc with them on
+                theirs.keep(bits)
+                burned, disc = burn_once(out, drive, session, disc, tried["sectors"], source, kbps,
+                                         f"burn {made + 1} of {count}")
+                if theirs.read() != bits:
+                    raise DriveError("the drive changed its switches by itself")
+            except Useless:
+                raise
+            except DriveError as e:
+                out.burning = False
+                out.end_progress()
+                tried["notes"].append(f"The burn with {on} went wrong: {e}. The ones after it were left out.")
+                out.say(tried["notes"][-1])
+                break
+            tried["burns"].append({"switches": keys, **burned})
+            out.event("burned", n=made, result=tried["burns"][-1])
+            made += 1
+            out.say(f"Burn {made} of {count}, {on}: error score {burned['score']:.0f}")
+            if not todo and more:
+                more -= 1
+                todo = trials.to_make_sure(tried, disc)
+                count += len(todo)
+    if len(tried["burns"]) < trials.ENOUGH:
+        return None, 0, disc
+    effects, on = trials.found(tried, disc)
+    tried.update(effects=effects, on=switches.keys(on), text=trials.in_words(effects, on))
+    for effect in effects:
+        out.say(effect["text"])
+    out.say(tried["text"])
+    out.event("trials", **{k: tried[k] for k in ("effects", "on", "text")})
+    return tried, on, disc
 
 
 # --------------------------------------------------------------------------

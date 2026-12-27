@@ -48,11 +48,14 @@ With a DVD-RW or DVD+RW, Burnish can sort out a few things before you burn anyth
 
 1. It burns part of the disc with the drive cold, then does it again now that it's warm. If that made a
    difference, it warms the drive up from then on.
-2. It fills the disc with rings at every speed and counts the errors in each.
-3. It erases the disc again.
+2. If your drive has [SmartBurn, HyperTuning and the like](#hypertuning-and-friends), it burns that part
+   again and again with those on and off, to see [what each of them does](#do-they-help).
+3. It fills the disc with rings at every speed and counts the errors in each. If one of those settings
+   helped, it's on for this.
+4. It erases the disc again.
 
-That's about 50 minutes. What it learns about speeds is only about this kind of disc. What it learns about
-the drive goes for all of them.
+That's about 50 minutes, or an hour and a half if your drive has those settings. What it learns about speeds
+and settings is only about this kind of disc. What it learns about warming up goes for all of them.
 
 ## HyperTuning and friends
 
@@ -69,8 +72,27 @@ Burnish finds them by asking the drive. Mine answers that it has four:
 | **Online HyperTuning** | Keeps checking what it has just burned, and adjusts |
 | **OverSpeed** | Burns faster than the disc was made for |
 
-Does it help? The first DVD+R I burned with what I think is HyperTuning scored 82. An older disc of the same
-kind scored 175. That's one disc each, so it proves nothing, but it's why I wanted this in here.
+### Do they help?
+
+That's up to your drive and your discs, so Burnish tries it. **Get to know your drive** does it with a DVD-RW or
+DVD+RW. **Tune > Test burn** does the same if you tick **With HyperTuning and the like**.
+
+These settings only do something from the start of a burn. So Burnish burns the first 700 MB over and over, eight
+times if your drive has three or four of them, each time with other ones on. Every one of them is on in half of
+those burns. So each burn says something about all of them, and it shows if two of them only help together. If
+something seems to help, there's one more burn with just that, to make sure.
+
+Then you get told about each of them: fewer errors, more errors, or no clear difference. Whatever clearly helps is
+on from then on for that kind of disc, in Auto and as the "best known" in Burn by hand. For other kinds of disc it's
+only a hint, so Auto tries it on the second one and compares that with the first.
+
+**What I've seen so far**, always with one disc each, so none of it proves anything:
+
+- A DVD+R with what I think is HyperTuning on scored 82. An older disc of the same kind scored 175.
+- A DVD-RW with SmartBurn off and Online HyperTuning on had 40% fewer PI errors than the burn before it, up to
+  3.4 GB. It had about as many PI failures, and it was as bad as ever at the edge.
+- I'd burned that kind of DVD-RW 20 times before, with every combination of HyperTuning, Online HyperTuning and
+  OverSpeed, and couldn't tell the difference. SmartBurn was on for all of those.
 
 ### Which is which
 
@@ -103,15 +125,12 @@ there first, you see the right names from the start.
 
 ### Turning them on
 
-**Your drive** has a menu for each of them, and what you pick there goes for every disc. I'd leave
-HyperTuning at **Up to Auto**: that tries it on the second disc of each kind, and keeps it on if that disc
-had fewer errors than the first.
+**Your drive** has a menu for each of them, and what you pick there goes for every disc. I'd leave them all at
+**Up to Auto**. That has on what has helped with this kind of disc. If it hasn't been tried yet, HyperTuning
+gets its turn on the second disc of each kind, and stays on if that one had fewer errors than the first.
 
 A drive forgets these settings when it loses power. Burnish sets them again before each burn, and puts them
 back afterwards.
-
-Don't expect miracles. I burned the same DVD-RW 20 times with every combination of the three, and couldn't
-tell the difference. That fits, because HyperTuning isn't for DVD-RW.
 
 ### Settings nobody has explained
 

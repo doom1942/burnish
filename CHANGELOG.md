@@ -6,7 +6,7 @@ still change.
 ## 0.13.0 (27 December 2026)
 
 **Sign in with GitHub, and your first disc of a kind starts from what others have found. You don't have to take their word for
-it: Burnish checks it on your drive.**
+it: Burnish checks it on your drive. It also finds out whether SmartBurn, HyperTuning and the like do your discs any good.**
 
 - **It asks when you open it for the first time.** It's give and take. If you sign in, you see what others have found, and
   every result of yours goes out by itself. If you don't, Burnish still burns, copies and tests your discs, but it has to find
@@ -16,6 +16,11 @@ it: Burnish checks it on your drive.**
   they got and what you got. [More about that](docs/database.md#is-it-true)
 - **The database counts how many people got the same.** What only one person has found is just a hint, and Auto then tries more
   on your first disc. A GitHub account counts as one person.
+- **Do SmartBurn and HyperTuning help?** If your drive has settings like that, **Get to know your drive** now tests all of
+  them. It burns the start of the DVD-RW or DVD+RW again and again with them on and off, and tells you for each one if it leaves
+  fewer errors, more, or as many. What helps is used from then on. It takes about 40 minutes more, and drives without such
+  settings skip it. **Test burn** does the same with a rewritable disc. [How it works](docs/tuning.md#do-they-help)
+- **Up to Auto** is now a choice for each of those settings under **Your drive**, not just for HyperTuning.
 - **It all happens on GitHub**, without a server in between. You type in a short code there, and Burnish never sees your
   password. All it can do with your account is write in this project. GitHub shows your name next to a result for about a
   minute, until the database has it. There are no names in the database.
@@ -25,8 +30,9 @@ it: Burnish checks it on your drive.**
 - **A DVD+RW is as good as a DVD-RW for getting to know your drive.** It always was, but Burnish only mentioned one of them.
 - **Burnish has got to know its first real drive.** On my ASUS, a DVD-RW got an error score of 408 with the drive cold, and 307
   once it was warm. So on that drive, warming up pays.
-- **No more pile of "Untitled DVD" in the Finder.** It added one each time a disc got erased. While it's open, Burnish now asks
-  macOS for blank discs, so that the Finder leaves them alone. If you still get them, tell me.
+- **No more pile of "Untitled DVD" in the Finder and on the desktop.** Tick **Keep Blank Discs Off the Desktop** in the Burnish
+  menu, and macOS does nothing any more when a blank disc turns up. While it's open, Burnish also asks macOS for blank discs. If
+  you still get them, tell me.
 - **Your drive** now shows how warm the drive is, if it says so. I don't know of one that does, so tell me if yours is the
   first.
 - On the command line, there are `sign-in` and `sign-out`.

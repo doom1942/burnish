@@ -19,7 +19,11 @@ enum DiscTour {
         failures += await see("Get to know your drive")
         await Tour.picture("1 a drive that Burnish does not know", folder)
         failures += press("Start")
-        _ = await Tour.wait(seconds: 180) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
+        _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.trial.n.int ?? 0) > 3 || model.running == nil }
+        await Tour.picture("1a trying its settings", folder, wait: 0.2)
+        await advanced("1b trying its settings, advanced", folder)
+        if !model.page.note.contains("SmartBurn off") { failures.append("it does not say which settings it tries: \(model.page.note)") }
+        _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
         await Tour.picture("2 getting to know it", folder, wait: 0.2)
         await advanced("2a getting to know it, advanced", folder)
         failures += await see("Getting to know your drive", seconds: 1)
@@ -27,11 +31,19 @@ enum DiscTour {
         await Tour.picture("3 counting the errors", folder, wait: 0.2)
         failures += await see("Your drive is ready", seconds: 180)
         await Tour.picture("4 the drive is ready", folder)
+        await advanced("4a the drive is ready, advanced", folder)
+        if model.results[.tune]?.setUp.record.trials.on[0].string != "smartburn-off" || !model.page.lesson.text.contains("SmartBurn off") {
+            failures.append("it did not find out that SmartBurn is in the way: \(model.page.lesson.text)")
+        }
         failures += press("Eject")
 
         failures += await see("What goes on it?")
         await Tour.picture("5 a blank disc", folder)
-        if !model.page.rows.contains(where: { $0.name.hasPrefix("Sign in") }) { failures.append("it does not say what signing in is for") }
+        // It can look at the disc once more, and says nothing about it as long as that takes
+        if !(await Tour.wait(seconds: 30) { model.page.rows.contains { $0.name.hasPrefix("Sign in") } }) {
+            failures.append("it does not say what signing in is for: “\(model.page.title)” with \(model.page.rows.map(\.name)), "
+                            + "\(model.sharing.raw ?? "nothing about sharing")")
+        }
         let name = image.deletingPathExtension().lastPathComponent
         for number in 1...2 {
             failures += await burn(image, name, number, folder)

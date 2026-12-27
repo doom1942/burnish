@@ -70,7 +70,7 @@ sounds like a lot, but all it can do is write in the issues of this project. You
 | Always | The name of the drive with its firmware, the date, and the version of Burnish |
 | About the disc | What kind it is, its maker's code, and how much was burned |
 | Burn | The speed of each part, the switches, and how long the drive was warmed up. The error score and real speed of each part, whether every byte was right, and whether the burn broke off |
-| Test burn | The speeds and switches it compared. For each stripe, where it was, its error score and its real speed |
+| Test burn | The speeds and switches it compared. For each stripe, where it was, its error score and its real speed. If it tried [each switch of the drive](tuning.md#do-they-help) first, the error scores of those burns |
 | Warm-up test | The speed, the times, and the error scores of each burn |
 | Drive check | How the drive is connected, the version of macOS, Intel or Apple Silicon, and what works |
 | Your drive | Who made it, what it burns, how much it buffers, which settings it has, and which hidden switch turned out to be what |

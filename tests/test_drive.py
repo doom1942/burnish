@@ -352,8 +352,9 @@ class TestSoFar(WithClock):
         self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_LASER="a", FAKE_DRIVE="secret")
         about = self.about()
         self.assertEqual([(step["key"], step["done"]) for step in about["so_far"]],
-                         [("speeds", False), ("warm", False), ("switches", False), ("helps", False)])
-        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][2]["text"])
+                         [("speeds", False), ("warm", False), ("trials", False), ("switches", False), ("helps", False)])
+        self.assertIn("about an hour and a half", about["so_far"][0]["text"])
+        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][3]["text"])
         self.assertEqual(about["not_known"][0]["text"], "page 2Bh, byte 3, bits 5 and 4")
         self.assertEqual((about["region"]["text"], about["regions"][1][0]),
                          ("Not set yet. It can still be changed 5 times", 2))

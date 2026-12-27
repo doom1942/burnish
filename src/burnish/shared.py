@@ -28,7 +28,7 @@ import statistics
 import time
 import urllib.parse
 
-from . import VERSION, crowd, explore, github, learn, mmc, rank, report, signs, switches, warmth
+from . import VERSION, crowd, explore, github, learn, mmc, rank, report, signs, switches, trials, warmth
 from .crowd import FORMAT, HOME, keep, settings
 from .drive import DriveError
 
@@ -54,6 +54,15 @@ def _of_test_burn(record):
             # which way, where on the disc in thousandths, the error score and the real speed in tenths of an x
             "stripes": [[s["way"], round(1000 * s["at"]), round(s["score"]), round(10 * (s.get("real_x") or 0))]
                         for s in record["stripes"] if s["score"] is not None]}
+
+
+def _of_tune(record):
+    """A test burn, and what the burns with the switches of the drive on came out like, if there were any."""
+    data, tried = _of_test_burn(record), record.get("trials")
+    if tried:
+        data["trials"] = {"x": tried["x"], "sectors": tried["sectors"], "burns": [
+            [",".join(b["switches"]), *(round(p["score"]) for p in b["places"])] for b in tried["burns"]]}
+    return data
 
 
 def _of_disc(record):
@@ -83,7 +92,7 @@ def _of_warmth(record):
 
 
 # What each saved result is called here, for a program and for people
-KINDS = {"tune": ("tune", "test burn", _of_test_burn), "burn": ("disc", "burn", _of_disc),
+KINDS = {"tune": ("tune", "test burn", _of_tune), "burn": ("disc", "burn", _of_disc),
          "check": ("check", "drive check", _of_check), "warmth": ("warmth", "warm-up test", _of_warmth)}
 
 
@@ -385,11 +394,24 @@ def _check_test_burn(d):
         _number(way[0], "a speed", 1, 30)
         _switch_names(way[1], "a switch")
     _expect(d["failed"] is None or _whole(d["failed"], "failed", 0, len(ways) - 1) is not None, "failed")
-    for stripe in _list(d["stripes"], "stripes", 4, 80):
+    for stripe in _list(d["stripes"], "stripes", 0 if "trials" in d else 4, 80):
         _list(stripe, "a stripe", 4, 4)
         for value, most in zip(stripe, (len(ways) - 1, 1000, 5000, 10 * FASTEST)):
             _whole(value, "a stripe", 0, most)
+    if "trials" in d:
+        _check_trials(d["trials"], d["sectors"])
     _expect(learn.work_out([as_test(d)]), "too few stripes")
+
+
+def _check_trials(tried, room):
+    _expect(isinstance(tried, dict) and set(tried) == {"x", "sectors", "burns"}, "trials")
+    _number(tried["x"], "trials", 1, 30)
+    _whole(tried["sectors"], "trials", SMALLEST, room)
+    for burn in _list(tried["burns"], "trials", trials.ENOUGH, 20):
+        _expect(isinstance(burn, list) and len(burn) > 4, "trials")
+        _switch_names(burn[0], "trials")
+        for score in _list(burn[1:], "trials", 4, 40):
+            _whole(score, "trials", 0, 5000)
 
 
 def _check_disc(d):
@@ -472,6 +494,7 @@ def _check_drive(d):
         _expect(isinstance(mask, str) and re.fullmatch(r"([0-9a-f]{2})*", mask) and len(mask) <= 2 * size, "a page")
 
 
+MAY_HAVE = {"tune": {"trials"}}
 RULES = {"tune": (_check_test_burn, {"sectors", "failed", "ways", "stripes"}),
          "disc": (_check_disc, {"sectors", "room", "failed", "ways", "stripes", "parts", "score", "verified", "warm_up",
                                 "auto"}),
@@ -491,7 +514,7 @@ def problem_with(data):
         check, fields = RULES[data["test"]]
         about = {"burnish", "test", "date", "drive"} | (
             {"disc", "code"} if data["test"] not in ("check", "drive") or "disc" in data else set())
-        _expect(set(data) == fields | about, "what is in it")
+        _expect(set(data) - MAY_HAVE.get(data["test"], set()) == fields | about, "what is in it")
         _text(data["burnish"], "burnish", 12, r"\d{1,3}\.\d{1,3}\.\d{1,3}")
         _text(data["date"], "date", 10, r"20\d\d-[01]\d-[0-3]\d")
         _expect(data["date"] <= time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400)), "date")
@@ -520,12 +543,21 @@ def as_test(data):
         more = {"parts": [(at / 1000, float(x)) for at, x in data.get("parts", ())], "score": data.get("score"),
                 "verified": data.get("verified")}
     ways = [{"x": float(x), "switches": keys.split(",") if keys else []} for x, keys in ways]
+    if "trials" in data:
+        more["trials"] = _as_trials(data["trials"])
     return {"test": "tune" if data["test"] == "tune" else "burn", "by": data.get("by") or "", "date": data["date"],
             "end": data["sectors"], "room": data.get("room") or data["sectors"], "failed": data.get("failed"),
             "disc": {"type": data.get("disc"), "profile": PROFILES.get(data.get("disc"))}, "ways": ways,
             "switches": ways[0]["switches"], **more,
             "stripes": [{"way": way, "at": at / 1000, "score": float(max(score, 1)), "real_x": real / 10 or None}
                         for way, at, score, real in stripes]}
+
+
+def _as_trials(tried):
+    return {"x": float(tried["x"]), "sectors": tried["sectors"], "burns": [
+        {"switches": keys.split(",") if keys else [],
+         "places": [{"at": (n + 0.5) / len(scores), "score": float(s)} for n, s in enumerate(scores)]}
+        for keys, *scores in tried["burns"]]}
 
 
 def _as_burns(data):

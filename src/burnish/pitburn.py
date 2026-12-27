@@ -533,7 +533,8 @@ def _burn(args, out, drive, session, what, copy):
         record["copy"] = [copy, args.copies]
     if plan:
         out.say(plan.in_words())
-        record["auto"] = {"number": len(plan.before) + 1, "text": plan.in_words(), "tries_switch": plan.new_switch}
+        record["auto"] = {"number": len(plan.before) + 1, "text": plan.in_words(),
+                          "tries_switch": bool(plan.new_switch)}
     one_x = writer.one_x(disc["kind"])
     out.event("start", record=record, columns=COLUMNS, requested_x=parts[0][2], mb_s_1x=round(one_x / 1000, 4),
               parts=[[start, x] for start, _kbps, x in parts], room=disc.get("room"),

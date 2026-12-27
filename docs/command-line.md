@@ -37,7 +37,7 @@ earlier discs.
 | `--erase` | Replaces what's on a rewritable disc. Without it, a disc with something on it is left alone |
 | `--copies` | How many discs. It waits for a blank one after each |
 | `--no-warm-up` | Starts right away. `--warm-up-minutes` warms the drive up for longer or shorter than usual |
-| `--switches`, `--without` | [Switches of the drive](tuning.md#hypertuning-and-friends) that it must always have on, or must not even try. Otherwise it tries HyperTuning, and keeps it if it helps |
+| `--switches`, `--without` | [Switches of the drive](tuning.md#hypertuning-and-friends) that it must always have on, or must not even try. Otherwise it has on what has helped so far, and tries HyperTuning |
 | `--eject`, `--files`, `--name`, `--paths-from` | As for `burn` |
 
 With `burn`, everything is up to you:

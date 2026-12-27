@@ -67,14 +67,20 @@ def tell_apart_first(out, drive, session, disc, out_dir=None):
 def so_far(drive_name, available):
     """What Burnish has found out about this drive until now, and what is still open, for people. As [{"key",
     "title", "text", "done"}], in the order in which it finds that out by itself."""
-    found = {kind: learn.work_out(tests) for kind, tests in learn.all_tests().items() if kind[0] == drive_name}
+    tests = {kind: tests for kind, tests in learn.all_tests().items() if kind[0] == drive_name}
+    found = {kind: learn.work_out(burns) for kind, burns in tests.items()}
     learned = {f"{disc} {code or ''}".strip(): about for (_drive, disc, code), about in found.items() if about}
+    takes = "an hour and a half" if available else "50 minutes"
     out = [_step("speeds", "How fast it burns best",
                  " ".join(f"{disc}: {about['verdict']['title']}." for disc, about in list(learned.items())[-3:]),
-                 "This takes a DVD-RW or a DVD+RW, about 50 minutes, and the disc can be used again.")]
+                 f"This takes a DVD-RW or a DVD+RW, about {takes}, and the disc can be used again.")]
     warm = crowd.warm_up(drive_name)
     out.append(_step("warm", "Whether it has to be warm first",
                      "{title}. {reason}".format(**warm["verdict"]) if warm else "", "The same disc shows that too."))
+    if available:
+        tried = [test["trials"]["text"] for burns in tests.values() for test in burns if test.get("trials")]
+        out.append(_step("trials", "What each of its switches does to the errors", tried[-1] if tried else "",
+                         "And that. It is burned again and again for it, each time with other ones on."))
     if available & switches.UNNAMED:
         names = signs.names(drive_name)
         sure = switches.FEATURES[signs.LASER].name in names.values()
@@ -82,9 +88,9 @@ def so_far(drive_name, available):
                          f"This drive has {learn.listed(sorted(set(names.values())))}." if sure else "",
                          "This takes a blank DVD+R or DVD-R and about five minutes. Nothing is burned, so the disc "
                          "stays blank."))
-        key = switches.keys(signs.tuner(drive_name, available))
+        keys = switches.keys(signs.tuner(drive_name, available))
         effects = [(disc, e["text"].partition(": ")[2]) for disc, about in learned.items() for e in about["switches"]
-                   if [e["key"]] == key]
+                   if e["keys"] == keys]
         clear = [f"{disc}: {text}" for disc, text in effects if not text.startswith("no clear")]
         out.append(_step("helps", "Whether HyperTuning makes your discs better", " ".join(clear[-3:]),
                          "Not clear yet. Auto goes on burning some discs with it and some without." if effects else

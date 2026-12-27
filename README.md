@@ -37,11 +37,13 @@ No two drives burn alike, so Burnish starts by finding out what yours is like.
 
 - **With a DVD-RW or DVD+RW**, it tries every speed, counts the errors, and checks whether the drive does
   better once it's warm. That's about 50 minutes on its own, once, and you get the disc back.
-- **With your first blank DVD+R**, it looks for HyperTuning. Drives made by Lite-On have a few burn
-  settings that Lite-On never documented. If you've heard of them, it's probably from ImgBurn. Burnish
-  asks the drive which ones it has, then flips them one by one and watches what changes. HyperTuning
-  makes the drive take longer to set its laser. OverSpeed makes it offer a faster speed. The whole
-  thing takes about five minutes, and the disc is still blank at the end.
+- **Does your drive have SmartBurn, HyperTuning and the like?** Drives made by Lite-On do, and Lite-On never
+  said much about them. If you've heard of them, it's probably from ImgBurn. Burnish asks the drive which
+  ones it has. Then it burns the same disc again and again with those on and off, and tells you which of
+  them leave fewer errors. That takes 40 minutes more.
+- **With your first blank DVD+R**, it finds out which of them is which. It flips them one by one and
+  watches what changes. HyperTuning makes the drive take longer to set its laser. OverSpeed makes it offer
+  a faster speed. The whole thing takes about five minutes, and the disc is still blank at the end.
 
 ![The drive's own page. HyperTuning, Online HyperTuning and OverSpeed each have a tick, and a graph shows how long the drive took to set its laser with each of them on](docs/images/your-drive.png)
 

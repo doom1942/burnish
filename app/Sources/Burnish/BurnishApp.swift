@@ -39,6 +39,9 @@ struct Menus: Commands {
                     model.askToSignIn()
                 }
             }
+            Divider()
+            Toggle("Keep Blank Discs Off the Desktop", isOn: Binding(get: { model.keepsOffBlankDiscs },
+                                                                     set: { model.keepMacOffBlankDiscs($0) }))
         }
         CommandGroup(replacing: .newItem) {
             Button("Choose What to Burn…") { onDisc { model.choose() } }

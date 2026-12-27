@@ -115,7 +115,8 @@ def cmd_info(args, out):
         out.say(", ".join(filter(None, (disc["type"], disc["manufacturer_code"], gb(disc.get("blocks") or 0))))
                 if disc else details["state"].capitalize())
         out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None,
-                  test_burn=forge.outlook(disc) if disc else None, known=known, warm_up=crowd.warm_up(drive.name),
+                  test_burn={**forge.outlook(disc), "try_minutes": auto.minutes_to_try(disc, theirs.available)}
+                  if disc else None, known=known, warm_up=crowd.warm_up(drive.name),
                   ways=crowd.ways(drive.name, disc) if disc else [],
                   warmth=warmth.outlook(disc) if disc else None,
                   auto=auto.outlook(drive.name, disc, theirs.available) if disc else None)

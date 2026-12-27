@@ -4,6 +4,7 @@
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
 import contextlib
+import html
 import json
 import math
 import os
@@ -25,14 +26,18 @@ from burnish import (  # noqa: E402
     forge,
     learn,
     mmc,
+    pitauto,
+    pitforge,
     rank,
     scan,
     shared,
     signs,
     switches,
+    trials,
     warmth,
     writer,
 )
+from burnish.drive import DriveError  # noqa: E402
 
 ROOM = 2295104
 FAKE = "ASUS SDRW-08D2S-U FAKE"
@@ -218,7 +223,7 @@ class TestChoice(unittest.TestCase):
 
     def test_a_drive_that_does_not_list_its_speeds(self):
         choice = auto.Choice({**DISC, "write_speeds_kbps": []}, [self.burned(6.0, 50)])
-        self.assertEqual((choice.speeds, choice.switches(0x02)), ([], (0, False)))
+        self.assertEqual((choice.speeds, choice.switches([0x02])), ([], (0, 0)))
 
     def test_what_nobody_has_used_waits(self):
         """The first disc keeps to speeds that others have used. The next one can find out about another one."""
@@ -238,14 +243,27 @@ class TestChoice(unittest.TestCase):
         def choose(*scores, bits=on):
             """What comes after discs with these scores, where a negative one had the switch on."""
             tests = [self.burned(6.0, abs(score), ["a"] if score < 0 else []) for score in scores]
-            return auto.Choice(DISC, tests).switches(bits)
-        self.assertEqual(choose(), (0, False))
-        self.assertEqual(choose(60), (on, True))
-        self.assertEqual(choose(60, bits=0), (0, False))
-        self.assertEqual(choose(60, -30), (on, False))
-        self.assertEqual(choose(60, -120), (0, False))
-        self.assertEqual(choose(60, -30, -30, -30, -30, -30), (on, False))
-        self.assertEqual(choose(60, -63, 60, 61, 60, 62), (on, True), "it could just have been a worse disc")
+            return auto.Choice(DISC, tests).switches([bits])
+        self.assertEqual(choose(), (0, 0))
+        self.assertEqual(choose(60), (on, on))
+        self.assertEqual(choose(60, bits=0), (0, 0))
+        self.assertEqual(choose(60, -30), (on, 0))
+        self.assertEqual(choose(60, -120), (0, 0))
+        self.assertEqual(choose(60, -30, -30, -30, -30, -30), (on, 0))
+        self.assertEqual(choose(60, -63, 60, 61, 60, 62), (on, on), "it could just have been a worse disc")
+
+    def test_more_than_one_switch(self):
+        """No disc tries more than one thing. What is known to help is on from the start."""
+        off, a, b = (switches.named([key]) for key in ("smartburn-off", "a", "b"))
+
+        def choose(*tests, sure=0):
+            return auto.Choice(DISC, [self.burned(6.0, *test) for test in tests]).switches([off, a], sure)
+        self.assertEqual(choose(), (0, 0))
+        self.assertEqual(choose(sure=b), (b, 0))
+        self.assertEqual(choose((60,)), (off, off))
+        self.assertEqual(choose((60,), (30, ["smartburn-off"])), (off | a, a))
+        self.assertEqual(choose((60,), (120, ["smartburn-off"])), (a, a))
+        self.assertEqual(choose((60,), sure=off), (off | a, a))
 
     def test_a_bad_try_is_not_repeated_right_away(self):
         about = {**DISC, "profile": 0x1B}
@@ -334,7 +352,8 @@ class Discs(Small):
 
     def setUp(self):
         super().setUp()
-        for module, values in ((auto, {"SHORTEST": 4096, "FIRST": 2048}), (warmth, {"SAMPLE": 128, "PLACES": 8}),
+        for module, values in ((auto, {"SHORTEST": 4096}), (trials, {"SIZE": 2048}),
+                               (warmth, {"SAMPLE": 128, "PLACES": 8}),
                                (learn, {"PIECE": 4096, "SETTLES": 512, "SMALLEST": 1024})):
             patcher = mock.patch.multiple(module, **values)
             patcher.start()
@@ -640,8 +659,10 @@ class TestSetUp(Discs):
         self.assertEqual(code, 0)
         names = [e["event"] for e in events]
         steps = [e["key"] for e in events if e["event"] == "step"]
-        self.assertEqual(steps, ["cold", "warm", "erase", "test", "count", "clear"])
+        self.assertEqual(steps, ["cold", "warm", "trials", "erase", "test", "count", "clear"])
         self.assertEqual(steps, [s["key"] for s in events[names.index("plan")]["steps"]])
+        self.assertEqual([e["on"] for e in events if e["event"] == "trials"], [[]])
+        self.assertIn("None of the drive's switches makes a clear difference", html.unescape(self.saved_page("tune")))
         done = events[names.index("set_up")]
         self.assertFalse(done["cold_start"]["helps"])
         self.assertEqual(done["record"]["learned"]["best"]["x"], 4.0)
@@ -650,7 +671,7 @@ class TestSetUp(Discs):
         # A drive that has just burned something is not cold, so that is left out the next time
         code, events = self.events("auto", "--yes")
         self.assertEqual([e["key"] for e in events if e["event"] == "step"],
-                         ["warm", "erase", "test", "count", "clear"])
+                         ["warm", "trials", "erase", "test", "count", "clear"])
         self.assertIsNone(events[-1]["cold_start"])
         self.assertFalse(crowd.warm_up(FAKE)["helps"])
 
@@ -671,18 +692,106 @@ class TestSetUp(Discs):
         with mock.patch.object(auto, "is_cold", return_value=False):
             self.assertEqual(self.set_up("disk5")[0], 0)
 
+    def test_a_switch_that_helps(self):
+        """Every burn after the first two has other switches on. What helps is on for the rest, and for all such discs
+        from now on. With other discs it is worth a try."""
+        off = switches.named(["smartburn-off"])
+        for kind in ("dvd", "dvd+rw"):
+            self.new_disc(kind, FAKE_LASER="1,smart")
+            for path in self.paths(".json"):
+                os.remove(path)
+            with self.subTest(kind):
+                code, events = self.events("auto", "--yes")
+                self.assertEqual(code, 0)
+                trials_made = [e for e in events if e["event"] == "trial"]
+                self.assertEqual([len(e["switches"]) for e in trials_made], [4, 2, 2, 2, 2, 2, 2, 1])
+                self.assertEqual([e["count"] for e in trials_made], [7] * 7 + [8], "one more to make sure")
+                self.assertEqual(trials_made[-1]["text"], "SmartBurn off")
+                self.assertEqual([e["n"] for e in events if e["event"] == "burned"], [None, *range(8)])
+                said = next(e for e in events if e["event"] == "trials")
+                self.assertRegex(said["text"], r"^These discs come out better with SmartBurn off: [23]\d% fewer err")
+                record = self.result("tune")
+                self.assertEqual((record["trials"]["on"], len(record["trials"]["burns"])), (["smartburn-off"], 9))
+                self.assertEqual({tuple(way["switches"]) for way in record["ways"]}, {("smartburn-off",)})
+                self.assertEqual(record["learned"]["best"]["name"], "4x with SmartBurn off")
+                self.assertRegex(record["verdict"]["reason"], r"With SmartBurn off, there are [23]\d% fewer errors\.")
+                page = html.unescape(self.saved_page("tune"))
+                self.assertIn("What the drive's switches do", page)
+                self.assertIn("Switch A is probably HyperTuning, switch B is probably Online HyperTuning and", page)
+                with connect() as session:
+                    self.assertEqual(switches.Switches(session).now, 0)
+                self.assertEqual(self.events("info")[1][-1]["known"]["best"]["switches"], ["smartburn-off"])
+                # and others get to know what each of them did, too
+                with mock.patch.multiple(shared, SMALLEST=100, FASTEST=1000):
+                    data = shared.contents(self.paths(".json")[-1])[0]
+                self.assertEqual([len(burned[0].split(",")) for burned in data["trials"]["burns"]],
+                                 [1, 4, 2, 2, 2, 2, 2, 2, 1])
+                self.assertEqual(learn.work_out([shared.as_test(data)])["best"], record["learned"]["best"])
+        self.new_disc("dvd+rw")
+        code, out, _err = self.auto()
+        self.assertEqual(code, 0)
+        self.assertIn("It has SmartBurn off, because that was better so far.", out)
+        self.assertEqual({h & 128 for h in self.how()}, {128})
+        plans = []
+        for _n in range(2):
+            self.new_disc("dvd+r", FAKE_SIGNS="hos")
+            code, out, _err = self.auto()
+            self.assertEqual(code, 0)
+            plans.append(self.result("burn")["auto"]["text"])
+        self.assertNotIn("SmartBurn", plans[0])
+        self.assertIn("It also tries SmartBurn off.", plans[1])
+        self.assertEqual({h & 128 for h in self.how()}, {128})
+        disc = {"profile": 0x1B, "type": "DVD+R", "manufacturer_code": "OTHER"}
+        self.assertEqual(auto.helped_elsewhere(FAKE, disc), off)
+        self.assertEqual(auto.helped_elsewhere("ANOTHER DRIVE 1", disc), 0)
+
+    def test_burns_with_switches_that_go_wrong(self):
+        """That is no reason to give up on the rest."""
+        burn_once, made = pitforge.burn_once, []
+
+        def fails(*args):
+            made.append(args[-1])
+            if len(made) == broken:
+                raise DriveError("the laser would not have it")
+            return burn_once(*args)
+        for broken, count in ((7, 5), (4, None)):           # the first two were without any switch
+            self.new_disc("dvd", FAKE_LASER="1,smart")
+            made.clear()
+            with self.subTest(broken), mock.patch.object(pitforge, "burn_once", fails), mock.patch.object(
+                    pitauto, "burn_once", fails), mock.patch.object(auto, "is_cold", return_value=True):
+                code, out, err = self.set_up("--erase")
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("went wrong: the laser would not have it. The ones after it were left out.", out)
+                record = self.result("tune")
+                self.assertEqual(len(record.get("trials", {"burns": ()})["burns"]), count or 0)
+                self.assertGreater(len(record["stripes"]), 10)
+            with connect() as session:
+                self.assertEqual(switches.Switches(session).now, 0)
+
     def test_stopping(self):
         self.put_in("dvd")
         with mock.patch.object(forge.Counter, "count", side_effect=KeyboardInterrupt):
             self.assertEqual(self.set_up()[0], 130)
         self.assertEqual(self.paths(".json"), [])
+        self.new_disc("dvd")
+        with mock.patch.object(pitforge, "burn_once", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.set_up()[0], 130)
+        self.assertEqual(self.paths(".json"), [])
+        with connect() as session:
+            self.assertEqual(switches.Switches(session).now, 0)
 
     def test_what_it_would_do(self):
         self.put_in("dvd")
         about = self.events("info")[1][-1]["auto"]
         self.assertEqual((about["does"], about["known"], about["discs"]), ("set up", False, []))
-        self.assertEqual([s["key"] for s in about["steps"]], ["cold", "warm", "erase", "test", "count", "clear"])
-        self.put_in("dvd+r")
+        self.assertEqual([s["key"] for s in about["steps"]],
+                         ["cold", "warm", "trials", "erase", "test", "count", "clear"])
+        minutes = {s["key"]: s["minutes"] for s in about["steps"]}
+        self.assertAlmostEqual(minutes["trials"], 7 * minutes["warm"], delta=0.1)
+        self.put_in("dvd", FAKE_MAKER="pioneer")
+        about = self.events("info")[1][-1]["auto"]
+        self.assertNotIn("trials", [s["key"] for s in about["steps"]], "it has no such switches")
+        self.put_in("dvd+r", FAKE_MAKER="")
         self.assertEqual(self.events("info")[1][-1]["auto"]["does"], "burn")
         self.fill()
         self.assertIsNone(self.events("info")[1][-1]["auto"]["does"])

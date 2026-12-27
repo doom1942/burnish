@@ -23,17 +23,22 @@ private struct Way: Identifiable {
     let id: Int
     let name: String
     let colour: Color
-    let isPlain: Bool                   // a speed without any switch, which gets a line in the graph
+    let isPlain: Bool                   // a speed and nothing else that is new, which gets a line in the graph
 
     private static let colours = [Ink.first, Ink.second, Ink.speed, Ink.label]
 
     static func all(_ record: JSON) -> [Way] {
         let ways = record.ways.array
-        let speeds = ways.filter { $0.switches.array.isEmpty }.compactMap { $0.x.double }
+        let speeds = ways.filter { isPlain($0, in: record) }.compactMap { $0.x.double }
         return ways.enumerated().map { i, way in
             let speed = speeds.firstIndex(of: way.x.double ?? 0) ?? 0
-            return Way(id: i, name: way.name.string ?? "", colour: colours[speed % colours.count], isPlain: way.switches.array.isEmpty)
+            return Way(id: i, name: way.name.string ?? "", colour: colours[speed % colours.count], isPlain: isPlain(way, in: record))
         }
+    }
+
+    /// The first ways only differ in their speed. If the drive has a switch that helps, that can be on for all of them.
+    static func isPlain(_ way: JSON, in record: JSON) -> Bool {
+        way.switches.array.compactMap(\.string) == record.ways[0].switches.array.compactMap(\.string)
     }
 }
 
@@ -55,7 +60,8 @@ extension AppModel {
     var minutesToTest: Int {
         let all = speedsToTest.map(\.minutes)
         let average = all.reduce(0, +) / Double(max(all.count, 1))
-        return Int(((average + (testPlan.triesSwitches && hasSwitches ? 5 : 0)) / 5).rounded()) * 5
+        let more: Double = testPlan.triesSwitches && hasSwitches ? plan.disc?.test_burn.try_minutes.double ?? 5 : 0
+        return Int(((average + more) / 5).rounded()) * 5
     }
 
     func askToTest() {
@@ -102,6 +108,9 @@ struct TestBurnView: View {
         Bench(about: record.disc.exists ? record : JSON(nil), sideWidth: 280) {
             if !ways.isEmpty {
                 TestBurnGraphs(shown: shown)
+            } else if !shown.burned.isEmpty {
+                TrialsPlot(burns: shown.burned, names: model.switchNames)
+                Spacer(minLength: 0)
             } else if shown.tries.isEmpty {
                 Introduction()
             } else {
@@ -140,6 +149,10 @@ struct TestBurnView: View {
     private func progress(_ shown: Results, _ ways: [Way]) -> String? {
         guard !ways.isEmpty else {
             if shown.stage == "switches" { return "Finding out what the hidden switches do, before anything is burned" }
+            if let n = shown.trial.n.int, shown.trials.on.exists == false {
+                let what = ["erase": "erasing", "write": "burning", "count": "counting errors"][shown.stage] ?? "burning"
+                return "Burn \(n + 1) of \(shown.trial["count"].int ?? 0), \(what), with \(shown.trial.text.string ?? "")"
+            }
             return shown.stage == "erase" ? "Erasing all of the disc" : "Getting ready"
         }
         var parts: [String] = []
@@ -181,7 +194,7 @@ struct TestBurnView: View {
                 heading("Minutes", "What a full disc takes")
             }
             ForEach(Array(record.learned.ways.array.enumerated()), id: \.offset) { _, way in
-                if way.switches.array.isEmpty {
+                if Way.isPlain(way, in: record) {
                     GridRow {
                         name(way.name.string ?? "", ways)
                         Text(whole(way.score))
@@ -215,6 +228,7 @@ struct BesideOthers: View {
 
 /// The stripes on the disc, how many errors each has, and what follows from that.
 struct TestBurnGraphs: View {
+    @EnvironmentObject private var model: AppModel
     let shown: Results
 
     var body: some View {
@@ -234,6 +248,7 @@ struct TestBurnGraphs: View {
         if shown.record.learned.best.recipe.exists {
             RecipeStrip(parts: shown.record.learned.best.recipe.array, ways: plain, sectors: shown.end).frame(height: 82)
         }
+        if shown.record.trials.exists { TrialsPlot(burns: shown.record.trials.burns.array, names: model.switchNames) }
     }
 
     /// The stripes that were burned in one way.
@@ -331,8 +346,8 @@ private struct TestOptions: View {
                 }
                 if model.hasSwitches {
                     Toggle("With HyperTuning and the like", isOn: $model.testPlan.triesSwitches)
-                        .help("Burns some of the stripes with each of the drive’s burn switches on, to see which of them help. "
-                              + "Your drive has a list of them.")
+                        .help("Also burns it with each of the drive’s burn switches on, to see which of them help. A DVD-RW or DVD+RW is "
+                              + "burned again and again for that, which takes longer but says more. Your drive has a list of them.")
                 }
             }
             Text(model.canTest ? "Takes about \(max(model.minutesToTest, 5)) minutes"
