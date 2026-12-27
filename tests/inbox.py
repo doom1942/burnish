@@ -56,7 +56,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if there.steps:
             return self.answer({"error": there.steps.pop(0)})
         if asked["grant_type"] == "refresh_token" and asked["refresh_token"] != f"next-{there.given}":
-            return self.answer({"error": "bad_refresh_token"})
+            return self.answer({"error": "incorrect_client_credentials"})           # as the real one does
         there.given += 1
         return self.answer({"access_token": f"key-{there.given}", "token_type": "bearer",
                             **({"expires_in": there.lasts, "refresh_token": f"next-{there.given}",

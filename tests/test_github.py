@@ -95,7 +95,12 @@ class TestSigningIn(WithDisc):
     def test_a_key_that_was_taken_back(self):
         self.sign_in()
         self.there.given = 5                    # GitHub does not take the first one any more, nor the one after it
-        with self.assertRaises(github.SignedOut):
+        for steps in ([], ["bad_refresh_token"]):
+            self.there.steps = steps
+            with self.assertRaisesRegex(github.SignedOut, "has run out. Sign in again"):
+                github.comment(36, "a")
+        self.there.steps = ["temporarily_unavailable"]                              # that says nothing about the key
+        with self.assertRaisesRegex(DriveError, "Try again later"):
             github.comment(36, "a")
         github.sign_out()
         with self.assertRaisesRegex(github.SignedOut, "nobody is signed in"):

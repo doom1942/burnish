@@ -136,7 +136,9 @@ def _renewed(kept):
         raise SignedOut("GitHub does not know you any more. Sign in again")
     answer = _sign_in_step("oauth/access_token", grant_type="refresh_token", refresh_token=kept["renew"])
     if "access_token" not in answer:
-        if answer.get("error") == "bad_refresh_token":      # nobody has used Burnish for half a year, or it was revoked
+        # Nobody has used Burnish for half a year, or the permission was taken away. The second one is what GitHub says
+        # to a key that it does not know any more
+        if answer.get("error") in ("bad_refresh_token", "incorrect_client_credentials"):
             raise SignedOut("your sign-in with GitHub has run out. Sign in again")
         raise DriveError("GitHub gave no answer that makes sense. Try again later")
     key = _key_in(answer)
