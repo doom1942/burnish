@@ -591,9 +591,11 @@ def is_cold(drive_name):
 
 
 def minutes_for_one(disc):
-    """Roughly how long one of the short burns takes, with everything around it."""
-    speeds = writer.offered_speeds(disc)
-    return round((trials.size_for(disc) / forge.KIND.sectors_1x / min(speeds[0][0] if speeds else 4, 3.2) + 90) / 60, 1)
+    """Roughly how long one of the short burns takes, with everything around it: erasing the disc, setting the laser,
+    closing the disc and counting the errors."""
+    speeds, around = writer.offered_speeds(disc), 140 if disc["profile"] in writer.ERASABLE else 80
+    x = min(speeds[0][0] if speeds else 4, 3.2)
+    return round((trials.size_for(disc) / forge.KIND.sectors_1x / x + around) / 60, 1)
 
 
 def minutes_to_try(disc, available):

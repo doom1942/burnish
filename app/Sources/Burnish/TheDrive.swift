@@ -326,7 +326,8 @@ private struct KnownSoFar: View {
 
     /// What can be done about it with the disc that is in the drive now.
     @ViewBuilder private func action(_ key: String) -> some View {
-        if key == "speeds", model.plan.disc?.auto.does.string == "set up" {
+        let knowsSpeeds = model.about.so_far[0].done.bool               // one button is enough
+        if key == (knowsSpeeds ? "trials" : "speeds"), model.plan.disc?.auto.does.string == "set up" {
             Button("Get to know the drive…") {
                 model.tab = .auto
                 model.askToSetUp()

@@ -550,7 +550,7 @@ class TestTestBurns(Small):
 
     def test_switches_on_a_rewritable_disc(self):
         """That can be burned as often as it takes to try them all, and then once more with those that help."""
-        for kind, erases in (("dvd", 9), ("dvd+rw", 0)):
+        for kind, erases, minutes in (("dvd", 9, 18), ("dvd+rw", 0, 10)):
             for end in ("", ".how"):
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(self.disc + end)
@@ -558,7 +558,7 @@ class TestTestBurns(Small):
             with self.subTest(kind), mock.patch.object(trials, "SIZE", 2048), \
                     mock.patch.multiple(warmth, SAMPLE=128, PLACES=8):
                 about = self.events("info")[1][-1]["test_burn"]
-                self.assertEqual(about["try_minutes"], 12, "8 short burns")
+                self.assertEqual(about["try_minutes"], minutes, "8 short burns")
                 code, events = self.events("tune", "--yes", "--untested", "--try-switches", "--speeds", "6,4")
                 self.assertEqual(code, 0)
                 self.assertEqual(sum(e["event"] == "trial" for e in events), 9)
