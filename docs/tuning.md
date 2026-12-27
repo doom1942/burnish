@@ -30,7 +30,7 @@ What to expect:
 
 | | |
 |---|---|
-| Your first disc of a kind | Good, but not the best your drive can do, since parts of it went on trying things out. If [other people have burned this kind](database.md) in the same drive, it starts from what they found and gets much closer |
+| Your first disc of a kind | Good, but not the best your drive can do, since parts of it went on trying things out. If you've [signed in](database.md) and other people have burned this kind in the same drive, it starts from what they found and gets much closer |
 | The next few | Closer each time |
 | After that | There isn't much left to gain. One can still come out worse than the last, because discs differ |
 
@@ -48,11 +48,14 @@ With a DVD-RW or DVD+RW, Burnish can sort out a few things before you burn anyth
 
 1. It burns part of the disc with the drive cold, then does it again now that it's warm. If that made a
    difference, it warms the drive up from then on.
-2. It fills the disc with rings at every speed and counts the errors in each.
-3. It erases the disc again.
+2. If your drive has [SmartBurn, HyperTuning and the like](#hypertuning-and-friends), it burns that part
+   again and again with those on and off, to see [what each of them does](#do-they-help).
+3. It fills the disc with rings at every speed and counts the errors in each. If one of those settings
+   helped, it's on for this.
+4. It erases the disc again.
 
-That's about 50 minutes. What it learns about speeds is only about this kind of disc. What it learns about
-the drive goes for all of them.
+That's about 50 minutes, or an hour and a half if your drive has those settings. What it learns about speeds
+and settings is only about this kind of disc. What it learns about warming up goes for all of them.
 
 ## HyperTuning and friends
 
@@ -69,8 +72,27 @@ Burnish finds them by asking the drive. Mine answers that it has four:
 | **Online HyperTuning** | Keeps checking what it has just burned, and adjusts |
 | **OverSpeed** | Burns faster than the disc was made for |
 
-Does it help? The first DVD+R I burned with what I think is HyperTuning scored 82. An older disc of the same
-kind scored 175. That's one disc each, so it proves nothing, but it's why I wanted this in here.
+### Do they help?
+
+That's up to your drive and your discs, so Burnish tries it. **Get to know your drive** does it with a DVD-RW or
+DVD+RW. **Tune > Test burn** does the same if you tick **With HyperTuning and the like**.
+
+These settings only do something from the start of a burn. So Burnish burns the first 700 MB over and over, eight
+times if your drive has three or four of them, each time with other ones on. Every one of them is on in half of
+those burns. So each burn says something about all of them, and it shows if two of them only help together. If
+something seems to help, there's one more burn with just that, to make sure.
+
+Then you get told about each of them: fewer errors, more errors, or no clear difference. Whatever clearly helps is
+on from then on for that kind of disc, in Auto and as the "best known" in Burn by hand. For other kinds of disc it's
+only a hint, so Auto tries it on the second one and compares that with the first.
+
+**What I've seen so far**, always with one disc each, so none of it proves anything:
+
+- A DVD+R with what I think is HyperTuning on scored 82. An older disc of the same kind scored 175.
+- A DVD-RW with SmartBurn off and Online HyperTuning on had 40% fewer PI errors than the burn before it, up to
+  3.4 GB. It had about as many PI failures, and it was as bad as ever at the edge.
+- I'd burned that kind of DVD-RW 20 times before, with every combination of HyperTuning, Online HyperTuning and
+  OverSpeed, and couldn't tell the difference. SmartBurn was on for all of those.
 
 ### Which is which
 
@@ -98,20 +120,17 @@ You can check with your own eyes, too. The author of ImgBurn says that the light
 HyperTuning is at work. If yours does that with a switch on, `burnish settings --blinks a` makes a note of
 it.
 
-What your drive shows goes into [the database](database.md) if you share your results. If somebody with the
-same drive got there first, you see the right names from the start.
+What your drive shows goes into [the database](database.md) if you've signed in. If somebody with the same drive got
+there first, you see the right names from the start.
 
 ### Turning them on
 
-**Your drive** has a menu for each of them, and what you pick there goes for every disc. I'd leave
-HyperTuning at **Up to Auto**: that tries it on the second disc of each kind, and keeps it on if that disc
-had fewer errors than the first.
+**Your drive** has a menu for each of them, and what you pick there goes for every disc. I'd leave them all at
+**Up to Auto**. That has on what has helped with this kind of disc. If it hasn't been tried yet, HyperTuning
+gets its turn on the second disc of each kind, and stays on if that one had fewer errors than the first.
 
 A drive forgets these settings when it loses power. Burnish sets them again before each burn, and puts them
 back afterwards.
-
-Don't expect miracles. I burned the same DVD-RW 20 times with every combination of the three, and couldn't
-tell the difference. That fits, because HyperTuning isn't for DVD-RW.
 
 ### Settings nobody has explained
 
@@ -200,13 +219,21 @@ set to the best known, and draws what the recipe asked for next to what the driv
 
 A laser changes as it warms up, and the drive only sets it just before a burn. If the drive was cold at that
 moment, the setting may not fit any more a few minutes later. On my ASUS, the first burn after 40 minutes of
-rest had over 60% more errors than the ten that came after it. It only happened the once, so I wouldn't bet
-on it, but it's easy to test.
+rest had over 60% more errors than the ten that came after it. When Burnish got to know the same drive a few
+days later, it was a third more.
 
-To warm a drive up, Burnish keeps it busy for ten minutes without writing anything. Depending on the disc,
-the laser follows the empty groove, goes through a burn on low, or just reads. If the disc in the drive isn't
-good for any of that, Burn by hand asks for another one first and then for yours again. Auto doesn't bother
-you with that and starts right away.
+**More isn't better.** Those ten burns took over an hour, and they didn't get any better along the way. After a
+few minutes, a drive loses heat as fast as it makes it, and that's as warm as it gets. Too much heat can hurt,
+too: [somebody's two-layer discs](https://forum.imgburn.com/topic/17817-dvdr-dl-blanks-like-it-cool) kept failing
+until he let the drive cool down in between.
+
+To warm a drive up, Burnish keeps it busy for ten minutes without writing anything. It skips that if the drive
+has been busy in the last twenty. Depending on the disc, the laser follows the empty groove, goes through a burn
+on low, or just reads. If the disc in the drive isn't good for any of that, Burn by hand asks for another one
+first and then for yours again. Auto doesn't bother you with that and starts right away.
+
+I don't know of a DVD drive that says how warm it is. Burnish asks yours anyway. If it answers, you'll see that
+under **Your drive**.
 
 The **warm-up test** shows whether it does yours any good. It burns the same DVD-RW or DVD+RW six times:
 twice after half an hour of rest, twice straight after other work, and twice after a rest and a warm-up. It

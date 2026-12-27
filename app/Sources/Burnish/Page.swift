@@ -166,8 +166,8 @@ extension AppModel {
         page.title = "Put in a disc"
         page.text = "A blank one to burn something on it, or any other one to see how good it is."
         if !isSetUp {
-            page.text = "If you have a DVD-RW, start with that. Burnish gets to know your drive with it, and you can use the "
-                + "disc again afterwards."
+            page.text = "If you have a DVD-RW or a DVD+RW, start with that. Burnish gets to know your drive with it, and you can "
+                + "use the disc again afterwards."
             page.note = "A blank disc to burn something on it will do as well, and so will any other one, to see how good it is."
         }
         page.others = [Deed("Open the drive", isOn: !ejecting) { self.eject() }]
@@ -181,8 +181,11 @@ extension AppModel {
         let minutes = Int(((auto.minutes.double ?? 50) / 5).rounded()) * 5
         page.about = "\(plan.kind) in your \(drive.name)"
         page.title = "Get to know your drive"
-        page.text = "Which speed does your drive burn best at, and does it have to be warm first? Burnish burns this disc at every "
-            + "speed and counts the errors. You only do this once, it takes about \(minutes) minutes, and you can walk away."
+        let takes = inWords(minutes)
+        page.text = "Which speed does your drive burn best at, and does it have to be warm first? "
+            + (hasHyperTuning ? "Do SmartBurn, HyperTuning and the like do any good? " : "")
+            + "Burnish burns this disc in every way and counts the errors. You only do this once, it takes about \(takes), and you can "
+            + "walk away."
         if plan.target.replaces.bool {
             page.warning = "What is on the disc now will be lost. You can use the disc again afterwards."
             page.face.burned = shareInUse
@@ -209,19 +212,34 @@ extension AppModel {
         history(&page, auto.discs.array.compactMap { $0.score.double }, auto.lesson.string)
         if page.lesson.text.isEmpty, !isSetUp {
             page.note = "Burnish does not know this drive yet, so the first disc also shows it how the drive burns. Setting it up "
-                + "with a DVD-RW first makes that one better."
+                + "with a DVD-RW or a DVD+RW first makes that one better."
         }
+        addOthers(&page)
         if auto.tells_apart.bool, hidesHyperTuning {
             page.rows.append(Deed("Find out what the drive’s hidden switches do") { self.tellApart() })
         }
         if auto.does.string == "set up" {
-            page.rows.append(Deed("Get to know the drive again") { self.askToSetUp() })
+            let isNew = hasHyperTuning && about.so_far.array.contains { $0.key.string == "trials" && !$0.done.bool }
+            page.rows.append(Deed(isNew ? "Find out whether SmartBurn and HyperTuning help" : "Get to know the drive again") {
+                self.askToSetUp()
+            })
         }
         if hasSomething {
             page.rows += rowsForFullDisc
             if plan.target.erasable.bool { page.rows.append(Deed("Erase it…") { self.askToErase() }) }
         }
         return page
+    }
+
+    /// What others have found about this kind of disc: a way to check it, or to see it at all.
+    private func addOthers(_ page: inout Page) {
+        guard let found = plan.disc else { return }
+        if !found.ways.array.isEmpty, found.known.from.string == "others", canTest {
+            page.rows.append(Deed("Check on your drive what others have found") { self.show(.tune) })
+        }
+        if isSignedOut, page.lesson.text.isEmpty, found.info.disc.manufacturer_code.exists, found.info.disc.kind.string == "dvd" {
+            page.rows.append(Deed("Sign in to see what others have found") { self.askToSignIn() })
+        }
     }
 
     /// This disc and what goes on it are both there.
@@ -371,8 +389,8 @@ extension AppModel {
     }
 
     private static let setUpNames = [
-        "cold": "Burn it with the drive cold", "warm": "Burn it again with the drive warm", "erase": "Erase all of it",
-        "count": "Count the errors in every ring", "clear": "Erase it again, ready to use"]
+        "cold": "Burn it with the drive cold", "warm": "Burn it again with the drive warm", "trials": "Try its burn settings",
+        "erase": "Erase all of it", "count": "Count the errors in every ring", "clear": "Erase it again, ready to use"]
     private static let burnNames = [
         "switches": "Find out what the hidden switches do", "warm": "Warm the drive up", "write": "Burn it",
         "verify": "Compare every byte", "quality": "Count the errors"]
@@ -385,6 +403,7 @@ extension AppModel {
             if n < current {
                 made.state = .done
                 if let score = shown.tried[all[n]] { made.note = "error score \(Int(score.rounded()))" }
+                if all[n] == "trials" { made.note = whatHelps(shown.trials) }
             } else if n == current {
                 made.state = .now
                 made.note = percent(share)
@@ -394,6 +413,23 @@ extension AppModel {
             return made
         }
     }
+
+    /// What came of trying the switches of the drive, in a few words.
+    private func whatHelps(_ trials: JSON) -> String {
+        guard trials.exists else { return "" }
+        let names = switchNames, helps = trials.on.array.compactMap(\.string).map { names[$0] ?? $0 }
+        return helps.isEmpty ? "none of them helps" : "\(helps.listed) \(helps.count == 1 ? "helps" : "help")"
+    }
+
+    /// "50 minutes", "an hour and 20 minutes" or "2 hours"
+    private func inWords(_ minutes: Int) -> String {
+        if minutes < 75 { return "\(minutes) minutes" }
+        let hours = minutes / 60, rest = minutes % 60, whole = hours == 1 ? "an hour" : "\(hours) hours"
+        return rest == 0 ? whole : "\(whole) and \(rest) minutes"
+    }
+
+    /// Whether this is one of the drives with SmartBurn, HyperTuning and so on.
+    private var hasHyperTuning: Bool { (plan.disc?.info.switches.array ?? []).contains { $0.key.string == "a" } }
 
     private func percent(_ share: Double) -> String { "\(Int((100 * min(max(share, 0), 1)).rounded(.down)))%" }
 
@@ -442,7 +478,13 @@ extension AppModel {
         var share = shown.share
         if shown.todo == "test" { share = share / burning }
         if shown.todo == "count" { share = (share - burning) / (1 - burning) }
+        let isTrying = shown.todo == "trials", trial = shown.trial.n.int ?? 0, all = shown.trial["count"].int ?? 0
+        if isTrying {
+            let done: Double = shown.stage == "erase" ? 0 : share
+            share = (Double(trial) + done) / Double(max(all, 1))
+        }
         var names = Self.setUpNames
+        if hasHyperTuning { names["trials"] = "Try SmartBurn, HyperTuning and the like" }
         let speeds = plan.disc?.test_burn.speeds.array.compactMap { $0[0].double.map { "\($0.short)x" } } ?? []
         names["test"] = speeds.isEmpty ? "Burn rings at every speed" : "Burn rings at \(speeds.listed)"
         if minutes["cold"] == nil { names["warm"] = "Burn a part of it" }
@@ -457,6 +499,11 @@ extension AppModel {
         }
         page.text = "You only do this once, and you can walk away. \(timeLeft(left))"
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
+        if isTrying, all > 0 {
+            let names = shown.trial.about.string.map { " \($0)" } ?? ""
+            page.note = "Burn \(trial + 1) of \(all), with \(shown.trial.text.string ?? "").\(names) They go on and off to show which of "
+                + "them leave fewer errors."
+        }
 
         if shown.todo == "test" || shown.todo == "count" {
             rings(&page, shown)
@@ -482,12 +529,14 @@ extension AppModel {
             return DiscFace.Ring(from: from * scale, to: to * scale, shade: .way(way))
         }
         let counted = shown.record.stripes.exists ? shown.record.stripes.array : shown.counted
-        for (n, way) in shown.record.ways.array.enumerated() where way.switches.array.isEmpty {
+        let ways = shown.record.ways.array, always = ways.first?.switches.array.count ?? 0     // the others try one more
+        for (n, way) in ways.enumerated() where way.switches.array.count == always {
             let points = counted.filter { $0.way.int == n }.compactMap { stripe -> DiscLine.Point? in
                 guard let at = stripe.at.double, let score = stripe.score.double else { return nil }
                 return DiscLine.Point(place: at * scale, score: score)
             }
-            if !points.isEmpty { page.lines.append(DiscLine(name: way.name.string ?? "", points: points, isMain: n == 0)) }
+            let speed = way.x.double.map { "\($0.short)x" } ?? ""
+            if !points.isEmpty { page.lines.append(DiscLine(name: speed, points: points, isMain: n == 0)) }
         }
         if running == nil { return }
         if counting {
@@ -612,6 +661,7 @@ extension AppModel {
             var said: [String] = []
             if !isRight, let reason = compared?.reason.string { said.append(reason) }
             if let counted { said.append("\(counted.title.string ?? ""). \(counted.reason.string ?? "")") }
+            if let theirs = record.others.text.string { said.append(theirs) }
             page.text = said.isEmpty ? record.summary.string ?? "" : said.joined(separator: " ")
         }
         if let score = record.score.double {
@@ -647,8 +697,15 @@ extension AppModel {
         page.about = "\(shown.record.disc.type.string.map { Medium.name($0) } ?? "Disc") in your \(drive?.name ?? "drive")"
         page.title = "Your drive is ready"
         page.text = shown.setUp.cold_start.text.string ?? "Burnish has seen how this drive burns."
+        let theirs = shown.setUp.record.others.text.string.map { " " + $0 } ?? ""
+        let trials = shown.setUp.record.trials, titles = switchTitles
+        var more = trials.exists && trials.on.array.isEmpty ? " \(trials.text.string ?? "")" : ""
+        for key in trials.on.array.compactMap(\.string) {
+            guard let title = titles[key], title.contains(", probably ") else { continue }
+            more += " \(title.replacingOccurrences(of: ", probably ", with: " is probably "))."
+        }
         page.lesson = (title: "What this disc taught it",
-                       text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")")
+                       text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")\(more)\(theirs)")
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
         if hidesHyperTuning {
             page.note += " That disc also shows which of the drive’s hidden switches is HyperTuning, before anything is burned on it."

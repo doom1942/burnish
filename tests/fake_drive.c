@@ -61,6 +61,7 @@
  * also halves them. Set to turns, 6x is much better than 4x up to halfway and worse after that.
  * Set to cold, there are more if the disc stood still for a while before the burn, and the drive
  * has not done anything since. Set to own, there are fewer if a Plextor uses its own strategies.
+ * With smart after any of these, as in "turns,smart", there are a third fewer with SmartBurn off.
  * What was burned how is kept in a file ending in .how.
  * FAKE_SIGNS says what burn switches A, B and C do, with a letter for each: h is HyperTuning, which takes the
  * laser longer to set, o is Online HyperTuning, which stops a burn now and then, and s is OverSpeed, which offers
@@ -68,6 +69,7 @@
  * FAKE_CLOCK names a file. Then the drive only adds the seconds for its laser to those in there, and takes no time.
  * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_KEPT names a file where a drive keeps its region, and a Plextor or a Pioneer its own settings.
+ * FAKE_DEGREES is how warm it says that it is. Without it, it does not know that question, as is usual.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
@@ -246,12 +248,16 @@ static uint32_t stride(void) {
 /* A drive is cold once its disc has stood still for a moment, until it does some work. */
 static double still_since;
 static int cold;
-/* How one block was burned: its speed in x, 16 if switch A was on, 32 if the drive was cold, and 64
- * if a Plextor only used the strategies in its firmware. */
+/* How one block was burned: its speed in x, 16 if switch A was on, 32 if the drive was cold, 64 if a
+ * Plextor only used the strategies in its firmware, and 128 if SmartBurn was off. */
 static const char *how_file(void) {
     static char path[1024];
     snprintf(path, sizeof path, "%s.how", disc_file());
     return path;
+}
+static int laser_is(const char *name) {
+    const char *laser = getenv("FAKE_LASER");
+    return laser && !strncmp(laser, name, strlen(name)) && (!laser[strlen(name)] || laser[strlen(name)] == ',');
 }
 static int laser_errors(uint32_t at, uint32_t noise, uint32_t *first, uint32_t *second) {
     const char *laser = getenv("FAKE_LASER");
@@ -260,11 +266,12 @@ static int laser_errors(uint32_t at, uint32_t noise, uint32_t *first, uint32_t *
     if (f) fclose(f);
     if (how == EOF || !how) return 0;
     double across = (double)at / disc_room(), errors = 9 + 6 * across;
-    if ((how & 15) == 6) errors *= strcmp(laser, "turns") ? 0.9 + 3 * across * across : across < 0.5 ? 0.4 : 1.8;
+    if ((how & 15) == 6) errors *= !laser_is("turns") ? 0.9 + 3 * across * across : across < 0.5 ? 0.4 : 1.8;
     if ((how & 15) == 2) errors *= 1.8;
-    if (how & 16 && !strcmp(laser, "a")) errors *= 0.5;
-    if (how & 32 && !strcmp(laser, "cold")) errors *= 1.7;
-    if (how & 64 && !strcmp(laser, "own")) errors *= 0.5;
+    if (how & 16 && laser_is("a")) errors *= 0.5;
+    if (how & 32 && laser_is("cold")) errors *= 1.7;
+    if (how & 64 && laser_is("own")) errors *= 0.5;
+    if (how & 128 && strstr(laser, "smart")) errors *= 0.67;
     *first = (uint32_t)(errors * (0.7 + 0.6 * (noise & 63) / 63) + 0.5);
     *second = errors / 60 * 256 > (noise * 37 & 255);
     return 1;
@@ -384,7 +391,8 @@ static void note_how(int64_t lba, uint32_t count) {
     FILE *f = getenv("FAKE_LASER") ? fopen(how_file(), access(how_file(), F_OK) ? "wb" : "r+b") : NULL;
     if (f && !fseek(f, (long)(lba / 16), SEEK_SET))
         for (uint32_t i = 0; i < count; i += 16)
-            fputc((int)(write_kbps / 1385) | (drive_switches & 2 ? 16 : 0) | (cold ? 32 : 0) | (own_mode() ? 0 : 64), f);
+            fputc((int)(write_kbps / 1385) | (drive_switches & 2 ? 16 : 0) | (cold ? 32 : 0) | (own_mode() ? 0 : 64)
+                  | (drive_switches & 0x20 ? 128 : 0), f);
     if (f) fclose(f);
 }
 
@@ -412,6 +420,13 @@ static int settings_command(const uint8_t *c, const uint8_t *d, size_t cap, uint
         *len = head + n; *asked = c[0] == 0x1A ? c[4] : (size_t)(c[7] << 8 | c[8]);
         if (head == 4) r[0] = (uint8_t)(*len - 1);
         else put16(r, (uint32_t)*len - 2);
+        return 0;
+    }
+    case 0x4D: {                                          /* LOG SENSE: how warm it is */
+        const char *degrees = getenv("FAKE_DEGREES");
+        if (!degrees || (c[2] & 0x3F) != 0x0D) return NOT_MINE;
+        r[0] = 0x0D; put16(r + 2, 12); r[7] = 2; r[9] = (uint8_t)atoi(degrees); r[11] = 1; r[13] = 2; r[15] = 70;
+        *len = 16; *asked = c[7] << 8 | c[8];
         return 0;
     }
     case 0x5C:                                            /* how full the buffer is. During a burn that changes */

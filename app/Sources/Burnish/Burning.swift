@@ -296,7 +296,7 @@ extension AppModel {
             if event.event.string == "info" {
                 self.plan.disc = event
                 self.plan.speed = event.known.exists ? BurnPlan.best : 0
-                self.plan.switches = self.switchesAlwaysOn
+                self.plan.switches = self.switchesAlwaysOn.union(self.switchesThatHelp.filter { self.wish(for: $0) != false })
                 self.plan.layerBreak = 0
                 self.noticeBlankDisc()
             }
@@ -348,6 +348,9 @@ extension AppModel {
         if alert.runModal() == .alertFirstButtonReturn { burn(erasing: warned) }
     }
 
+    /// The switches of the drive that are part of the best known way to burn this disc.
+    private var switchesThatHelp: [String] { plan.disc?.known.best.switches.array.compactMap(\.string) ?? [] }
+
     /// Without `erasing`, the tool leaves a disc alone that turns out to have something on it.
     func burn(erasing: Bool) {
         guard let contents = contents() else { return }
@@ -362,6 +365,8 @@ extension AppModel {
         if habits.checksItself, plan.target.checks_itself.bool { arguments.append("--careful") }
         let switches = (plan.disc?.info.switches.array ?? []).compactMap { $0.key.string }.filter { plan.switches.contains($0) }
         if !switches.isEmpty { arguments += ["--switches", switches.joined(separator: ",")] }
+        let unwanted = switchesThatHelp.filter { !plan.switches.contains($0) }
+        if plan.speed == BurnPlan.best, !unwanted.isEmpty { arguments += ["--without", unwanted.joined(separator: ",")] }
         if habits.compares { arguments.append("--compare") }
         if habits.ejects { arguments.append("--eject") }
         if plan.copies > 1, !plan.simulates { arguments += ["--copies", String(plan.copies)] }
@@ -469,6 +474,7 @@ struct BurnView: View {
             Headline(tab: .burn, title: title(shown), detail: detail(shown),
                      hint: "Burns an image, or your own files and folders. Then it checks the disc and shows how good it is.")
             if shown.record.burn.exists { Afterwards(tests: shown.record.after.array) }
+            BesideOthers(found: shown.record.others)
             if let made = shown.made { MadeImage(url: made) }
             if model.running == nil, shown.record.burn.exists {
                 Button("Burn another disc") { model.results[.burn] = nil }
@@ -644,7 +650,7 @@ private struct BurnOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            WaysToBurn(ways: model.plan.disc?.ways.array ?? [])
+            WaysToBurn(ways: model.plan.disc?.ways.array ?? [], isKnown: isKnown)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow {
                     Text("Speed").foregroundStyle(.secondary)
@@ -697,15 +703,28 @@ private struct BurnOptions: View {
 
     private var known: JSON { model.plan.disc?.known ?? JSON(nil) }
 
+    /// Whether others can have burned this kind of disc, which takes a DVD that says who made it.
+    private var isKnown: Bool {
+        let disc = model.plan.disc?.info.disc ?? JSON(nil)
+        return disc.manufacturer_code.exists && disc.kind.string == "dvd"
+    }
+
+    /// What burns of someone's own say, next to those of others.
+    private var fromYourOwn: String {
+        let theirs = model.plan.disc?.ways[0].name.string
+        return "From your own discs." + (theirs == nil || theirs == known.best.name.string ? ""
+                                         : " They count for more than what others have found.")
+    }
+
     /// Where the best speed comes from, or a place to write a recipe.
     @ViewBuilder private var aboutSpeed: some View {
         VStack(alignment: .leading, spacing: 5) {
             if model.plan.speed == BurnPlan.own {
                 TextField("Recipe", text: $model.plan.habits.recipe, prompt: Text("6, 4@2300"))
                 Text(Recipe(model.plan.habits.recipe)?.meaning ?? "6, 4@2300 is 6x, and 4x from 2,300 MB on.")
-            } else {
+            } else if known.exists {
                 if let recipe = bestRecipe { Text(recipe) }
-                Text(known.from.string != "others" ? "From your own discs."
+                Text(known.from.string != "others" ? fromYourOwn
                      : known.same.bool ? "From what others have shared."
                      : "From what others have shared, with another firmware in the same drive.")
             }
@@ -789,8 +808,18 @@ private struct BurnOptions: View {
 private struct WaysToBurn: View {
     @EnvironmentObject private var model: AppModel
     let ways: [JSON]
+    let isKnown: Bool
 
     var body: some View {
+        if ways.isEmpty, isKnown, model.isSignedOut {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("What has worked for others").font(.headline)
+                Text("Somebody with a drive like yours may have burned this kind of disc already.").foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Sign in to see it…") { model.askToSignIn() }.buttonStyle(.link)
+            }
+            .padding(.bottom, 6)
+        }
         if !ways.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("What has worked for others").font(.headline)
@@ -800,6 +829,9 @@ private struct WaysToBurn: View {
                 ForEach(Array(ways.prefix(5).enumerated()), id: \.offset) { n, way in
                     Button { choose(way, isBest: n == 0) } label: { row(way, isBest: n == 0) }.buttonStyle(.plain)
                 }
+                Button("Check on my drive…") { model.tab = .tune }.buttonStyle(.link)
+                    .help("Opens the test burn, which shows whether this is right for your drive too. Every disc that you burn and scan "
+                          + "checks it as well.")
             }
             .padding(.bottom, 6)
         }
@@ -814,8 +846,8 @@ private struct WaysToBurn: View {
 
     private func row(_ way: JSON, isBest: Bool) -> some View {
         let isChosen = model.plan.speed == BurnPlan.best ? isBest && isBestKnown : model.plan.uses(way)
-        let extra = way.more.int ?? 0
-        let note = isBest ? "best" : extra > 0 ? "+\(extra)% errors" : ""
+        let extra = way.more.int ?? 0, backing = way.backing.string ?? ""
+        let note = isBest ? (isBestKnown ? "best" : "their best") : extra > 0 ? "+\(extra)% errors" : ""
         return HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: isChosen ? "smallcircle.filled.circle.fill" : "circle")
                 .foregroundColor(isChosen ? Ink.accent : .secondary)
@@ -826,12 +858,26 @@ private struct WaysToBurn: View {
                     Text(note).foregroundColor(isBest ? Ink.good : .secondary)
                 }
                 Text(way.said.string ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
+                if !backing.isEmpty {
+                    Label(backing, systemImage: (way.agree.int ?? 0) > 1 ? "checkmark" : "questionmark")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).labelStyle(Close())
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}
+
+/// A small symbol right next to the text.
+private struct Close: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
     }
 }
 

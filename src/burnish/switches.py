@@ -93,6 +93,11 @@ def keys(bits):
     return [s.key for s in SWITCHES if s.bit & bits]
 
 
+def single(bits):
+    """These switches one by one."""
+    return [s.bit for s in SWITCHES if s.bit & bits]
+
+
 def in_words(bits):
     names = [s.phrase for s in SWITCHES if s.bit & bits]
     return " and ".join(filter(None, (", ".join(names[:-1]), names[-1]))) if names else "no switch on"
@@ -109,6 +114,14 @@ def translate(text, names):
     if not names:
         return text
     return re.sub(r"\b[Ss]witch ([ABC])\b", lambda m: names.get(m.group(1).lower(), m.group(0)), text)
+
+
+def probably(names, bits=UNNAMED):
+    """What these hidden switches of a Lite-On are likely to be, as a sentence. `names` are those that are certain."""
+    guesses = [f"{s.name[0].lower()}{s.name[1:]} is probably {FEATURES[s.maybe].name}" for s in SWITCHES
+               if s.maybe and s.bit & bits and s.key not in names and FEATURES[s.maybe].name not in names.values()]
+    said = ", ".join(guesses[:-1]) + (" and " if guesses[1:] else "") + guesses[-1] if guesses else ""
+    return f"{said[0].upper()}{said[1:]}." if said else ""
 
 
 def about(switch, sign=None, taken=()):

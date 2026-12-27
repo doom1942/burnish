@@ -10,22 +10,22 @@ import time
 
 from . import (
     burn,
+    crowd,
     drivers,
     forge,
     learn,
     mmc,
     pitdrive,
-    rank,
     report,
-    shared,
     signs,
     strategies,
     switches,
+    trials,
     warmth,
     writer,
 )
 from .drive import INTERRUPTED, DriveError
-from .output import disc_line, duration, finish, gb, minutes, new_record, take
+from .output import disc_line, duration, finish, gb, minutes, new_record, take, times
 from .picture import COLUMNS
 from .pitburn import confirm, disc_to_write, erase
 
@@ -48,14 +48,18 @@ def cmd_tune(args, out):
         bits = switches.Switches(session).available if args.try_switches else 0
         if args.try_switches and not bits:
             out.say("This drive has no burn switches, so only speeds are compared.")
+        tried, on, more = (), 0, {}
+        if bits and disc["profile"] in warmth.TESTABLE:         # it can be burned as often as that takes
+            out.say("Burning the start of the disc again and again, each time with other switches on")
+            found, on, disc = try_switches(out, drive, session, disc)
+            bits, more = 0, {"trials": found} if found else {}
         if forge.needs_erasing(disc):
             out.say("Erasing all of the disc first. That takes about as long as filling it.")
             disc = erase(out, session, True)
-        tried = ()
         if bits & switches.UNNAMED and signs.problem_with(disc) is None:        # first without burning anything
             tried = pitdrive.tell_apart_first(out, drive, session, disc, args.out_dir)
             disc = disc_to_write(session)
-        tune(args, out, drive, session, disc, bits, tried=tried)
+        tune(args, out, drive, session, disc, bits, more, tried, on)
     return 0
 
 
@@ -87,10 +91,14 @@ class Countdown:
         return max(0.0, self.whole - done) * pace
 
 
-def tune(args, out, drive, session, disc, bits, more=None, tried=()):
-    """A test burn on a disc that is ready for it. `more` is what else to keep with the result, and `tried` is what
-    the switches of the drive did before it. Returns the record."""
-    ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits)
+def tune(args, out, drive, session, disc, bits, more=None, tried=(), always=0):
+    """A test burn on a disc that is ready for it. `bits` are the switches of the drive to try, and `always` those to
+    have on all along. `more` is what else to keep with the result, and `tried` is what the switches did before it.
+    Returns the record."""
+    theirs = crowd.found(drive.name, disc)
+    if theirs:
+        out.say(crowd.in_words(theirs))
+    ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits, always)
     test = forge.Test(session, disc, drive.vendor, ways, out.say)
     burning = forge.seconds_to_burn(test.plan, disc["profile"] in writer.ONCE)
     counting = forge.seconds_to_count(test.plan)
@@ -156,6 +164,7 @@ def tune(args, out, drive, session, disc, bits, more=None, tried=()):
         raise DriveError("the test was stopped before there was enough to learn anything from it" if stopped else
                          "too few stripes could be burned to learn anything from them")
     record["verdict"] = record["learned"]["verdict"]
+    record["others"] = crowd.beside(theirs, record)
     if bits & switches.UNNAMED:
         found = signs.judge([*tried, *signs.of_test_burn(record)], switches.keys(bits & switches.UNNAMED))
         record["signs"] = signs.remember(drive.name, found)
@@ -167,6 +176,8 @@ def tune(args, out, drive, session, disc, bits, more=None, tried=()):
         record["together"] = {k: known[k] for k in ("tests", "burns", "best", "verdict")}
     paths = report.save_tune(base, record)
     _say_learned(out, record["learned"], record.get("together"))
+    if record["others"]:
+        out.say("{title}. {text}".format(**record["others"]))
     if record.get("signs"):
         out.say("{title}. {reason}".format(**record["signs_verdict"]))
     finish(out, record, paths)
@@ -183,6 +194,97 @@ def _say_learned(out, learned, together):
     out.say(f"{learned['verdict']['title']}. {learned['verdict']['reason']}")
     if together:
         out.say(f"Together with earlier burns: {together['verdict']['title']}. {together['verdict']['reason']}")
+
+
+# --------------------------------------------------------------------------
+# what do the switches do?
+
+def burn_once(out, drive, session, disc, size, source, kbps, name):
+    """Burn this much and count the errors in it. Returns what came of it, and the disc as it is then."""
+    def show(running, _new):
+        out.progress(0.8 * running.written / size, f"{name}, {gb(running.written)}", sector=running.written)
+    out.event("stage", stage="write")
+    out.burning = True
+    result = writer.run(session, disc, size, source, kbps, on_batch=show)
+    out.burning = False
+    out.end_progress()
+    if result.stopped == INTERRUPTED:
+        raise KeyboardInterrupt
+    if result.stopped:
+        raise DriveError(f"{name} did not work: {result.stopped}")
+    out.event("stage", stage="count")
+    disc = _seen_afresh(session, size)
+    try:
+        places = warmth.count(session, drive.vendor, size)
+    except drivers.NotSupported as e:
+        raise Useless(NO_COUNTS) from e
+    out.progress(1.0, f"{name}, errors counted", sector=size)
+    out.end_progress()
+    return {"score": round(sum(p["score"] for p in places) / len(places), 1),
+            "ready_s": round(result.ready_seconds or 0, 1), "places": places}, disc
+
+
+class Useless(DriveError):
+    """Whatever comes after this would not say anything either."""
+
+
+def try_switches(out, drive, session, disc, first=None, size=None):
+    """Burn the start of this disc with the drive's switches in every combination that it takes (trials.py). `first` is
+    such a burn with nothing on, if there was one just before. Returns what to keep of it, or None if it was too little
+    to say anything, the switches to have on from now on, and the disc as it is then."""
+    theirs, source = switches.Switches(session), forge.test_data()
+    tried = {"x": None, "kbps": None, "sectors": trials.size_for(disc, size), "burns": [], "notes": []}
+    todo = trials.order(theirs.available)
+    if first:
+        tried["burns"].append({"switches": [], **first})
+        out.event("burned", n=None, result=tried["burns"][0])
+        todo = todo[1:]
+    made, count, more = 0, len(todo), trials.SURE
+    with theirs.put_back():
+        while todo:
+            bits = todo.pop(0)
+            on, keys = switches.in_words(bits), switches.keys(bits)
+            out.event("trial", n=made, count=count, switches=keys, text=on, about=switches.probably(out.names, bits))
+            try:
+                if writer.target(disc)["erases_first"]:
+                    disc = erase(out, session, False)
+                if not tried["x"]:                  # it can offer others for a disc with something on it
+                    tried["kbps"], tried["x"] = burn.pick_speed(disc, 0)
+                    if not tried["x"]:
+                        raise Useless("the drive does not list its write speeds for this disc, so there is nothing to "
+                                      "compare")
+                theirs.set(bits)
+                writer.look_afresh(session)         # so that it takes in the disc with them on
+                theirs.keep(bits)
+                burned, disc = burn_once(out, drive, session, disc, tried["sectors"], source, tried["kbps"],
+                                         f"burn {made + 1} of {count}")
+                if theirs.read() != bits:
+                    raise DriveError("the drive changed its switches by itself")
+            except Useless:
+                raise
+            except DriveError as e:
+                out.burning = False
+                out.end_progress()
+                tried["notes"].append(f"The burn with {on} went wrong: {e}. The ones after it were left out.")
+                out.say(tried["notes"][-1])
+                break
+            tried["burns"].append({"switches": keys, **burned})
+            out.event("burned", n=made, result=tried["burns"][-1])
+            made += 1
+            out.say(f"Burn {made} of {count}, {on}: error score {burned['score']:.0f}")
+            if not todo and more:
+                more -= 1
+                todo = trials.to_make_sure(tried, disc)
+                count += len(todo)
+    if len(tried["burns"]) < trials.ENOUGH:
+        return None, 0, disc
+    effects, on = trials.found(tried, disc)
+    tried.update(effects=effects, on=switches.keys(on), text=trials.in_words(effects, on))
+    for effect in effects:
+        out.say(effect["text"])
+    out.say(tried["text"])
+    out.event("trials", **{k: tried[k] for k in ("effects", "on", "text")})
+    return tried, on, disc
 
 
 # --------------------------------------------------------------------------
@@ -343,7 +445,7 @@ def cmd_strategies(args, out):
     out.hint(f"Mode: {own.mode}. The drive {strategies.MEANINGS[own.mode]}.")
     for s in rows:
         out.hint(f"  {s['number']:2}  {'on ' if s['on'] else 'off'}  {s['disc']}  {s['code']:12}  {s['x']}x, "
-                 f"used {_times(s['used'], 'time')}")
+                 f"used {times(s['used'], 'time')}")
     if not rows:
         out.hint("It has made none so far.")
     return 0
@@ -369,75 +471,3 @@ def cmd_learned(args, out):
     if not kinds:
         out.hint("Nothing yet. Test burns find out how a drive burns a kind of disc best: burnish tune")
     return 0
-
-
-# --------------------------------------------------------------------------
-# what others have found
-
-def cmd_share(args, out):
-    """Share one saved result, or say what that would be, with a link for doing it by hand."""
-    if args.send:
-        if not shared.send(args.result):
-            raise DriveError("it could not be sent now. Try again later")
-        out.event("shared", result=args.result)
-        out.hint("Thank you. Everyone has it within a day.")
-        return 0
-    link, text = shared.link_for(args.result)
-    out.event("share", url=link, text=text)
-    out.hint(f"This would be shared:\n\n{text}\n\nTo do that, open this link and submit the form there:\n{link}")
-    return 0
-
-
-def cmd_sharing(args, out):
-    """Whether every result is shared by itself, and sending those that others do not have yet."""
-    if args.what in ("on", "off"):
-        shared.turn(args.what == "on")
-    sent = shared.send_all() if args.what in ("on", "now") else 0
-    on, there = shared.settings()["on"], bool(shared.collector())
-    out.event("sharing", on=on, possible=there, sent=sent)
-    out.hint("Every result is shared, and which settings your drive has, so that everyone's first disc of a kind is "
-             "a good one. What you burned and who you are is never in it. The app sends them by itself, and here it "
-             "takes: burnish sharing now\n"
-             "To stop that: burnish sharing off" if on else
-             "Nothing is shared by itself. To have every result shared: burnish sharing on")
-    if on and not there:
-        out.hint("There is nowhere to send them yet. Look for that with: burnish database --update")
-    if sent:
-        out.say(f"Shared {_times(sent, 'result')}.")
-    return 0
-
-
-def cmd_database(args, out):
-    """What is in the shared database."""
-    fetched = (args.update or args.update_if_old) and shared.update(args.update_if_old)
-    if fetched and not args.json:
-        out.say("Fetched what others have found.")
-    data = shared.load()
-    if data:
-        data = {**data, "kinds": signs.translated(data["kinds"]), "burns": signs.translated(data["burns"])}
-    out.event("database", database=data, page=shared.PAGE, fetched=bool(fetched))
-    if args.json:
-        print(json.dumps(data, indent=2))
-        return 0
-    if not data:
-        out.hint("There is no copy of the database on this computer yet. To fetch it: burnish database --update")
-        return 0
-
-    def wanted(row):
-        return all(word.lower() in " ".join(str(v) for v in row.values()).lower() for word in args.find)
-    for title, rows, line in (
-            ("The best way to burn", data["kinds"], lambda k: f"{k['disc']} {k['code']} in {k['drive']}: "
-             f"{shared.in_short(k)}" + (f", from {_times(k['tests'], 'test burn')}" if "options" not in k else
-                                        "".join(f"\n    {o['name']}: {rank.in_words(o)}" for o in k["options"]))),
-            ("How burns came out", data["burns"], lambda b: f"{b['disc']} {b['code']} in {b['drive']} at "
-             f"{b['x'] or 0:g}x: error score {b['score']:g}, from {_times(b['burns'], 'burn')}"),
-            ("Drives", data["drives"], lambda d: f"{d['drive']}: error counts by {d['counts'] or 'no known command'}")):
-        found = [line(row) for row in rows if wanted(row)]
-        if found:
-            out.hint(f"{title}\n  " + "\n  ".join(found))
-    out.hint(f"All of it: {shared.PAGE}")
-    return 0
-
-
-def _times(count, what):
-    return f"{count} {what}{'' if count == 1 else 's'}"

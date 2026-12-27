@@ -13,6 +13,7 @@ import os
 import random
 import sys
 import unittest
+from types import MappingProxyType
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +32,7 @@ from burnish import (  # noqa: E402
     scan,
     strategies,
     switches,
+    trials,
     warmth,
     writer,
 )
@@ -128,6 +130,103 @@ def made_up(ways, effect=lambda way, at: 0.0, noise=0.2, seed=1, spoil=lambda n,
             "ways": [{"x": w.x, "kbps": w.kbps, "switches": switches.keys(w.switches)} for w in ways]}
 
 
+def with_switches(effect, noise=learn.STEADY, seed=1, available=0x2E, more=()):
+    """The burns that try the switches of a drive. effect(keys) is what those that are on do to the errors, as a natural
+    logarithm, and `noise` is how much two burns differ that should be the same."""
+    rng = random.Random(seed)
+    spots, burns = [rng.gauss(0, 0.2) for _ in range(12)], []       # they are always in the same places
+    for bits in [*trials.order(available), *more]:
+        level = math.log(300) + effect(set(switches.keys(bits))) + rng.gauss(0, noise)
+        scores = [math.exp(level + spot + rng.gauss(0, 0.1)) for spot in spots]
+        burns.append({"switches": switches.keys(bits),
+                      "places": [{"at": (n + 0.5) / 12, "score": score} for n, score in enumerate(scores)]})
+    return {"x": 6.0, "sectors": 358400, "burns": burns}
+
+
+class TestTrials(unittest.TestCase):
+    """What the burns with the switches of a drive on say about each of them."""
+    DISC = MappingProxyType({"room": 2295104, "profile": 0x14})
+
+    def on(self, effect, discs=100, **kw):
+        """What is on afterwards, for so many drives."""
+        return [tuple(switches.keys(trials.found(with_switches(effect, seed=seed, **kw), self.DISC)[1]))
+                for seed in range(discs)]
+
+    def test_the_order_is_fair(self):
+        self.assertEqual(trials.order(0), [])
+        for available, count in ((0x20, 4), (0x22, 4), (0x26, 8), (0x2E, 8)):
+            with self.subTest(available):
+                order, single = trials.order(available), switches.single(available)
+                self.assertEqual((order[0], len(order)), (0, count))
+                for bit in single:
+                    on = [n for n, bits in enumerate(order) if bits & bit]
+                    self.assertEqual(len(on), count / 2)
+                    # Neither mostly early nor mostly late, and as often with any other one as without it
+                    if count == 8:
+                        self.assertLess(abs(sum(on) / 4 - 3.5), 0.6)
+                    for other in single:
+                        both = sum(bool(order[n] & other) for n in on)
+                        self.assertEqual(both, count / 2 if other == bit else count / 4)
+
+    def test_a_switch_that_helps(self):
+        found = self.on(lambda keys: math.log(0.78) if "smartburn-off" in keys else 0)
+        self.assertGreater(found.count(("smartburn-off",)), 85)
+        effects, on = trials.found(with_switches(lambda keys: math.log(0.6) if "b" in keys else 0), self.DISC)
+        self.assertEqual([e["keys"] for e in effects], [["b"], ["smartburn-off"], ["a"], ["c"]])
+        self.assertRegex(effects[0]["text"], r"^Switch B on: [34]\d% fewer errors\.$")
+        self.assertRegex(trials.in_words(effects, on), r"^These discs come out better with switch B on: [34]\d% fewer")
+
+    def test_nothing_is_made_up(self):
+        self.assertGreater(self.on(lambda keys: 0).count(()), 90)
+        worse = lambda keys: math.log(1.6) if "c" in keys else 0          # noqa: E731
+        self.assertGreater(self.on(worse).count(()), 90)
+        for effect, said in ((worse, "and switch C on makes them worse"), (lambda keys: 0, "so they stay as they are")):
+            self.assertIn(said, trials.in_words(*trials.found(with_switches(effect), self.DISC)))
+
+    def test_two_that_only_help_together(self):
+        both = lambda keys: math.log(0.6) if {"smartburn-off", "b"} <= keys else 0          # noqa: E731
+        right, at_first = 0, 0
+        for seed in range(60):
+            more = []
+            for n in range(trials.SURE + 1):
+                tried = with_switches(both, seed=seed, more=more)
+                on = switches.keys(trials.found(tried, self.DISC)[1])
+                at_first += n == 0 and on == ["smartburn-off", "b"]
+                more += trials.to_make_sure(tried, self.DISC)
+            right += on == ["smartburn-off", "b"]
+        # If it goes by one of them at first, another burn with just that shows the difference
+        self.assertGreater(right, at_first)
+        self.assertGreater(right, 45)
+
+    def test_making_sure(self):
+        off = switches.named(["smartburn-off"])
+        helps = lambda keys: math.log(0.6) if "smartburn-off" in keys else 0          # noqa: E731
+        self.assertEqual(trials.to_make_sure(with_switches(helps), self.DISC), [off])
+        self.assertEqual(trials.to_make_sure(with_switches(helps, more=[off]), self.DISC), [])
+        self.assertEqual(trials.to_make_sure(with_switches(lambda keys: 0), self.DISC), [])
+
+    def test_together_with_a_test_burn(self):
+        """The rest of the test has the switch on that helped. How many errors these burns had is no news about the disc
+        or about the speeds, because they were all at its start and at the same speed."""
+        def effect(keys):
+            return math.log(0.7) if "smartburn-off" in keys else 0
+        always = switches.named(["smartburn-off"])
+        ways = forge.ways_to_try(SPEEDS[1:3], 0, always)
+        self.assertEqual([way.name for way in ways], ["6x with SmartBurn off", "4x with SmartBurn off"])
+        rings = made_up(ways, lambda way, at: 0.5 if way.x == 6 else 0, noise=0.1)
+        alone, found = (learn.work_out([{**rings, **more}]) for more in ({}, {"trials": with_switches(effect)}))
+        self.assertEqual(found["best"]["name"], "4x with SmartBurn off")
+        self.assertRegex(found["verdict"]["title"], r"^Burns best at 4x, with SmartBurn off$")
+        self.assertRegex(found["verdict"]["reason"], r"With SmartBurn off, there are [23]\d% fewer errors\.")
+        self.assertEqual([way["name"] for way in found["ways"]], [way["name"] for way in alone["ways"]])
+        for way, same in zip(found["ways"], alone["ways"]):
+            self.assertAlmostEqual(way["score"] / same["score"], 1, delta=0.05)
+        # and if it was stopped before the rest of it
+        early = learn.work_out([{**rings, "stripes": [], "trials": with_switches(effect)}])
+        self.assertEqual(early["best"]["name"], "6x with SmartBurn off")
+        self.assertIsNone(learn.work_out([{**rings, "stripes": []}]))
+
+
 class TestLearning(unittest.TestCase):
     ways = forge.ways_to_try(SPEEDS)
 
@@ -199,7 +298,17 @@ class TestLearning(unittest.TestCase):
         self.assertIn("no clear difference", good["switches"][1]["text"])
         bad = learn.work_out([made_up(ways, lambda way, at: 1.0 if way.switches == 4 else 0)])
         self.assertEqual(bad["best"]["switches"], [])
-        self.assertRegex(bad["switches"][1]["text"], r"^Switch B on: [23]\.\d times the errors\.$")
+        self.assertRegex(bad["switches"][0]["text"], r"^Switch B on: [23]\.\d times the errors\.$")
+
+    def test_switches_that_were_always_on_together(self):
+        """Nobody can tell which of the two it was, so they count as one."""
+        def disc(seed, *keys):
+            return {**made_up([forge.Way(6.0, 8310, switches.named(keys))], lambda way, at: -0.7 if keys else 0,
+                              noise=0.05, seed=seed), "test": "burn"}
+        found = learn.work_out([disc(n, *(("smartburn-off", "b") if n % 2 else ())) for n in range(12)])
+        self.assertEqual(found["best"]["name"], "6x with SmartBurn off and switch B on")
+        self.assertEqual([(s["keys"], s["sure"]) for s in found["switches"]], [(["smartburn-off", "b"], True)])
+        self.assertRegex(found["switches"][0]["text"], r"^SmartBurn off and switch B on: \d\d% fewer errors\.$")
 
     def test_two_discs_say_more_than_one(self):
         def discs(count):
@@ -439,6 +548,27 @@ class TestTestBurns(Small):
         self.assertRegex(out, r"Burns best (at 4x, )?with switch A on\.")
         self.assertEqual(self.result("tune")["learned"]["best"]["switches"], ["a"])
 
+    def test_switches_on_a_rewritable_disc(self):
+        """That can be burned as often as it takes to try them all, and then once more with those that help."""
+        for kind, erases, minutes in (("dvd", 9, 18), ("dvd+rw", 0, 10)):
+            for end in ("", ".how"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(self.disc + end)
+            self.put_in(kind, FAKE_LASER="speed,smart")
+            with self.subTest(kind), mock.patch.object(trials, "SIZE", 2048), \
+                    mock.patch.multiple(warmth, SAMPLE=128, PLACES=8):
+                about = self.events("info")[1][-1]["test_burn"]
+                self.assertEqual(about["try_minutes"], minutes, "8 short burns")
+                code, events = self.events("tune", "--yes", "--untested", "--try-switches", "--speeds", "6,4")
+                self.assertEqual(code, 0)
+                self.assertEqual(sum(e["event"] == "trial" for e in events), 9)
+                self.assertEqual(sum(e.get("stage") == "erase" for e in events), erases, "the last one is in full")
+                record = self.result("tune")
+                self.assertEqual(record["trials"]["on"], ["smartburn-off"])
+                self.assertEqual(record["learned"]["best"]["name"], "4x with SmartBurn off")
+                self.assertEqual({how & 128 for how in self.how() if how}, {128})      # some parts stay empty
+                self.assertNotIn("signs", record)
+
     def test_a_drive_that_will_not_switch_part_way(self):
         self.put_in("dvd+r", FAKE_DRIVE="stubborn")
         code, out, _err = self.tune("--try-switches")
@@ -623,6 +753,14 @@ class TestBestSpeed(Small):
                 self.assertEqual(self.result("burn")["settings"], ["SmartBurn off and switch A on"])
         with connect() as session:
             self.assertEqual(switches.Switches(session).now, 0)
+
+    def test_leaving_a_switch_off(self):
+        """The best known way has it on, but somebody does not want it."""
+        self.know(4, ["a"])
+        self.put_in("dvd+r", FAKE_LASER="a")
+        self.assertEqual(self.burn("--speed", "best", "--without", "a", "--after", "none")[0], 0)
+        record = self.result("burn")
+        self.assertEqual((record["settings"], record["speed"]["requested_x"]), ([], 4.0))
 
     def test_switches_that_are_not_there(self):
         self.put_in("dvd+r", FAKE_MAKER="benq")

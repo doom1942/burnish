@@ -26,36 +26,28 @@ extension AppModel {
     /// Whether every result is shared by itself. Nil as long as nobody has decided.
     var sharesResults: Bool? { sharing.on.exists ? sharing.on.bool : nil }
 
-    /// Sends what others do not have yet, if someone has agreed to that. If nobody has been asked yet, this does it.
-    func shareResults() {
-        quietly(["sharing", "now"]) { [weak self] event in
+    /// Finds out what someone has decided about it.
+    func lookAtSharing() { askAboutSharing([]) }
+
+    /// Sends what others do not have yet, if someone has agreed to that.
+    func shareResults() { askAboutSharing(["now"]) }
+
+    func shareResults(_ wanted: Bool) { askAboutSharing([wanted ? "on" : "off"]) }
+
+    private func askAboutSharing(_ what: [String]) {
+        quietly(["sharing"] + what) { [weak self] event in
             guard let self, event.event.string == "sharing" else { return }
-            self.sharing = event
-            self.askAboutSharing()
+            self.noteSharing(event)
+            self.askToSignInOnce()
         }
     }
 
-    func shareResults(_ wanted: Bool) {
-        quietly(["sharing", wanted ? "on" : "off"]) { [weak self] event in
-            if event.event.string == "sharing" { self?.sharing = event }
-        }
-    }
-
-    /// Once, when there is something to share for the first time.
-    private func askAboutSharing() {
-        guard mayAskAboutSharing, sharing.possible.bool, sharesResults == nil, running == nil,
-              saved.contains(where: \.isWorthSharing), let window = Windows.main, window.attachedSheet == nil else { return }
-        mayAskAboutSharing = false
-        let alert = NSAlert()
-        alert.messageText = "Share your results automatically?"
-        alert.informativeText = "After each disc, Burnish then sends which drive and which kind of disc it was, how it was burned, "
-            + "and how many errors it has. It also sends the results that you have already, and which settings your drive has. So "
-            + "the next person with a drive like yours gets a good disc at the first try, and so do you.\n\nWhat you burned, your "
-            + "name and the drive’s serial number are never sent. You can change this in the Burnish menu."
-        alert.addButton(withTitle: "Share Automatically")
-        alert.addButton(withTitle: "Don’t Share")
-        alert.window.preventsApplicationTerminationWhenModal = false
-        alert.beginSheetModal(for: window) { [weak self] answer in self?.shareResults(answer == .alertFirstButtonReturn) }
+    /// What the tool says about it, how many results it has just sent, and why the others have to wait.
+    func noteSharing(_ event: JSON) {
+        let before = sharing.problem.string, problem = event.problem.string
+        sharing = event
+        sent += event.sent.int ?? 0
+        if let problem, problem != before { say("Your results could not be shared yet. \(problem.sentence)") }
     }
 
     // MARK: sharing one result
@@ -72,11 +64,11 @@ extension AppModel {
         path.replacingOccurrences(of: ".html", with: ".json", options: [.anchored, .backwards])
     }
 
-    /// Shows what would be shared, and does it after a yes. Without a collector it takes a form on GitHub.
+    /// Shows what would be shared, and does it after a yes. For someone who is not signed in, there is a form on GitHub.
     func share(_ path: String) {
         prepareToShare(path) { [weak self] event in
             guard let self else { return }
-            let alert = NSAlert(), isSent = self.sharing.possible.bool
+            let alert = NSAlert(), isSignedIn = self.account != nil
             guard let link = event.url.string.flatMap({ URL(string: $0) }) else {
                 alert.messageText = "This cannot be shared"
                 alert.informativeText = (event.message.string ?? "").sentence
@@ -84,14 +76,18 @@ extension AppModel {
                 return
             }
             alert.messageText = "Share this with everyone?"
-            alert.informativeText = (event.text.string ?? "") + "\n\n" + (isSent
-                ? "Your name is not in it. Everyone’s Burnish has it within a day."
-                : "A form on GitHub opens with this in it. Submit it there, and a program adds it to the database. It takes a "
-                    + "GitHub account, and everyone can see the form, with your name on it.")
-            alert.addButton(withTitle: isSent ? "Share" : "Open the Form")
+            alert.informativeText = (event.text.string ?? "") + "\n\n" + (isSignedIn
+                ? "Everyone’s Burnish has it within a day."
+                : "Sign in with GitHub, and Burnish shares this and every other result by itself. Or fill in a form on GitHub for just "
+                    + "this one. Everyone can see that form, with your GitHub name on it.")
+            alert.addButton(withTitle: isSignedIn ? "Share" : "Sign In…")
             alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-            if isSent { self.send(path) } else { NSWorkspace.shared.open(link) }
+            if !isSignedIn { alert.addButton(withTitle: "Open the Form") }
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: if isSignedIn { self.send(path) } else { self.askToSignIn() }
+            case .alertThirdButtonReturn: NSWorkspace.shared.open(link)
+            default: break
+            }
         }
     }
 
@@ -103,6 +99,23 @@ extension AppModel {
     }
 
     // MARK: what others have found
+
+    /// Someone has signed in. From now on there is what others have found, for the disc in the drive too.
+    func beginWithOthers(as account: String) {
+        sharing = JSON(["on": true, "account": account, "sent": 0] as [String: Any])
+        reloadDatabase(.ifOld)
+    }
+
+    /// Nobody is signed in any more, so that is gone.
+    func endWithOthers() {
+        database = JSON(nil)
+        guard running == nil else { return }            // it looks at the disc again after that anyway
+        plan.forgetDisc()
+        lookAtDisc()
+    }
+
+    /// Whether it is known that nobody is signed in.
+    var isSignedOut: Bool { sharing.exists && account == nil }
 
     /// When the copy of the database on this Mac was fetched.
     var databaseDate: Date? {
@@ -120,7 +133,7 @@ extension AppModel {
             if event.event.string == "database" {
                 self.database = event.database
                 if event.fetched.bool { self.goByDatabase() }
-                self.shareResults()                 // it says where they go
+                self.shareResults()                 // it says where they go, and there may be some from another time
             }
             if event.event.string == "error" {
                 if fetching == .now { self.say((event.message.string ?? "").sentence) }
@@ -167,6 +180,10 @@ struct DatabaseView: View {
     }
 
     var body: some View {
+        if model.isSignedOut { SignedOut() } else { everything }
+    }
+
+    private var everything: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Picker("Show", selection: $page) { ForEach(Page.allCases) { Text($0.rawValue).tag($0) } }
@@ -175,6 +192,12 @@ struct DatabaseView: View {
                     .fixedSize()
                 Toggle("Only this drive", isOn: $onlyMine).disabled(model.drives.isEmpty)
                 Spacer()
+                if page == .best {
+                    Button("Check on my drive…") { model.tab = .tune }
+                        .disabled(model.drives.isEmpty)
+                        .help("Opens the test burn. With a disc of the same kind, it shows whether what others have found is right for "
+                              + "your drive too. Everyone gets to know what comes of it.")
+                }
                 TextField("Search", text: $words, prompt: Text("Search for a drive or a maker’s code"))
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 270)
@@ -185,12 +208,10 @@ struct DatabaseView: View {
             HStack(spacing: 12) {
                 Text(status).foregroundStyle(.secondary)
                 Spacer()
-                if model.sharing.possible.bool {
-                    Toggle("Share my results", isOn: Binding(get: { model.sharesResults ?? false }, set: { model.shareResults($0) }))
-                        .help("Sends every result by itself: which drive and kind of disc, how it was burned, and how many errors it "
-                              + "has. It also sends which settings the drive has. What you burned, your name and the drive’s "
-                              + "serial number are never in it.")
-                }
+                Toggle("Share my results", isOn: Binding(get: { model.sharesResults ?? false }, set: { model.shareResults($0) }))
+                    .help("Sends every result by itself: which drive and kind of disc, how it was burned, and how many errors it "
+                          + "has. It also sends which settings the drive has. What you burned and the drive’s serial number are "
+                          + "never in it.")
                 Toggle("Keep it up to date", isOn: $model.keepsUpToDate)
                     .help("Fetches the latest from GitHub once a day while Burnish is open.")
                 Button("Update now") { model.reloadDatabase(.now) }.disabled(model.isFetching)
@@ -202,6 +223,7 @@ struct DatabaseView: View {
     }
 
     private var status: String {
+        if let problem = model.sharing.problem.string { return "Your results could not be shared yet. \(problem.sentence)" }
         guard model.database.exists, let date = model.databaseDate else { return model.isFetching ? "Fetching it" : "Not fetched yet." }
         let count = model.database.results.int ?? 0
         return "\(count.formatted()) \(count == 1 ? "result" : "results"), fetched \(date.formatted(date: .abbreviated, time: .shortened))"
@@ -240,7 +262,7 @@ struct DatabaseView: View {
             let best = row.ways.array.first { $0.x.double == row.best.x.double && $0.switches.array.isEmpty }
             let worth = first.score.double ?? best?.score.double, used = first.used.int ?? 0
             return disc + [title.hasPrefix("Burns best") ? name : "\(name) (\(title.prefix(1).lowercased())\(title.dropFirst()))",
-                           worth.map { "\(Int($0.rounded()))" } ?? "", used > 0 ? used.formatted() : ""]
+                           worth.map { "\(Int($0.rounded()))" } ?? "", used > 0 ? used.formatted() : "", confirmed(first)]
         case .burns:
             let speed = row.recipe.bool ? "a recipe" : row.x.double.map { "\($0.short)x" } ?? "not known"
             return disc + [speed, score, number(row["burns"])]
@@ -249,6 +271,13 @@ struct DatabaseView: View {
             return [drive, row["counts"].string ?? "no known command", works(row.works["Jitter"]), warm, switches(row),
                     number(row.checks)]
         }
+    }
+
+    /// How many people got the same with this way to burn.
+    private func confirmed(_ way: JSON) -> String {
+        let tried = way.tried.int ?? 0, agree = way.agree.int ?? 0
+        if tried < 2 { return "nobody yet" }
+        return agree < 2 ? "none of \(tried)" : agree == tried ? "\(agree.formatted()) people" : "\(agree) of \(tried)"
     }
 
     /// What the hidden switches of a drive have turned out to be: "HyperTuning and OverSpeed".
@@ -296,15 +325,43 @@ struct DatabaseView: View {
                 TableColumn("Hidden switches") { cell($0, 4) }.width(min: 110, ideal: 240)
                 TableColumn("Checks") { cell($0, 5) }.width(50)
             }
+        } else if page == .best {
+            Table(lines) {
+                TableColumn("Disc") { cell($0, 0) }.width(min: 60, ideal: 70)
+                TableColumn("Maker’s code") { cell($0, 1) }.width(min: 100, ideal: 150)
+                TableColumn("Drive") { cell($0, 2) }.width(min: 140, ideal: 220)
+                TableColumn("Burns best at") { cell($0, 3) }.width(min: 90, ideal: 170)
+                TableColumn("Error score") { cell($0, 4) }.width(80)
+                TableColumn("Confirmed by") { cell($0, 6) }.width(min: 80, ideal: 90)
+                TableColumn("Used") { cell($0, 5) }.width(60)
+            }
         } else {
             Table(lines) {
                 TableColumn("Disc") { cell($0, 0) }.width(min: 60, ideal: 70)
                 TableColumn("Maker’s code") { cell($0, 1) }.width(min: 100, ideal: 150)
                 TableColumn("Drive") { cell($0, 2) }.width(min: 140, ideal: 220)
-                TableColumn(page == .best ? "Burns best at" : "Speed") { cell($0, 3) }.width(min: 90, ideal: 170)
+                TableColumn("Speed") { cell($0, 3) }.width(min: 90, ideal: 170)
                 TableColumn("Error score") { cell($0, 4) }.width(80)
                 TableColumn("Used") { cell($0, 5) }.width(70)
             }
         }
+    }
+}
+
+/// What stands there for someone who has not signed in.
+private struct SignedOut: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "globe").font(.system(size: 44, weight: .light)).foregroundColor(Ink.accent).accessibilityHidden(true)
+            Text("See what others have found").font(.system(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text("Which speed suits which discs, in a drive like yours? It’s give and take: sign in with GitHub to see it, and Burnish "
+                 + "shares how your own discs turn out.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            Button("Sign In with GitHub…") { model.askToSignIn() }.modifier(Prominent()).controlSize(.large).padding(.top, 4)
+            Button("What is shared?") { NSWorkspace.shared.open(Help.sharing) }.buttonStyle(.link)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -27,11 +27,21 @@ struct Menus: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Burnish") { Help.about() }
             Button("Check for Updates…") { Updates.check() }
-            if model.sharing.possible.bool {
-                Divider()
+            Divider()
+            if let account = model.account {
+                Text("Signed In as \(account)")
                 Toggle("Share Results Automatically", isOn: Binding(get: { model.sharesResults ?? false },
                                                                     set: { model.shareResults($0) }))
+                Button("Sign Out…") { model.askToSignOut() }
+            } else {
+                Button("Sign In with GitHub…") {
+                    openWindow(id: "main")
+                    model.askToSignIn()
+                }
             }
+            Divider()
+            Toggle("Keep Blank Discs Off the Desktop", isOn: Binding(get: { model.keepsOffBlankDiscs },
+                                                                     set: { model.keepMacOffBlankDiscs($0) }))
         }
         CommandGroup(replacing: .newItem) {
             Button("Choose What to Burn…") { onDisc { model.choose() } }
@@ -139,6 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationWillTerminate(_ notification: Notification) { AppModel.shared.end() }
 
     /// A running test is stopped first, so that it is saved and lets go of the drive.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

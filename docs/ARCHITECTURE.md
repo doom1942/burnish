@@ -76,20 +76,22 @@ If the drive can't be opened, `info` falls back to `dvd+rw-mediainfo` if you hav
 | `src/burnish/careful.py` | A burn that checks itself, and when it slows down |
 | `src/burnish/warmth.py` | Warms a drive up, and tests whether that helps |
 | `src/burnish/forge.py` | Test burns: plans the stripes, burns them, and counts their errors |
+| `src/burnish/trials.py` | In what order to try the burn switches, and what came of it |
 | `src/burnish/learn.py` | What earlier burns say about the best way to burn a kind of disc |
 | `src/burnish/auto.py` | The rules of Auto: which speed is next, what came of it, and what to do with the disc in the drive |
-| `src/burnish/shared.py` | The shared database: what goes in, what's let in, and going by it |
+| `src/burnish/shared.py` | The shared database: what goes in, and what's let in |
+| `src/burnish/crowd.py` | What others have found: fetching it, going by it, and how someone's own discs came out next to theirs |
+| `src/burnish/github.py` | Signs in with GitHub, keeps the key, and writes a comment |
 | `src/burnish/rank.py` | Which way to burn a kind of disc is best, out of everyone's discs |
 | `src/burnish/picture.py` | Turns readings into something a chart can show, while they come in |
 | `src/burnish/report.py` | Judges, saves and loads results |
 | `src/burnish/pages.py` | Draws the web pages |
 | `src/burnish/output.py` | Text for people or events for programs, and the steps that commands share |
-| `src/burnish/pitauto.py`, `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py`, `src/burnish/pitdrive.py` | The commands |
+| `src/burnish/pitauto.py`, `src/burnish/pitburn.py`, `src/burnish/pitglyph.py`, `src/burnish/pitforge.py`, `src/burnish/pitdrive.py`, `src/burnish/pitshare.py` | The commands |
 | `src/burnish/cli.py` | Their options |
 | `app/Sources/` | The Mac app, in SwiftUI |
 | `app/build.sh`, `app/package.py` | Build the app, and the disk image that people download |
 | `.github/database.py` | Adds what people share to the database. A workflow runs it |
-| `collector/` | Holds what people share until that has fetched it. Runs on Cloudflare |
 
 ### The app
 
@@ -108,8 +110,8 @@ Anything left from PitGlyph and Pit Tools, as the app used to be called, moves t
 
 `make app-test` starts the app twice with `BURNISH_TOUR` set. The first time, it runs every tool on the simulated drive. It
 stops one halfway, erases, burns, compares and copies a disc, does a test burn and a warm-up test, changes a setting of the
-drive, closes a disc, burns files on two more, and opens a saved result. Afterwards macOS mounts an image that it made, to see
-that all the files are in there. The second time, it goes through the simple view: it gets to know the drive with a DVD-RW,
+drive, closes a disc, burns files on two more, signs in to a made-up GitHub, and opens a saved result. Afterwards macOS mounts an
+image that it made, to see that all the files are in there. The second time, it goes through the simple view: it gets to know the drive with a DVD-RW,
 finds HyperTuning, burns two DVD+Rs, and presses the buttons a person would press. In between it keeps going over to the
 advanced view and back. It takes a picture of everything, and fails if anything went wrong.
 
@@ -381,9 +383,11 @@ Discs differ, so one whole disc at one speed says little about that speed. That'
 burned in one go. It uses the best one that's known, or the one in the middle, and only another one after a disc that scored over
 100.
 
-**Switches** only do something when a burn starts, so HyperTuning is on for all of a disc or not at all: off for the first one, on
-for the second, and then whatever left fewer errors. After four discs, the other way gets another chance if it's too close to call.
-`signs.tuner()` says which switch that is. With the first blank disc, Auto finds that out before it burns anything.
+**Switches** only do something when a burn starts, so one is on for all of a disc or not at all. What `trials.py` has found to help with
+this kind of disc is on, and so is what others have found, if two people agree. A switch that only might help is off for the first
+disc, on for the second, and then whatever left fewer errors. After four discs, the other way gets another chance if it's too close to
+call. Those that might help are the ones that did with another kind of disc in this drive, and HyperTuning. No disc tries more than one.
+`signs.tuner()` says which switch is HyperTuning. With the first blank disc, Auto finds that out before it burns anything.
 
 **On made-up discs**, the real code came this close to the fewest errors that were possible. Each row is 100 made-up drives with four
 speeds and discs that differ by about 30%:
@@ -398,9 +402,9 @@ Burning every disc in the first row at full speed came to 29% more. If the switc
 it doesn't have it on.
 
 **What others have found** about a kind of disc is a first guess, as the curve of each speed in [burnish.json](#whats-in-it). The model
-then only has to find out how this drive differs from that. It expects 15% or so, and 30% if theirs have another firmware. With at
-least four discs behind it, the first disc only gets as many tries as a second one would, and only at speeds that others have used.
-Here 12 other people had burned four discs each, in drives that differ from this one by about 8%. Each row is 50 made-up drives:
+then only has to find out how this drive differs from that. It expects 15% or so, and 30% if theirs have another firmware, or if no two
+people got the same. With at least four discs behind it and two people who agree, the first disc only gets as many tries as a second one
+would, and only at speeds that others have used. Here 12 other people had burned four discs each, in drives that differ from this one by about 8%. Each row is 50 made-up drives:
 
 | | 1st disc | 2nd | 3rd | 4th | 5th | 6th |
 |---|---|---|---|---|---|---|
@@ -439,6 +443,27 @@ tries that on a few hundred made-up discs, and on the one real test burn there i
 
 A speed is best if it has the fewest errors, or at most 3% more and is faster. A switch has to be clearly better, by a tenth at least.
 
+### Trying the switches
+
+Stripes can't say what a switch does, because it only does something from the start of a burn. A DVD-RW has to go down in one go, and
+part-way through one, my drive doesn't even look at the disc again when a switch is flipped. So `pitforge.try_switches()` burns the first
+700 MB of a rewritable disc again and again, always at the same speed, and counts the errors in the same 12 places.
+
+`trials.ORDERS` says which switches are on in each burn. With three or four of them it takes eight burns, and with one or two it takes
+four. Every switch is on in half of them. Any two are both on, both off, or only one or the other of them, equally often. That's called
+a factorial design. All eight burns say something about each switch, so it takes half as many as trying them one at a time, and it shows
+if two only do something together. The order is the one in which a drive that slowly changes on the way makes the least difference. The
+first burn has nothing on, and while it gets to know a drive that's the one that it has just made with the drive warm.
+
+For `learn.Model`, each of these burns is one stripe, and a steady one: two burns in the same place differ by about 6%, where two stripes
+of a test burn differ by 15 to 20%. It takes that 6% from my drive and corrects it by what it sees. With several switches on, their
+factors multiply. How many errors these burns had in all is kept out of everything else, because it says nothing about the disc or the
+speeds.
+
+If a switch, or two of them together, clearly helps, there's another burn with just that, unless there has been one. That can happen
+twice. Then the stripes of the test burn come, with whatever helped on all along. On made-up drives, a switch that leaves 20% fewer
+errors is found in 9 of 10, one that leaves 12% fewer in half of them, and one that does nothing seems to help in 1 of 20.
+
 **Recipes.** `Model.recipe()` takes the curves of all speeds at 25 places and looks for the speeds that leave the fewest errors in all,
 with at most three changes. A change costs as much as 15% of the errors in one place, so there has to be a reason for each. The recipe
 counts if it's sure to be better than the best single speed, and by at least 5%. The margin for that is two thirds of the one for a
@@ -449,16 +474,24 @@ itself as well, the speed that the checks allow is the limit.
 
 ## The shared database
 
-[database.md](database.md) says what it's for. `shared.contents()` picks what's shared of a saved result, mostly as short lists of
-numbers. Once somebody has said yes, `shared.send_all()` posts every result to the collector with `curl`, and remembers its name in
-`sharing.json`, next to the results. What a drive says about itself goes along when there's something new in it. The database says where
-the collector is. If it doesn't, `shared.link_for()` puts a result in a link to the form `ISSUE_TEMPLATE/share.yml`. GitHub allows
+[database.md](database.md) says what it's for. GitHub only takes something from people it knows, so `github.py` signs them in. It uses
+[the way for programs that can't keep a secret](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app):
+GitHub hands out a code, the person types that in on GitHub's website, and `github.py` keeps asking until there's a key. The "GitHub
+App" behind it belongs to me. It's installed in this project only, and may do nothing but write in its issues, so that's all a key is
+good for. The client ID in `github.py` isn't a secret, and there is no other. A key lasts eight hours and comes with the means to get the
+next one. Both are in the Keychain, put there by Apple's `security`, so that a new version of the app can still read them. Neither ever
+shows up in the arguments of a program.
+
+`shared.contents()` picks what's shared of a saved result, mostly as short lists of numbers. `shared.send_all()` puts everything that
+others don't have yet into one comment on the inbox, which is [an issue](https://github.com/doom1942/burnish/issues/36), and remembers
+the names of those results in `sharing.json`, next to them. What a drive says about itself goes along when there's something new in it.
+For people who'd rather not sign in, `shared.link_for()` puts one result in a link to the form `ISSUE_TEMPLATE/share.yml`. GitHub allows
 about 8,000 letters for that.
 
-[The collector](../collector/README.md) only holds results. Every hour, and whenever somebody sends a form, the workflow
-`database.yml` runs `.github/database.py`, which
+Whenever there's a new comment on the inbox, or somebody sends a form, the workflow `database.yml` runs `.github/database.py`, which
 
-1. fetches what the collector holds, and reads every open issue with the label "shared result",
+1. reads the comments that Burnish has left on the open issue with the label "inbox", and every open issue with the label "shared
+   result",
 2. lets in what `shared.problem_with()` has nothing against. That only knows a fixed set of fields and what each may hold, because
    anyone on the internet can send something. The text never becomes part of a command, and only its letters and digits become part of
    a file name,
@@ -466,10 +499,21 @@ about 8,000 letters for that.
    `reports/<number of the issue>.json` if it came from a form. A file keeps the latest 250 results, and at most 60 of one person. Of
    older ones, `rank.counted()` only keeps how often each way was used and what came of it,
 4. makes `burnish.json` and the tables in `README.md` anew from all of them, with `shared.combine()`,
-5. has the collector delete what's in the branch now, and answers and closes the forms. If it doesn't let one in, it says why.
+5. deletes the comments, now that what they said is in the branch, and answers and closes the forms. If it doesn't let one in, it says
+   why.
 
-`state.json` has the number of the last result that was fetched, so if something goes wrong halfway, nothing gets lost and nothing gets
-taken twice. An issue with the label "withdrawn" is taken out. Nothing in the branch is ever run.
+If something goes wrong halfway, the comments are still there for the next run, and nothing gets in twice.
+
+Each result comes with a code, `by`, that `shared.mark()` makes from a secret on that Mac, the drive and the kind of disc. The workflow
+mixes it with the number of the account before it keeps it, so nobody can send something in somebody else's name. If someone wants their
+results deleted, Burnish sends that secret, and the workflow can tell which ones are theirs.
+
+In front of that come three letters from `crowd.person()`, which only depend on the account, the drive and the kind of disc. All that has
+to do with people goes by those. So an account is one person, however many Macs it has or whatever somebody makes of the program. There
+are 4,096 of them, so tens of thousands of accounts have the same ones, and hardly ever two who have burned the same discs in the same
+drive. Burnish can work out its own, and so it doesn't take someone for others.
+
+An issue with the label "withdrawn" is taken out. Nothing in the branch is ever run.
 
 ### Which way is best
 
@@ -487,25 +531,34 @@ taken twice. An issue with the label "withdrawn" is taken out. Nothing in the br
 6. All of that is done again without each person who sent more than a tenth of the discs. For every way, the worst of these places
    counts.
 7. Of all ways within 3% of the first one, the one that was used most comes first.
+8. For each way it takes everyone who burned a disc like that, or tried it in a test burn, and works out what error score all of a disc
+   would have had for them, going by what's usual in each place. Then it counts how many of them got about the same as each other: at most
+   twice the errors, where 50 and less is all the same. On made-up discs in drives that differ by about 30%, that was true for 93% of all
+   pairs.
 
 On made-up discs, the way that ends up first leaves 1 to 3% more errors on average than the best one there is.
 
 ### What's in it
 
-`burnish.json` has `format`, `results`, `updated`, `collector`, where to send results, and three lists:
+`burnish.json` has `format`, `results`, `updated`, `inbox`, the number of the issue for new ones, and three lists:
 
 | List | One for each | Holds |
 |---|---|---|
-| `kinds` | drive, kind of disc and maker's code | `options`, the ways to burn it, the best one first, with `best` and `verdict` for that one. `ways` are the single speeds, each with its `curve` from the middle to the edge, for Auto to start from. How many `tests`, `burns` and `people`, and the `date` of the last one |
+| `kinds` | drive, kind of disc and maker's code | `options`, the ways to burn it, the best one first, with `best` and `verdict` for that one. `ways` are the single speeds, each with its `curve` from the middle to the edge, for Auto to start from. How many `tests`, `burns` and `people`, `who` they are if there are ten at most, and the `date` of the last one |
 | `burns` | the same with a speed, switches or a recipe | How many `burns`, and `score` in the middle, `best` and `worst` |
 | `drives` | drive | How many `checks`, what `works` as how many said yes and no, `counts` for whose way of counting errors it knows, `connections`, and `warm_up`. If drives like it were `asked` about themselves: who it was `made_by`, `buffer_kb`, what it `burns`, `features`, `pages` of settings with the bits that can change, its `switches`, `signs`, which says what each of them turned out to be and how many drives have shown that, and `not_known`, where the settings are that nobody can explain |
 
 Each of the `options` has `name`, `x`, `switches` and `recipe`, which is a list of places on the disc and speeds. Then come how often it
 was `used`, by how many `people`, how many discs were `right` or `wrong`, the `score` in the middle, the range that it `usually` is in,
-and how many percent `more` errors than with the first one to expect.
+and how many percent `more` errors than with the first one to expect. `tried` is how many people have burned a disc like that or tried it
+in a test burn, and `agree` how many of them got about the same. If there are ten at most, `each` has what every one of them got.
 
-Burnish fetches it with `curl`, which comes with macOS, and keeps the copy with the results. `shared.best_known()` looks at the results
-on this Mac first and at the copy after that. It only takes what the drive offers for the disc.
+Burnish fetches it with `curl`, which comes with macOS, and keeps the copy with the results. It only does so while someone is signed in,
+and signing out removes the copy. The file itself is as public as this one. `crowd.best_known()` looks at the results on this Mac first
+and at the copy after that. It only takes what the drive offers for the disc.
+
+After a burn or a test burn, `crowd.beside()` compares it with what others got, in the places that this disc has something in, and keeps
+that with the result as `others`.
 
 ## Making a disc of files
 
@@ -547,7 +600,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives`. `makes_strategies` is whether one makes write strategies of its own |
-| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `ways` are those of others, the best one first, with what came of each in words as `said`, and `same`, whether that was with the same firmware. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by. `tells_apart` is whether this disc will do for finding out which hidden switch is which, and `will_tell_apart` whether the next burn does that |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `ways` are those of others, the best one first, with what came of each in words as `said`, how many got the same as `agree` and in words as `backing`, and `same`, whether that was with the same firmware. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by. `tells_apart` is whether this disc will do for finding out which hidden switch is which, and `will_tell_apart` whether the next burn does that |
 | `settings` | `settings` | `about`: `drive`, `made_by`, `burns`, `buffer_kb`, `switches` with what each is, does and whether that's `sure`, `settings` that the drive keeps with their `choices`, `region`, `not_known`, `not_published`, and `so_far`, what Burnish has found out about it and what's still to do. With `--shared`, `region` and `settings` are missing |
 | `region` | `region` | `region`: its number, how often it can still be changed as `left`, and whether it is `enforced` |
 | `try` | the drive has set its laser with one of its hidden switches on | `n`, `count`, and `made`: the `switches` that were on, `laser_s`, how long that took, and the `speeds` that the drive offered |
@@ -560,7 +613,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x`. For a burn, `parts` as `[first sector, x]` |
 | `plan` | Auto starts | `steps`, each with a `key` and about how many `minutes` it takes, and `text`, what is special about it. For a burn also its `number` among the discs of its kind, the scores of those `before` it, and `last`, those of the last one as `[place, score]` |
-| `step` | Auto goes on with the next of them | `key`: `cold`, `warm`, `erase`, `test`, `count` or `clear` while it gets to know a drive, and `switches` before a burn |
+| `step` | Auto goes on with the next of them | `key`: `cold`, `warm`, `trials`, `erase`, `test`, `count` or `clear` while it gets to know a drive, and `switches` before a burn |
 | `tried` | it has burned something with the drive cold or warm | `key` and `score` |
 | `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `switches`, `warm`, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, `strategy` while a drive makes one, or what `check` tries next. A warm-up test also has `rest`, and says which burn it is with `n`, `count` and `after` |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
@@ -569,19 +622,23 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `stripe` | a test burn begins with the next stripe | `n`, `count` and `way`, which is a number in `ways` of the record |
 | `counted` | it has counted the errors in one | `stripe`: where it is, how it was burned and what was found |
 | `checked` | a burn has checked itself | `check`: the stretch, its speed and what was found, and `share`. Auto adds `next_x`, the speed that comes now, and whether it is only a try, as `new` and `next_new` |
-| `burned` | a warm-up test has counted the errors of one burn | `n`, and `result`: what came before it, and the score in each place |
+| `trial` | it burns the start of the disc once more, to see what the switches do | `n`, `count`, which can still grow, the `switches` that are on, the same in words as `text`, and `about`, what the hidden ones probably are |
+| `burned` | the errors of one burn are counted, of those or of a warm-up test | `n`, and `result`: the `switches` that were on or what came before it, and the score in each place. `n` is `null` for one that was there already |
+| `trials` | all of those are done | `effects`, what each switch does in words, with the `ratio` of the errors and whether that's `sure`, those to have `on` from now on, and `text` |
 | `learned` | `learned` | `kinds`: the best way for each kind of disc, and why |
 | `strategies` | `strategies` | `mode`, `modes` with what each means, `on_request`, whether the drive makes one when it is asked, `strategies`, and those that are `new` |
 | `share` | `share` | `url` of the form, and `text`, what is in it |
 | `shared` | `share --send` | `result`, the file that was sent |
-| `sharing` | `sharing` | `on`, whether results are shared, or `null` if nobody has decided, `possible`, whether there is a collector, and how many were `sent` just now |
+| `code` | `sign-in` waits for someone to type it in | `code`, the `page` on GitHub for that, and for how many `seconds` it's good |
+| `signed_in` | `sign-in` has worked | `account`, its name |
+| `sharing` | `sharing`, `sign-in`, `sign-out` | `on`, whether results are shared, or `null` if nobody has decided, `account`, who is signed in, how many were `sent` just now, and the `problem` if the rest has to wait |
 | `database` | `database` | `database`, the same as burnish.json, `page` on GitHub, and whether it was `fetched` just now |
 | `erased`, `closed` | `erase` or `close` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |
 | `built` | `build` has finished | `image`: its name, size and checksum, and `path` |
 | `done` | the end | `record`, and `paths` of the saved files, and of the `image` after `copy` |
 | `next` | after `done`, if a burn goes on | `test`: `verify`, `quality`, or `burn` for another copy. Its events follow |
-| `verdict` | Auto has scanned the new disc | `record` of the burn, with `score`, `auto.verdict`, which has a `title` and a `reason`, or `short` for where the score can be seen anyway, and `auto.lesson` |
+| `verdict` | the new disc has been scanned, and Auto burned it or others have burned one like it | `record` of the burn, with `score`, `auto.verdict`, which has a `title` and a `reason`, or `short` for where the score can be seen anyway, and `auto.lesson`. `others` has a `title` and a `text` about how it came out next to theirs, and whether it `holds` |
 | `set_up` | Auto has got to know a drive | `record` of the test burn, and `cold_start`, what that cost, or `null` |
 | `discs` | `discs` | `discs`: every disc that was burned and scanned or only scanned, oldest first, with its `score` and a `curve` of `[place, score]` |
 | `insert` | it needs another disc | `message`, and for another copy `copy` and `copies`. It goes on by itself once there is one |

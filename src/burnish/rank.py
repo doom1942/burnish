@@ -18,6 +18,9 @@ with what really happened to discs that were burned in one way or another:
 
 Nobody can decide much alone. Only the latest few discs of each person count for what is best, and
 the best way also has to be that without the discs of any one person.
+
+Nobody has to believe a stranger either. For each way there is a count of how many people got
+about the same with it. One person alone is a hint, and two are a result.
 """
 
 import math
@@ -45,7 +48,10 @@ DIFFER = (0.2, 4)               # how much discs of one way differ, as long as s
 MUCH = 0.1                      # of the discs that count, from one person
 GOOD, PERFECT = 100, 50         # error scores
 SHOWN = 8                       # ways of one kind of disc in the database, at most
-PEOPLE, SCORES = 500, 100       # to remember of discs that are only counted
+PEOPLE, SCORES = 500, 9         # to remember of discs that are only counted, and scores of each of them
+SAME = 2                        # times the errors is still about the same. Two discs of one pack can differ by a third
+ENOUGH = 3                      # parts of discs that say what somebody got with a way
+EACH = 10                       # people whose results are listed one by one, at most
 
 
 # --------------------------------------------------------------------------
@@ -110,7 +116,7 @@ class Way:
     def __init__(self, parts, bits):
         self.parts, self.bits, self.tried, self.discs = list(parts), bits, [], []
         self.used = self.right = self.wrong = 0
-        self.people, self.scores = set(), []
+        self.people, self.scores = set(), {}                # what the discs of each person came out like
 
     def is_like(self, parts, bits):
         return bits == self.bits and [x for _s, x in parts] == [x for _s, x in self.parts] and \
@@ -123,7 +129,18 @@ class Way:
         self.right += other.right
         self.wrong += other.wrong
         self.people |= other.people
-        self.scores += other.scores
+        for who, scores in other.scores.items():
+            self.scores.setdefault(who, []).extend(scores)
+
+    def every_score(self):
+        return sorted(score for scores in self.scores.values() for score in scores)
+
+    def usual(self):
+        """The error score of a disc like this, or None. With three people or more, everyone counts once, however many
+        discs they have burned."""
+        if len(self.scores) > 2:
+            return statistics.median(map(statistics.median, self.scores.values()))
+        return statistics.median(self.every_score()) if self.scores else None
 
 
 def ways_used(discs, older=()):
@@ -139,7 +156,8 @@ def ways_used(discs, older=()):
     for old in older:
         way = Way([tuple(p) for p in old["parts"]], switches.named(old["switches"]))
         way.used, way.right, way.wrong = old["used"], old["right"], old["wrong"]
-        way.people, way.scores, way.tried = set(old["people"]), list(old["scores"]), [tuple(way.parts)]
+        way.people, way.tried = set(old["people"]), [tuple(way.parts)]
+        way.scores = {who: list(scores) for who, scores in old["scores"].items()}
         add(way)
     for disc in discs:
         parts = simple(disc["parts"]) if disc["test"] == "burn" else None      # a test burn is no use of anything
@@ -149,7 +167,7 @@ def ways_used(discs, older=()):
         way.used, way.wrong = 1, int(disc["failed"] is not None or disc["verified"] is False)
         way.right = int(disc["verified"] is True and not way.wrong)
         way.people, way.tried, way.discs = {disc["by"]}, [tuple(parts)], [disc]
-        way.scores = [disc["score"]] if disc["score"] is not None else []
+        way.scores = {disc["by"]: [disc["score"]]} if disc["score"] is not None else {}
         add(way)
     return ways
 
@@ -158,13 +176,13 @@ def counted(ways):
     """The same as something to keep, once the discs themselves are too old for that."""
     return [{"parts": [list(p) for p in w.parts], "switches": switches.keys(w.bits), "used": w.used, "right": w.right,
              "wrong": w.wrong, "people": sorted(w.people)[:PEOPLE],
-             "scores": sorted(w.scores)[::len(w.scores) // SCORES + 1]} for w in ways]
+             "scores": {who: sorted(scores)[len(scores) // SCORES // 2::len(scores) // SCORES + 1]
+                        for who, scores in sorted(w.scores.items())[:PEOPLE]}} for w in ways]
 
 
 def _all_ways(ways, model, best):
     """Those that count, and those that nobody has used yet but that should be good."""
-    known, speeds = {0, *model.extras}, set(model.speeds)
-    ways = [w for w in ways if w.bits in known and {x for _s, x in w.parts} <= speeds]
+    ways = [w for w in ways if all(model.knows(x, w.bits) for _s, x in w.parts)]
     for way in ways:                            # the best one stands for all of them
         way.parts = list(min(_usual(way.tried), key=lambda parts: model.average(_speeds(parts), way.bits)[0]))
     merged = []
@@ -239,12 +257,13 @@ def work_out(discs, room, older=()):
         first = next((w for w in ways if w.is_like(best, switches.named(found["best"]["switches"]))), first)
     rest = [way for _rank, way in order if way is not first]
     best = ways.index(first)
-    usual = statistics.median(first.scores) if first.scores else math.exp(views[0][best][1])
+    usual = first.usual() or math.exp(views[0][best][1])
 
     def in_short(way):
         levels = [(view[ways.index(way)][1], view[best][1]) for view in views]
         more = max(math.exp(a - b) for a, b in levels if a is not None and b is not None)
-        return _in_short(way, usual * more, max(0, round(100 * (more - 1))), room)
+        return {**_in_short(way, usual * more, max(0, round(100 * (more - 1))), room),
+                **_backing(_each(model, discs, way))}
     # A recipe that nobody has used says nothing next to one that people have. Single speeds are still good to know
     unused = [w for w in rest if not w.used and (len(w.parts) == 1 or not first.used)]
     return [in_short(way) for way in [first, *(w for w in rest if w.used), *unused][:SHOWN]], found
@@ -253,7 +272,7 @@ def work_out(discs, room, older=()):
 def _seen_by(model, discs, ways):
     """How good each way is, as (what it ranks by, the errors to expect), both as logarithms. What is unsure or went
     wrong adds to the rank. Ways that this model of some discs knows nothing about come last."""
-    known = [w for w in ways if {x for _s, x in w.parts} <= set(model.speeds) and w.bits in {0, *model.extras}]
+    known = [w for w in ways if all(model.knows(x, w.bits) for _s, x in w.parts)]
     if not known:
         return [(0.0, None)] * len(ways)
     averages = [model.average(_speeds(way.parts), way.bits) for way in known]
@@ -295,6 +314,41 @@ def _came_out(model, discs, ways):
     return out
 
 
+def _each(model, discs, way):
+    """What everyone got who has burned like this or tried it with a test burn, as {person: the error score that all of
+    a disc would have}. A disc can be half empty, so each part is taken next to what is usual in its place."""
+    speeds, curves, found = _speeds(way.parts), {}, {}
+    burned = set(map(id, way.discs))
+    for disc in discs:
+        for stripe in disc["stripes"] if disc["test"] == "tune" or id(disc) in burned else ():
+            made = disc["ways"][stripe["way"]]
+            if made["x"] == speeds[round(stripe["at"] * (GRID - 1))] and switches.named(made["switches"]) == way.bits:
+                if made["x"] not in curves:
+                    curves[made["x"]] = model.curve(made["x"], way.bits)
+                usual = sum(share * v for share, v in zip(learn._between(stripe["at"], GRID), curves[made["x"]]))
+                found.setdefault(disc["by"], []).append(math.log(max(stripe["score"], 1.0) / usual))
+    whole = model.average(speeds, way.bits)[0] if found else 0
+    return {who: whole * math.exp(statistics.fmean(misses)) for who, misses in found.items() if len(misses) >= ENOUGH}
+
+
+def alike(score, other):
+    """Whether two people got about the same. All scores that are very good count as the same."""
+    return max(score, other) <= SAME * max(min(score, other), PERFECT)
+
+
+def agreeing(scores):
+    """How many of these people got about the same as each other. If nobody did, that is 1."""
+    return max((sum(alike(score, other) for other in scores) for score in scores), default=0)
+
+
+def _backing(each):
+    """How many people have tried a way, how many of them got about the same, and what everyone got if they are few."""
+    found = {"tried": len(each), "agree": agreeing(list(each.values()))}
+    if len(each) <= EACH:
+        found["each"] = [[who, round(score)] for who, score in sorted(each.items(), key=lambda item: item[1])]
+    return found
+
+
 def _middle(rows, weights):
     total = sum(weights)
     return [sum(w * v for w, v in zip(weights, column)) / total for column in zip(*rows)]
@@ -302,13 +356,13 @@ def _middle(rows, weights):
 
 def _in_short(way, expected, more, room):
     """One way as it is in the database."""
-    scores = sorted(way.scores)
+    scores = way.every_score()
     made = {"x": way.parts[0][1], "switches": switches.keys(way.bits)}
     if len(way.parts) > 1:
         made["recipe"] = [[share, x] for share, x in way.parts]
     made["name"] = name_of(way.parts, way.bits, room)
     made.update(used=way.used, people=len(way.people), right=way.right, wrong=way.wrong,
-                score=round(statistics.median(scores) if scores else expected), more=more)
+                score=round(way.usual() or expected), more=more)
     if len(scores) > 2:
         made["usually"] = [round(scores[len(scores) // 10]), round(scores[-1 - len(scores) // 10])]
     return made
@@ -343,12 +397,35 @@ def in_brief(way):
     """The same as in_words() in a narrow list: "Used 200 times by 40 people: very good, score 47, 198 of 200 right"."""
     used, checked = way["used"], way["right"] + way["wrong"]
     if not used:
-        return f"Nobody has used it yet. Its score should be about {way['score']}"
+        return f"{_unused(way)}. Its score should be about {way['score']}"
     text = f"Used {_times(used)}" + (f" by {way['people']:,} people" if way["people"] > 1 else "")
     text += f": {results(way['score'])}, score {way['score']}"
     if way["wrong"]:
         return f"{text}, {way['right']:,} of {checked:,} right"
     return text + ("" if not checked else ", right" if used == 1 else ", all right")
+
+
+def backing(way):
+    """Whether several people got the same with a way, for people. Nothing if nobody has tried it."""
+    tried, agree = way.get("tried", 0), way.get("agree", 0)
+    if tried < 2:
+        return "Only one person has found this so far" if tried else ""
+    if agree < 2:
+        return f"The {tried:,} people who tried it got very different results"
+    if agree == tried:
+        who = "Everyone" if tried > EACH else "Both people" if tried == 2 else f"All {tried} people"
+    else:                                       # not of everybody, because old results are only counted
+        who = f"{share(way)} of the people" if tried > EACH else f"{agree} of the {tried} people"
+    return f"{who} who tried it got about the same"
+
+
+def share(way):
+    """How many of a large crowd got the same: "95%"."""
+    return f"{100 * way['agree'] // way['tried']}%"
+
+
+def _unused(way):
+    return "Only tried in test burns so far" if way.get("tried") else "Nobody has used it yet"
 
 
 def _times(count):
@@ -360,7 +437,7 @@ def in_words(way):
     47, and 198 of 200 discs were right"."""
     used, checked, word = way["used"], way["right"] + way["wrong"], results(way["score"])
     if not used:
-        return f"Nobody has used it yet. The error score should be about {way['score']}"
+        return f"{_unused(way)}. The error score should be about {way['score']}"
     text = f"Used {_times(used)}" + (f" by {way['people']:,} people" if way["people"] > 1 else "") + (
         f", with a {word} result" if used == 1 else f", with {word} results")
     text += f": error score {way['score']}"

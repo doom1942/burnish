@@ -41,9 +41,12 @@ enum Tour {
             return ["no drive was found. The log says: \(model.log.map(\.text))"]
         }
         guard await wait(seconds: 20, until: { window?.isVisible ?? false }) else { return ["there is no window"] }
+        failures += await welcome(folder)
         model.show(.burn)
         await picture("0 at first", folder)
         failures += await aboutDrive(folder)
+        failures += blankDiscs()
+        failures += await signingIn(folder)
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
@@ -113,7 +116,7 @@ enum Tour {
             failures += await closing(folder)
             failures += await burningFiles(folder)
         }
-        failures += await sharing(folder)
+        failures += await sharing()
 
         model.tab = .saved
         await picture("9 results", folder)
@@ -170,12 +173,17 @@ enum Tour {
         await picture("0a your drive", folder)
         guard model.about.keeps_some.bool else { return ["the drive does not seem to keep any settings"] }
         var failures = model.about.made_by.string == "Plextor" ? [] : ["it does not know who made the drive"]
+        _ = await wait(seconds: 30) { !model.isAskingDrive && !model.plan.isLooking }
         model.change("powerec", to: "off")
-        let isChanged = await wait(seconds: 30) {
+        let isChanged = await wait(seconds: 90) {
             let kept = model.aboutWhenFree.settings.array.first { $0.key.string == "powerec" }
             return kept?.now.string == "off" && !model.isAskingDrive
         }
-        if !isChanged { failures.append("PoweRec was not turned off") }
+        if !isChanged {
+            let kept = model.aboutWhenFree.settings.array.first { $0.key.string == "powerec" }
+            let reason = model.isAskingDrive ? "it is still being asked" : model.driveProblem ?? "no reason"
+            failures.append("PoweRec was not turned off, but is \(kept?.now.string ?? "not there"): \(reason)")
+        }
         await picture("0b your drive, PoweRec off", folder)
         return failures
     }
@@ -316,6 +324,7 @@ enum Tour {
         let shown = model.results[.tune] ?? Results()
         if shown.report == nil { failures.append("test burn: \(shown.problem ?? "no report was saved")") }
         if shown.record.learned.best.x.double != 4 { failures.append("the test burn did not find that 4x is best") }
+        if !shown.record.others.holds.bool { failures.append("the test burn does not say whether others were right") }
 
         model.tab = .learned
         if !(await wait(seconds: 30) { !model.learned.isEmpty }) { failures.append("nothing was learned from the test burn") }
@@ -358,8 +367,9 @@ enum Tour {
         return told.mode.string == "off" && told.strategies.array.count == 2 ? failures : failures + ["the strategies are not as expected"]
     }
 
-    /// Makes the links that share a result, and looks at what others have shared.
-    private static func sharing(_ folder: URL) async -> [String] {
+    /// Makes the links that share a result, and counts what was shared by itself: what the drive says about itself, the drive check,
+    /// the test burn, and the burn that was scanned.
+    private static func sharing() async -> [String] {
         let model = AppModel.shared
         var failures: [String] = []
         for (test, isGood) in [("check", true), ("warmth", false)] {        // a rest of two seconds says nothing to others
@@ -371,26 +381,68 @@ enum Tour {
             print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
             if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
         }
-        failures += await sharingEverything(folder)
-        model.tab = .database
-        if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }
-        await picture("8l database", folder)
+        if !(await wait(seconds: 30) { model.sent == 4 }) { failures.append("\(model.sent) results were shared instead of 4") }
         return failures
     }
 
-    /// Says yes to sharing every result. "make app-test" looks at what arrives.
-    private static func sharingEverything(_ folder: URL) async -> [String] {
+    /// When it opens for the first time, the app asks whether to sign in with GitHub. The answer is no for now.
+    static func welcome(_ folder: URL) async -> [String] {
         let model = AppModel.shared
-        if model.sharesResults != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results without having asked"] }
-        model.mayAskAboutSharing = true
-        model.shareResults()
         guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
-            return ["it did not ask whether to share the results"]
+            return ["it did not ask whether to sign in"]
         }
-        await picture("8k may it share", folder, of: sheet)
-        sheet.defaultButtonCell?.performClick(nil)
-        guard await wait(seconds: 60, until: { model.sharing.sent.int ?? 0 > 0 }) else { return ["nothing was shared"] }
-        return model.sharesResults == true ? [] : ["it does not remember that results are shared"]
+        await picture("0 welcome", folder, of: sheet)
+        model.useWithoutSigningIn()
+        let isOver = await wait(seconds: 30) { window?.attachedSheet == nil && model.sharesResults == false }
+        return isOver ? [] : ["it cannot be used without signing in"]
+    }
+
+    /// Has macOS leave blank discs alone, and then not any more.
+    private static func blankDiscs() -> [String] {
+        let model = AppModel.shared
+        if model.keepsOffBlankDiscs { return [] }                // somebody wants it like that on this Mac
+        model.keepMacOffBlankDiscs(true)
+        let works = BlankDiscSetting.isIgnore
+        model.keepMacOffBlankDiscs(false)
+        return works && !BlankDiscSetting.isIgnore ? [] : ["macOS cannot be kept off blank discs"]
+    }
+
+    /// Signs in. Before that nothing is shared, and what others have found is not there. "make app-test" looks at what arrives.
+    private static func signingIn(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .database
+        _ = await wait(seconds: 30) { model.plan.disc != nil }
+        if model.account != nil || model.sent > 0 { return ["it shares results although nobody has signed in"] }
+        if model.database.exists || model.plan.disc?.ways[0].exists ?? false { return ["anyone can see what others have found"] }
+        await picture("0c database, signed out", folder)
+        model.tab = .burn
+        await picture("0d burn, signed out", folder)
+        model.askToSignIn()
+        guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
+            return ["there is no way to sign in"]
+        }
+        await picture("0e sign in", folder, of: sheet)
+        model.beginSignIn()
+        guard await wait(seconds: 30, until: { if case .code? = model.signIn { return true } else { return false } }) else {
+            return ["GitHub gave no code: \(String(describing: model.signIn))"]
+        }
+        await picture("0f the code", folder, of: sheet)
+        guard await wait(seconds: 60, until: { if case .done? = model.signIn { return true } else { return false } }) else {
+            return ["nobody could sign in: \(String(describing: model.signIn))"]
+        }
+        await picture("0g signed in", folder, of: sheet)
+        model.leaveSignIn()
+        guard await wait(seconds: 60, until: { model.sent > 0 }) else { return ["nothing was shared"] }
+        guard await wait(seconds: 30, until: { window?.attachedSheet == nil }) else { return ["the window for signing in stays open"] }
+        if model.sharesResults != true || model.account != "octocat" {
+            return ["it does not remember who has signed in: \(model.account ?? "nobody")"]
+        }
+        guard await wait(seconds: 30, until: { model.plan.disc?.ways[0].exists ?? false }) else {
+            return ["it does not go by what others have found"]
+        }
+        model.tab = .database
+        await picture("0h database", folder)
+        return model.database.kinds.array.isEmpty ? ["the database was not fetched"] : []
     }
 
     /// Moves the pointer onto the first graph, to show what it says there.

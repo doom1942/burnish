@@ -489,7 +489,7 @@ def burn_page(record, steps):
                    + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
                    + "</p>" for a in record.get("after") or ())
     then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
-    then = _how_good(record.get("auto")) + then
+    then = _how_good(record.get("auto"), record.get("others")) + then
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
                     ("Getting the laser ready", seconds(stats["ready_s"])), ("Writing", seconds(stats["write_s"])),
@@ -518,14 +518,20 @@ def _parts_bar(record, end):
     return _recipe_bar([[start / end, x] for start, x in parts], colours, end)
 
 
-def _how_good(auto):
-    """What Auto made of a disc."""
+def _how_good(auto, others):
+    """What Auto made of a disc, and how it came out next to those of others."""
     found = (auto or {}).get("verdict")
     if not found:
-        return ""
+        return _beside(others)
     lesson = f"<p>{html.escape(auto['lesson'])}</p>" if auto.get("lesson") else ""
     return (f"<section><h2>{html.escape(found['title'])}</h2><p>{html.escape(found['reason'])}</p>{lesson}"
-            f'<p class="soft">{html.escape(auto["text"])}</p></section>')
+            f'<p class="soft">{html.escape(auto["text"])}</p></section>'
+            + _beside(others if others and others["text"] not in found["reason"] else None))
+
+
+def _beside(others):
+    return f"<section><h2>{html.escape(others['title'])}</h2><p>{html.escape(others['text'])}</p></section>" \
+        if others else ""
 
 
 def _checked_on_the_way(careful, end):
@@ -577,7 +583,8 @@ def tune_page(record):
     """What a test burn has shown."""
     learned, end = record["learned"], record["end"]
     lines, dots, names, tip = [], [], "", {}
-    speeds = [w for w in learned["ways"] if not w["switches"]]
+    always = record["ways"][0]["switches"]                  # those that were on for all of the speeds
+    speeds = [w for w in learned["ways"] if w["switches"] == always]
     for way, colour in zip(speeds, COLOURS):
         steps = COLUMNS // (len(way["curve"]) - 1)
         line = {min(COLUMNS - 1, i * steps): v for i, v in enumerate(way["curve"])}
@@ -602,7 +609,8 @@ def tune_page(record):
          " to ".join(dict.fromkeys(f"{x:.1f}x" for x in w["real_x"] or ())),
          f"{w['minutes']:.0f} minutes" if w["minutes"] else "") for w in learned["ways"]))
     notice = f'<p class="notice">Partial test: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
-    said = [s["text"] for s in learned["switches"]] + record.get("notes", [])
+    tried = record.get("trials")
+    said = [s["text"] for s in learned["switches"] if not tried] + record.get("notes", [])
     if record.get("cold_start"):
         said.append(record["cold_start"]["text"])
     more = "".join(f"<p>{html.escape(text)}</p>" for text in said)
@@ -610,7 +618,8 @@ def tune_page(record):
     if together:
         more += (f"<p><b>Together with earlier ones, that is {learn.made_from(together)}: "
                  f"{html.escape(together['verdict']['title'])}.</b> {html.escape(together['verdict']['reason'])}</p>")
-    more = f"<section><h2>Also</h2>{more}</section>" if more else ""
+    more = _beside(record.get("others")) + (_trials(tried, record.get("names", {})) if tried else "") + (
+        f"<section><h2>Also</h2>{more}</section>" if more else "")
     if record.get("signs"):
         told = signs.verdict(record["signs"])
         more += (f"<section><h2>The drive's hidden switches</h2><p><b>{html.escape(told['title'])}.</b> "
@@ -624,6 +633,43 @@ def tune_page(record):
             "makes as much of a difference as the speed. A difference only counts if the chance that there is none is "
             "below 5%, for all comparisons together.</p></section>")
     return _page(record["verdict"]["title"], record["verdict"]["reason"], body)
+
+
+def _trials(tried, names):
+    """What came of the burns that tried the switches of the drive. `names` are what the hidden ones turned out to
+    be."""
+    lines = [e["text"] for e in tried["effects"]] + tried["notes"] + [switches.probably(names)]
+    said = "".join(f"<p>{html.escape(text)}</p>" for text in lines if text)
+    return (f"<section>{_trials_plot(tried['burns'])}</section><section><h2>What the drive's switches do</h2>"
+            f"<p><b>{html.escape(tried['text'])}</b></p>{said}"
+            f'<p class="soft" style="max-width:70ch">For this, the first {mmc.size_text(tried["sectors"])} of the disc '
+            f"were burned {len(tried['burns'])} times at {tried['x']:g}x, each time with other switches on. Every "
+            "switch was on in half of the first burns, and every other one was then on as often as it was off. If "
+            "something seemed to help, there was another burn with just that.</p></section>")
+
+
+def _trials_plot(burns):
+    """A row for each switch, with a dot for each burn: a full one if the switch was on, and an empty one if not."""
+    keys = [s.key for s in switches.SWITCHES if any(s.key in b["switches"] for b in burns)]
+    top, apart, left = axis_top(1.05 * max(b["score"] for b in burns)), 38, 190
+    base, span = TOP + apart * len(keys), WIDTH - left - RIGHT
+    out = [f'<svg viewBox="0 0 {WIDTH} {base + 22}" role="img" aria-label="The error score of every burn">']
+    for n in range(5):
+        x = left + span * n / 4
+        out.append(f'<line class="grid" x1="{x:.1f}" x2="{x:.1f}" y1="{TOP}" y2="{base}"/>'
+                   f'<text x="{x:.1f}" y="{base + 17}" text-anchor="{"end" if n == 4 else "middle"}">'
+                   f'{num(top * n / 4)}</text>')
+    for n, key in enumerate(keys):
+        y, name = TOP + apart * (n + 0.5), switches.in_words(switches.named([key]))
+        out.append(f'<text x="{left - 14}" y="{y + 4:.1f}" text-anchor="end" style="font-size:13px">'
+                   f'{html.escape(name[0].upper() + name[1:])}</text>')
+        for burned in burns:
+            on = key in burned["switches"]
+            out.append(f'<circle cx="{left + burned["score"] / top * span:.1f}" cy="{y + (-6 if on else 6):.1f}" r="5" '
+                       + ('fill="var(--first)" fill-opacity=".8"/>' if on else 'fill="none" stroke="var(--soft)"/>'))
+    return ('<div class="chart"><header><h2>Error score with each switch on and off</h2>'
+            '<span class="soft">a full dot is a burn with it on, an empty one a burn without</span></header>'
+            f'{"".join(out)}</svg></div>')
 
 
 def _recipe_bar(recipe, colours, end):

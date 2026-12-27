@@ -13,15 +13,30 @@ import os
 import sys
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import inbox  # noqa: E402
 import test_forge  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 from test_burnish import connect  # noqa: E402
 
-from burnish import auto, drive, explore, files, images, makers, mmc, shared, signs, switches, writer  # noqa: E402
+from burnish import (  # noqa: E402
+    auto,
+    crowd,
+    drive,
+    explore,
+    files,
+    images,
+    makers,
+    mmc,
+    shared,
+    signs,
+    switches,
+    writer,
+)
 
 DRIVE = "ASUS SDRW-08D2S-U FAKE"
 
@@ -337,8 +352,9 @@ class TestSoFar(WithClock):
         self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_LASER="a", FAKE_DRIVE="secret")
         about = self.about()
         self.assertEqual([(step["key"], step["done"]) for step in about["so_far"]],
-                         [("speeds", False), ("warm", False), ("switches", False), ("helps", False)])
-        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][2]["text"])
+                         [("speeds", False), ("warm", False), ("trials", False), ("switches", False), ("helps", False)])
+        self.assertIn("about an hour and a half", about["so_far"][0]["text"])
+        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][3]["text"])
         self.assertEqual(about["not_known"][0]["text"], "page 2Bh, byte 3, bits 5 and 4")
         self.assertEqual((about["region"]["text"], about["regions"][1][0]),
                          ("Not set yet. It can still be changed 5 times", 2))
@@ -555,19 +571,29 @@ class TestSharingADrive(test_forge.Small):
         self.assertIn("template=share.yml", shared.link_for(path)[0])
         self.assertNotIn("why", json.dumps(data))
 
+    def test_how_warm_it_is(self):
+        """Only if it says so. It is not kept, because it changes all the time."""
+        def said(**env):
+            self.use(BURNISH_RESULTS=self.folder, **env)
+            return self.cli("settings")[1]
+        self.assertIn("It is 41 °C warm", said(FAKE_DEGREES=41))
+        self.assertIn("It does not say how warm it is", said(FAKE_DEGREES=255))         # which is how a drive says so
+        self.assertIn("It does not say how warm it is", said())
+        self.assertNotIn("temperature", Path(signs.files()[0]).read_text("utf-8"))
+        for wrong in (b"\x0d\0\0\x06\0\x01\x01\x02\0\x46", b"\x0e\0\0\x06\0\0\x01\x02\0\x29"):
+            self.assertIsNone(mmc.parse_temperature(wrong))
+
     def test_again_only_if_something_is_new(self):
         path = self.look()
-        with mock.patch.object(shared, "collector", lambda: "https://example.org/results"), \
-                mock.patch.object(shared, "_post", lambda _address, data: self.sent.append(data) or 202):
-            self.sent = []
-            shared.turn(True)
-            self.assertEqual((shared.waiting(), shared.send_all(), shared.send_all()), ([path], 1, 0))
-            self.look()
-            self.assertEqual(shared.waiting(), [])
-            signs.remember(DRIVE, {"a": {"is": "hypertuning", "why": "It took longer."}})
-            self.assertEqual((shared.send_all(), shared.waiting()), (1, []))
-        self.assertEqual([s["signs"] for s in self.sent], [{}, {"a": "hypertuning"}])
-        self.assertEqual(len({s["by"] for s in self.sent}), 1)
+        there = inbox.There().open(self)
+        shared.sign_in(lambda *_code: None)
+        self.assertEqual((shared.waiting(), shared.send_all(), shared.send_all()), ([path], 1, 0))
+        self.look()
+        self.assertEqual(shared.waiting(), [])
+        signs.remember(DRIVE, {"a": {"is": "hypertuning", "why": "It took longer."}})
+        self.assertEqual((shared.send_all(), shared.waiting()), (1, []))
+        self.assertEqual([s["signs"] for s in there.got], [{}, {"a": "hypertuning"}])
+        self.assertEqual(len({s["by"] for s in there.got}), 1)
 
     def test_what_is_let_in(self):
         good = shared.contents(self.look())[0]
@@ -589,8 +615,10 @@ class TestSharingADrive(test_forge.Small):
         row = data["drives"][0]
         self.assertEqual(row["signs"], {"b": {"is": "hypertuning", "drives": 2}, "c": {"is": "overspeed", "drives": 1}})
         self.assertEqual((row["asked"], row["not_known"], row["checks"]), (4, ["page 2Bh, byte 3, bits 5 and 4"], 0))
-        with open(shared.file(), "w", encoding="utf-8") as f:
+        with open(crowd.file(), "w", encoding="utf-8") as f:
             json.dump(data, f)
+        self.assertEqual(signs.names(DRIVE), {}, "nobody has signed in")
+        self.be_signed_in()
         self.assertEqual(signs.names(DRIVE), {"b": "HyperTuning", "c": "OverSpeed"})
         self.assertEqual(signs.known(DRIVE)["b"]["why"], "2 others like this one have shown that.")
         self.assertEqual((signs.names("ASUS SDRW-08D3S-U BA01"), signs.tuner(DRIVE, 0x2E)), ({}, 0x04))

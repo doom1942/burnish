@@ -4,19 +4,20 @@
 """What people have found out about drives and discs, for everyone.
 
 There is a database on GitHub, in the branch "database" of this project. Once someone has
-agreed to it, every result goes there by itself, by way of a collector (collector/worker.js),
-because GitHub takes nothing from people without an account. A workflow fetches the results,
-checks them, and works out what all of them say together (rank.py). Burnish fetches that, and
-goes by it where someone has no results of their own yet.
+signed in with GitHub (github.py), every result goes there by itself. Burnish leaves it as a
+comment on one issue, the inbox. A workflow takes it from there within a minute, checks it,
+deletes the comment, and works out what all results say together (rank.py). crowd.py fetches
+that, and goes by it.
 
 What is shared is what contents() puts in: the drive, the kind of disc and what came out. It
 leaves out what was burned, the name of the disc and anything that would tell two drives of
-the same kind apart. "by" says which results came from the same person, so that nobody counts
-for too much. It is made from a secret that never leaves this Mac, and is another one for each
-drive and kind of disc, so nobody can tell from it what else someone has shared.
+the same kind apart. "by" is made from a secret that stays on this Mac, and is another one for
+each drive and kind of disc. With the secret, someone can have their results deleted again, and
+nobody else can.
 """
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import math
@@ -24,22 +25,18 @@ import os
 import re
 import secrets
 import statistics
-import subprocess
 import time
 import urllib.parse
 
-from . import VERSION, explore, learn, mmc, rank, report, signs, switches, warmth, writer
+from . import VERSION, crowd, explore, github, learn, mmc, rank, report, signs, switches, trials, warmth
+from .crowd import FORMAT, HOME, keep, settings
 from .drive import DriveError
 
-FORMAT = 1
-HOME = "https://github.com/doom1942/burnish"
-PAGE = HOME + "/tree/database"
-ADDRESS = HOME + "/raw/database/burnish.json"
 LONGEST = 7500              # characters in a link. GitHub takes about 8,000
-EVERY = 20 * 3600           # seconds between two looks for something new
-MOST = 5_000_000            # bytes. The database would have to be split up long before that
+INBOX = 36                  # the issue where results are left, unless the database names another one
 MOST_SENT = 3000            # names of results to remember
 AT_ONCE = 30                # results that are sent in one go
+ROOM = 60_000               # characters of results in one comment. GitHub takes 65,536
 SMALLEST = 10_000           # sectors of a burn that says something about a disc
 FASTEST = 40                # x. No DVD writer is faster
 DISCS = {"CD-R", "CD-RW", "DVD-R", "DVD-RW", "DVD-R DL", "DVD+R", "DVD+RW", "DVD+R DL"}
@@ -57,6 +54,15 @@ def _of_test_burn(record):
             # which way, where on the disc in thousandths, the error score and the real speed in tenths of an x
             "stripes": [[s["way"], round(1000 * s["at"]), round(s["score"]), round(10 * (s.get("real_x") or 0))]
                         for s in record["stripes"] if s["score"] is not None]}
+
+
+def _of_tune(record):
+    """A test burn, and what the burns with the switches of the drive on came out like, if there were any."""
+    data, tried = _of_test_burn(record), record.get("trials")
+    if tried:
+        data["trials"] = {"x": tried["x"], "sectors": tried["sectors"], "burns": [
+            [",".join(b["switches"]), *(round(p["score"]) for p in b["places"])] for b in tried["burns"]]}
+    return data
 
 
 def _of_disc(record):
@@ -86,7 +92,7 @@ def _of_warmth(record):
 
 
 # What each saved result is called here, for a program and for people
-KINDS = {"tune": ("tune", "test burn", _of_test_burn), "burn": ("disc", "burn", _of_disc),
+KINDS = {"tune": ("tune", "test burn", _of_tune), "burn": ("disc", "burn", _of_disc),
          "check": ("check", "drive check", _of_check), "warmth": ("warmth", "warm-up test", _of_warmth)}
 
 
@@ -152,8 +158,8 @@ def contents(path):
 
 
 def link_for(path):
-    """A link to the form on GitHub with this result filled in, and what is in it. For someone who does not want to
-    share everything by itself."""
+    """A link to the form on GitHub with this result filled in, and what is in it. For someone who does not want
+    Burnish to sign in."""
     data, text = contents(path)
     name = next((said for kind, said, _pick in KINDS.values() if kind == data["test"]), "settings")
     disc = f" of {data['disc']} {data['code'] or ''}".rstrip() + " in" if "disc" in data and data["test"] != "check" \
@@ -169,73 +175,128 @@ def link_for(path):
 # --------------------------------------------------------------------------
 # sending it
 
-def _settings_file():
-    return os.path.join(learn.folder(), "sharing.json")
-
-
-def settings():
-    """{"on": whether results are shared, None as long as nobody has decided; "secret"; "sent": names of results}."""
-    found = {}
-    with contextlib.suppress(OSError, ValueError), open(_settings_file(), encoding="utf-8") as f:
-        found = json.load(f)
-    return {"on": None, "secret": "", "sent": [], **(found if isinstance(found, dict) else {})}
-
-
-def _keep(changed):
-    os.makedirs(learn.folder(), exist_ok=True)
-    part = _settings_file() + ".part"
-    with open(part, "w", encoding="utf-8") as f:
-        json.dump(changed, f)
-    os.replace(part, _settings_file())
+def state():
+    """What someone has decided, as {"on", "account"}. "on" is None as long as nobody has. A yes does not count if
+    nobody is signed in, because nothing comes of it."""
+    now = settings()
+    return {"on": now["on"] if now["account"] or now["on"] is False else None, "account": now["account"]}
 
 
 def turn(on):
     """Share every result from now on, or no longer."""
-    _keep({**settings(), "on": bool(on)})
+    if on and not settings()["account"]:
+        raise DriveError("sign in with GitHub first: burnish sign-in")
+    keep(on=bool(on))
 
 
-def collector():
-    """Where results are sent, or None as long as there is no such place. The database says so."""
-    address = os.environ.get("BURNISH_COLLECTOR") or (load() or {}).get("collector")
-    return address if isinstance(address, str) and re.match(r"https://|http://127\.0\.0\.1:", address) else None
+def sign_in(show):
+    """Have someone sign in with GitHub. That is a yes to sharing. `show` is for github.sign_in(). Returns the name of
+    the account."""
+    account, number = github.sign_in(show)
+    keep(account=account, id=number, on=True)
+    return account
 
 
-def _signed(data, secret):
-    """With something that tells results of the same person apart from those of others."""
+def sign_out(delete=False):
+    """Share nothing any more, and forget who was signed in and what others have found. With `delete`, everything that
+    was shared from this Mac is taken out of the database again."""
+    if delete and settings()["secret"]:
+        with _alone(), _noticing():
+            github.comment(inbox(), _letter("Please delete everything that I have shared.",
+                                            {"take_back": settings()["secret"]}))
+            keep(secret="", sent=[])
+    github.sign_out()
+    keep(account=None, id=None, on=False)
+    crowd.forget()
+
+
+def inbox():
+    """The number of the issue where results are left."""
+    number = (crowd.load() or {}).get("inbox")
+    return number if isinstance(number, int) and number > 0 else INBOX
+
+
+def mark(secret, data):
+    """Something that tells results of the same person apart from those of others."""
     kind = (data["disc"], str(data["code"])) if data["test"] in ("disc", "tune") else (data["test"],)
     about = "|".join([secret, data["drive"], *kind])
-    return {"by": hashlib.sha256(about.encode("utf-8")).hexdigest()[:16], **data}
+    return hashlib.sha256(about.encode("utf-8")).hexdigest()[:16]
 
 
-def _post(address, data):
-    """Send it. Returns what the collector answers, as a number of HTTP, or 0 if it cannot be reached."""
-    only = "=http" if address.startswith("http:") else "=https"
+def _secret():
+    if not settings()["secret"]:
+        keep(secret=secrets.token_hex(16))
+    return settings()["secret"]
+
+
+def _short(data):
+    return json.dumps(data, separators=(",", ":"))
+
+
+def _letter(said, data):
+    """A comment: what is in it for people, and then the same for the program that takes it in."""
+    return f"{said}\n\n### Data\n\n```json\n{_short(data)}\n```\n"
+
+
+@contextlib.contextmanager
+def _alone():
+    """Only one at a time, or some results would go out twice."""
+    os.makedirs(learn.folder(), exist_ok=True)
+    with open(os.path.join(learn.folder(), "sharing.lock"), "w", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def _noticing():
+    """Remember it if GitHub does not know someone any more."""
     try:
-        done = subprocess.run(["curl", "--silent", "--max-time", "30", "--proto", only, "--output", os.devnull,
-                               "--write-out", "%{http_code}", "--header", "Content-Type: application/json",
-                               "--data-binary", "@-", "--", address],
-                              input=json.dumps(data, separators=(",", ":")).encode("utf-8"), capture_output=True,
-                              timeout=60)
-        return int(done.stdout or 0)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return 0
+        yield
+    except github.SignedOut:
+        keep(account=None, id=None)
+        raise
+
+
+def _packed(paths):
+    """These results in as few comments as they fit in, as lists of (path, data, text)."""
+    found, room = [], 0
+    for path in paths:
+        try:
+            data, text = contents(path)
+        except (DriveError, OSError, ValueError, LookupError, TypeError):
+            with contextlib.suppress(OSError):
+                if time.time() - os.path.getmtime(path) > 3600:     # it is nothing for others, and that will not change
+                    _settle([path])
+            continue
+        data = {"by": mark(_secret(), data), **data}
+        size = len(text) + len(_short(data)) + 10
+        if not found or size > room:
+            found.append([])
+            room = ROOM
+        found[-1].append((path, data, text))
+        room -= size
+    return found
+
+
+def _leave(results):
+    """Put them into the inbox. They are settled then, which they also are if GitHub can never take them."""
+    said = "\n\n".join(text for _path, _data, text in results)
+    paths = [path for path, _data, _text in results]
+    try:
+        with _noticing():
+            github.comment(inbox(), _letter(said, [data for _path, data, _text in results]))
+    except github.Refused as e:
+        if e.never:
+            _settle(paths)
+        raise
+    _settle(paths)
 
 
 def send(path):
-    """Share one result. Returns whether it is settled, which it also is if nobody wants it."""
-    address = collector()
-    if not address:
-        raise DriveError("there is nowhere to send results yet")
-    mine = settings()
-    if not mine["secret"]:
-        mine["secret"] = secrets.token_hex(16)
-        _keep(mine)
-    data, _text = contents(path)
-    answer = _post(address, _signed(data, mine["secret"]))
-    settled = 200 <= answer < 300 or answer in (400, 413)
-    if settled:
-        _settle(path)
-    return settled
+    """Share this one result, whatever is decided about the others."""
+    data, text = contents(path)
+    with _alone():
+        _leave([(path, {"by": mark(_secret(), data), **data}, text)])
 
 
 def _called(path):
@@ -244,14 +305,13 @@ def _called(path):
         return os.path.basename(path)
     with contextlib.suppress(OSError, ValueError, LookupError, TypeError, DriveError):
         data = {k: v for k, v in _of_drive(path)[0].items() if k not in ("date", "burnish")}
-        mark = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
-        return f"{os.path.basename(path)}#{mark}"
+        digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+        return f"{os.path.basename(path)}#{digest}"
     return None
 
 
-def _settle(path):
-    now = settings()
-    _keep({**now, "sent": [*now["sent"], _called(path)][-MOST_SENT:]})
+def _settle(paths):
+    keep(sent=[*settings()["sent"], *map(_called, paths)][-MOST_SENT:])
 
 
 def waiting():
@@ -265,19 +325,25 @@ def waiting():
     return sorted(found, key=lambda path: os.path.getmtime(path))
 
 
-def send_all():
-    """Share everything that others do not have yet, if someone has agreed to that. Returns how many it were."""
-    if not settings()["on"] or not collector():
+def send_all(on_problem=lambda why: None):
+    """Share everything that others do not have yet, if someone has agreed to that. Returns how many it were.
+    `on_problem` gets the reason if some have to wait."""
+    if not state()["on"]:
         return 0
     count = 0
-    for path in waiting()[-AT_ONCE:]:
-        try:
-            if not send(path):
-                break                           # it cannot be reached, so the rest has to wait too
-            count += 1
-        except (DriveError, OSError, ValueError, LookupError, TypeError):
-            if time.time() - os.path.getmtime(path) > 3600:     # it is nothing for others, and that will not change
-                _settle(path)
+    with _alone():
+        for results in _packed(waiting()[-AT_ONCE:]):
+            try:
+                _leave(results)
+            except github.Refused as e:
+                if not e.never:
+                    on_problem(str(e))
+                    break
+            except DriveError as e:             # it cannot be reached, so the rest has to wait too
+                on_problem(str(e))
+                break
+            else:
+                count += len(results)
     return count
 
 
@@ -328,11 +394,24 @@ def _check_test_burn(d):
         _number(way[0], "a speed", 1, 30)
         _switch_names(way[1], "a switch")
     _expect(d["failed"] is None or _whole(d["failed"], "failed", 0, len(ways) - 1) is not None, "failed")
-    for stripe in _list(d["stripes"], "stripes", 4, 80):
+    for stripe in _list(d["stripes"], "stripes", 0 if "trials" in d else 4, 80):
         _list(stripe, "a stripe", 4, 4)
         for value, most in zip(stripe, (len(ways) - 1, 1000, 5000, 10 * FASTEST)):
             _whole(value, "a stripe", 0, most)
+    if "trials" in d:
+        _check_trials(d["trials"], d["sectors"])
     _expect(learn.work_out([as_test(d)]), "too few stripes")
+
+
+def _check_trials(tried, room):
+    _expect(isinstance(tried, dict) and set(tried) == {"x", "sectors", "burns"}, "trials")
+    _number(tried["x"], "trials", 1, 30)
+    _whole(tried["sectors"], "trials", SMALLEST, room)
+    for burn in _list(tried["burns"], "trials", trials.ENOUGH, 20):
+        _expect(isinstance(burn, list) and len(burn) > 4, "trials")
+        _switch_names(burn[0], "trials")
+        for score in _list(burn[1:], "trials", 4, 40):
+            _whole(score, "trials", 0, 5000)
 
 
 def _check_disc(d):
@@ -415,6 +494,7 @@ def _check_drive(d):
         _expect(isinstance(mask, str) and re.fullmatch(r"([0-9a-f]{2})*", mask) and len(mask) <= 2 * size, "a page")
 
 
+MAY_HAVE = {"tune": {"trials"}}
 RULES = {"tune": (_check_test_burn, {"sectors", "failed", "ways", "stripes"}),
          "disc": (_check_disc, {"sectors", "room", "failed", "ways", "stripes", "parts", "score", "verified", "warm_up",
                                 "auto"}),
@@ -434,7 +514,7 @@ def problem_with(data):
         check, fields = RULES[data["test"]]
         about = {"burnish", "test", "date", "drive"} | (
             {"disc", "code"} if data["test"] not in ("check", "drive") or "disc" in data else set())
-        _expect(set(data) == fields | about, "what is in it")
+        _expect(set(data) - MAY_HAVE.get(data["test"], set()) == fields | about, "what is in it")
         _text(data["burnish"], "burnish", 12, r"\d{1,3}\.\d{1,3}\.\d{1,3}")
         _text(data["date"], "date", 10, r"20\d\d-[01]\d-[0-3]\d")
         _expect(data["date"] <= time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400)), "date")
@@ -463,12 +543,21 @@ def as_test(data):
         more = {"parts": [(at / 1000, float(x)) for at, x in data.get("parts", ())], "score": data.get("score"),
                 "verified": data.get("verified")}
     ways = [{"x": float(x), "switches": keys.split(",") if keys else []} for x, keys in ways]
+    if "trials" in data:
+        more["trials"] = _as_trials(data["trials"])
     return {"test": "tune" if data["test"] == "tune" else "burn", "by": data.get("by") or "", "date": data["date"],
             "end": data["sectors"], "room": data.get("room") or data["sectors"], "failed": data.get("failed"),
             "disc": {"type": data.get("disc"), "profile": PROFILES.get(data.get("disc"))}, "ways": ways,
             "switches": ways[0]["switches"], **more,
             "stripes": [{"way": way, "at": at / 1000, "score": float(max(score, 1)), "real_x": real / 10 or None}
                         for way, at, score, real in stripes]}
+
+
+def _as_trials(tried):
+    return {"x": float(tried["x"]), "sectors": tried["sectors"], "burns": [
+        {"switches": keys.split(",") if keys else [],
+         "places": [{"at": (n + 0.5) / len(scores), "score": float(s)} for n, s in enumerate(scores)]}
+        for keys, *scores in tried["burns"]]}
 
 
 def _as_burns(data):
@@ -494,7 +583,8 @@ def _kind(about, said, older):
     best = {k: ways[0][k] for k in ("x", "switches", "recipe", "name") if k in ways[0]}
     return {**dict(zip(("drive", "disc", "code"), about)), "tests": sum(t["test"] == "tune" for t in tests),
             "burns": sum(t["test"] == "burn" for t in tests) + sum(old["used"] for old in older), "people": len(people),
-            "date": tests[-1]["date"], "best": best, "verdict": rank.verdict(ways) or found["verdict"], "options": ways,
+            **({"who": sorted(people)} if len(people) <= rank.EACH else {}), "date": tests[-1]["date"], "best": best,
+            "verdict": rank.verdict(ways) or found["verdict"], "options": ways,
             "ways": [{**{k: w[k] for k in ("name", "x", "switches", "score", "minutes")}, "curve": w["curve"][::3]}
                      for w in found["ways"]]}
 
@@ -514,9 +604,14 @@ def _came_out(about, said, kind):
             for (x, keys, recipe), same in _grouped(burned, "x", "switches", "recipe")]
 
 
+def _latest(said):
+    """Of every person only the latest one counts."""
+    return list({r.get("by"): r for r in said}.values())
+
+
 def _what_it_is(said):
-    """What drives of one kind have said about themselves. Of every person only the latest counts."""
-    latest = list({r.get("by"): r for r in said}.values())
+    """What drives of one kind have said about themselves."""
+    latest = _latest(said)
     newest, votes = said[-1], {}
     for r in latest:
         for key, name in r["signs"].items():
@@ -535,9 +630,9 @@ def _what_it_is(said):
             "not_known": [explore.in_words(s) for s in explore.not_known(pages, switches.named(has))]}
 
 
-def combine(reports, older=None, collector_at=None):
+def combine(reports, older=None, left_at=None):
     """The database: what these results say together. They have all been checked. `older` is what rank.counted() made
-    of discs that are not kept any more, for each (drive, disc, code)."""
+    of discs that are not kept any more, for each (drive, disc, code). `left_at` is the number of the inbox."""
     by_test = {name: [r for r in reports if r["test"] == name] for name in RULES}
     kinds, burns, older = [], [], older or {}
     for about, said in _grouped([r for name in ("tune", "disc", "burn") for r in by_test[name] if r["code"]],
@@ -549,6 +644,7 @@ def combine(reports, older=None, collector_at=None):
     drives = []
     for (drive,), mine in _grouped(by_test["check"] + by_test["warmth"] + by_test["drive"], "drive"):
         checks, warm, asked = ([r for r in mine if r["test"] == name] for name in ("check", "warmth", "drive"))
+        warm = _latest(warm)
         said = [warmth.work_out(_as_burns(r), r["minutes"], r["rest"]) for r in warm]
         helps = [w for w in said if w["helps"]]
         drives.append({
@@ -563,7 +659,7 @@ def combine(reports, older=None, collector_at=None):
             **(_what_it_is(asked) if asked else {})})
     count = len(reports) + sum(old["used"] for ways in older.values() for old in ways)
     return {"format": FORMAT, "results": count, "kinds": kinds, "burns": burns, "drives": drives,
-            **({"collector": collector_at} if collector_at else {})}
+            **({"inbox": left_at} if left_at else {})}
 
 
 def in_short(kind):
@@ -571,125 +667,3 @@ def in_short(kind):
     clear winner)"."""
     title = kind["verdict"]["title"]
     return kind["best"]["name"] + ("" if title.startswith("Burns best") else f" ({title[0].lower()}{title[1:]})")
-
-
-# --------------------------------------------------------------------------
-# using it
-
-def file():
-    """Where the copy on this Mac is: with the results."""
-    return os.path.join(learn.folder(), "database.json")
-
-
-def readable(text):
-    data = json.loads(text)
-    if data["format"] != FORMAT:
-        raise ValueError("this database needs a newer version of Burnish")
-    for name in ("kinds", "burns", "drives"):
-        if not isinstance(data[name], list):
-            raise ValueError("it is not laid out as it should be")
-    return data
-
-
-def load():
-    """The copy on this Mac, or None."""
-    with contextlib.suppress(OSError, ValueError, LookupError, TypeError), open(file(), encoding="utf-8") as f:
-        return readable(f.read(MOST))
-    return None
-
-
-def update(only_if_old=False):
-    """Fetch the database. Returns whether it did. curl does the work, because it comes with
-    macOS and trusts whom the Mac trusts."""
-    if only_if_old:
-        with contextlib.suppress(OSError):
-            if 0 <= time.time() - os.path.getmtime(file()) < EVERY:
-                return False
-    address = os.environ.get("BURNISH_DATABASE") or ADDRESS
-    only = "=file" if address.startswith("file:") else "=https"
-    command = ["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", "60",
-               "--max-filesize", str(MOST), "--proto", only, "--", address]
-    try:
-        done = subprocess.run(command, capture_output=True, timeout=90)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise DriveError(f"the database could not be fetched: {e}") from e
-    if done.returncode:
-        why = done.stderr.decode("utf-8", "replace").strip().removeprefix(f"curl: ({done.returncode}) ")
-        raise DriveError(f"the database could not be fetched: {why or 'curl stopped'}")
-    try:
-        text = done.stdout.decode("utf-8")
-        readable(text)
-    except (ValueError, LookupError, TypeError) as e:
-        raise DriveError(f"the database could not be read: {e}") from e
-    os.makedirs(learn.folder(), exist_ok=True)
-    part = file() + ".part"
-    with open(part, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(part, file())
-    return True
-
-
-def _can(disc, way):
-    """Whether the drive offers what this way of burning needs, in a sensible order. A database can say anything."""
-    switches.named(way["switches"])
-    starts = [float(share) for share, _x in way.get("recipe", ())]
-    in_order = starts == sorted(set(starts)) and (not starts or (starts[0] == 0 and starts[-1] < 1))
-    offered = {x for x, _kbps in writer.offered_speeds(disc)}
-    return in_order and {way["x"], *(x for _share, x in way.get("recipe", ()))} <= offered
-
-
-def others(drive_name, disc):
-    """What others have found, if this drive can do it. If nobody had the same firmware, it is what most people have
-    found with another one. "same" says which it is."""
-    code, found = (disc or {}).get("manufacturer_code"), []
-    kind = mmc.short_name(disc["type"]) if code else None
-    for one in (load() or {}).get("kinds", ()) if code else ():
-        with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
-            if (learn.model_of(one["drive"]), one["disc"], one["code"]) == (learn.model_of(drive_name), kind, code) \
-                    and _can(disc, one["best"]):
-                count = one.get("tests", 0) + one.get("burns", 0)
-                found.append((one["drive"] == drive_name, count, len(found), one))
-    if not found:
-        return None
-    same, _count, _n, best = max(found)
-    return {**best, "from": "others", "same": same}
-
-
-def with_what(found):
-    """What drive others have found it with, in words."""
-    return "with the same drive" + ("" if found["same"] else " and another firmware")
-
-
-def ways(drive_name, disc):
-    """Every way that others have burned this kind of disc in, the best one first, with what came of it in words."""
-    found, out = others(drive_name, disc) or {}, []
-    for way in found.get("options", ()):
-        with contextlib.suppress(LookupError, TypeError, ValueError, DriveError):
-            if _can(disc, way):
-                out.append({**{k: way[k] for k in ("name", "x", "switches", "used", "score", "more")},
-                            "recipe": way.get("recipe"), "said": rank.in_brief(way), "same": found["same"]})
-    return out
-
-
-def best_known(drive_name, disc):
-    """The best known way to burn this kind of disc in this drive: from someone's own burns, or
-    else from those of others. None if there are none. "from" says which it is. Burns that all had
-    the same speed say little, so then others come first."""
-    mine = learn.known(drive_name, disc)
-    if mine and mine["against"]:
-        return {**mine, "from": "own"}
-    return others(drive_name, disc) or (mine and {**mine, "from": "own"})
-
-
-def warm_up(drive_name):
-    """Whether to warm this drive up, from someone's own test or from those of others, or None."""
-    mine = learn.warm_up(drive_name)
-    if mine:
-        return {**mine, "from": "own"}
-    for found in (load() or {}).get("drives", ()):
-        with contextlib.suppress(LookupError, TypeError, ValueError):
-            if found["drive"] == drive_name and found["warm_up"]:
-                about = found["warm_up"]
-                return {"helps": bool(about["helps"]), "minutes": float(about["minutes"]), "verdict": about["verdict"],
-                        "from": "others"}
-    return None

@@ -71,6 +71,15 @@ def buffer_size(session):
     return None
 
 
+def temperature(session):
+    """How warm the drive is, in degrees Celsius, or None if it does not say. The question was made for hard disks. No
+    DVD drive is known to answer it, but asking does no harm."""
+    with contextlib.suppress(DriveError, ValueError):
+        r = session.insist(mmc.log_sense(mmc.TEMPERATURE), alloc=252)
+        return mmc.parse_temperature(r.data) if r.ok else None
+    return None
+
+
 def made_by(drive):
     """Who really made it, as far as its name or its USB number says, or None."""
     name, number = drive.vendor.upper(), re.match(r"USB ([0-9a-f]{4}):", drive.connection or "")
@@ -126,8 +135,9 @@ def keep(about, where=None):
     before = known(about["drive"], where) or {}
     if before and not about["buffer_kb"]:           # macOS has no way to ask for that on behalf of others
         about = {**about, "buffer_kb": before["buffer_kb"]}
-    # How everything is set is not a part of it
-    kept = {key: value for key, value in about.items() if key not in ("switches", "settings", "region", "regions")}
+    # How everything is set is not a part of it, and neither is how warm it was
+    kept = {key: value for key, value in about.items()
+            if key not in ("switches", "settings", "region", "regions", "temperature")}
     kept["has"] = [s["key"] for s in about["switches"]]
     if {**before, "date": ""} != {**kept, "date": ""}:
         return signs.keep(about["drive"], where, about=kept)

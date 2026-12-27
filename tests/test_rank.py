@@ -126,7 +126,7 @@ class TestOrder(unittest.TestCase):
         self.assertEqual({w["used"] for w in ways}, {0})
         self.assertEqual(ways[0]["x"], found["best"]["x"])
         self.assertIsNone(rank.verdict(ways))
-        self.assertIn("Nobody has used it yet", rank.in_words(ways[0]))
+        self.assertIn("Only tried in test burns so far", rank.in_words(ways[0]))
         self.assertIsNone(rank.work_out([], ROOM))
 
     def test_old_discs_still_count(self):
@@ -138,6 +138,42 @@ class TestOrder(unittest.TestCase):
         for key in ("used", "right", "wrong", "people"):
             self.assertEqual(all_of_them[key], some[key])
         self.assertAlmostEqual(all_of_them["score"], some["score"], delta=2)
+
+    def test_who_got_about_the_same(self):
+        for scores, count in (([], 0), ([50], 1), ([50, 90], 2), ([5, 100], 2), ([5, 101], 1), ([60, 130], 1),
+                              ([60, 120], 2), ([300, 580, 2000], 2), ([10, 20, 400, 700, 45], 3)):
+            with self.subTest(scores):
+                self.assertEqual(rank.agreeing(scores), count)
+        for tried, agree, said in ((0, 0, ""), (1, 1, "Only one person has found this so far"),
+                                   (2, 1, "The 2 people who tried it got very different results"),
+                                   (2, 2, "Both people who tried it got about the same"),
+                                   (4, 4, "All 4 people who tried it got about the same"),
+                                   (4, 3, "3 of the 4 people who tried it got about the same"),
+                                   (40, 40, "Everyone who tried it got about the same"),
+                                   (1200, 1100, "91% of the people who tried it got about the same")):
+            with self.subTest(said):
+                self.assertEqual(rank.backing({"tried": tried, "agree": agree}), said)
+
+    def test_most_people_agree(self):
+        """Their drives and discs differ a bit, and that is not a contradiction."""
+        discs = []
+        for n in range(30):
+            mine, level = self.disc([(0.0, 6.0)], f"p{n}"), math.exp(self.luck.gauss(0, 0.3))
+            for stripe in mine["stripes"]:
+                stripe["score"] *= level
+            discs.append({**mine, "score": mine["score"] * level})
+        first = self.ways(discs)[0]
+        self.assertEqual(first["tried"], 30)
+        self.assertGreater(first["agree"], 26)
+
+    def test_a_few_parts_say_nothing(self):
+        """Auto tries another speed here and there."""
+        odd = self.disc([(0.0, 6.0)], "a")
+        odd["ways"].append({"x": 8.0, "switches": []})
+        for stripe in odd["stripes"][:2]:
+            stripe["way"] = 1
+        ways = {w["name"]: w["tried"] for w in self.ways([odd, self.disc([(0.0, 6.0)], "b")])}
+        self.assertEqual(ways, {"6x": 2, "8x": 0})
 
     def test_words(self):
         way = {"used": 200, "people": 40, "right": 198, "wrong": 2, "score": 47}

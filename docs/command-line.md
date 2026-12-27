@@ -37,7 +37,7 @@ earlier discs.
 | `--erase` | Replaces what's on a rewritable disc. Without it, a disc with something on it is left alone |
 | `--copies` | How many discs. It waits for a blank one after each |
 | `--no-warm-up` | Starts right away. `--warm-up-minutes` warms the drive up for longer or shorter than usual |
-| `--switches`, `--without` | [Switches of the drive](tuning.md#hypertuning-and-friends) that it must always have on, or must not even try. Otherwise it tries HyperTuning, and keeps it if it helps |
+| `--switches`, `--without` | [Switches of the drive](tuning.md#hypertuning-and-friends) that it must always have on, or must not even try. Otherwise it has on what has helped so far, and tries HyperTuning |
 | `--eject`, `--files`, `--name`, `--paths-from` | As for `burn` |
 
 With `burn`, everything is up to you:
@@ -77,7 +77,7 @@ otherwise, even if earlier burns have found a better speed. `--speed best` goes 
 | `--paths-from` | A file with more paths, each ending in a zero byte, which is what `find -print0` gives you |
 | `--simulate` | Goes through all of it with the laser on low. For blank CD-R, CD-RW, DVD-R and DVD-RW discs |
 | `--book-type` | `rom` has a DVD+R say that it's a DVD-ROM, `own` that it's a DVD+R |
-| `--switches` | [Switches of the drive](tuning.md#hypertuning-and-friends) to have on for this burn, with commas in between: `hypertuning`, `online-hypertuning`, `overspeed`, `smartburn-off` or `own-strategies-off`. `a`, `b` and `c` work too |
+| `--switches`, `--without` | [Switches of the drive](tuning.md#hypertuning-and-friends) to have on for this burn, or to leave off although `--speed best` would have them on, with commas in between: `hypertuning`, `online-hypertuning`, `overspeed`, `smartburn-off` or `own-strategies-off`. `a`, `b` and `c` work too |
 | `--no-calibrate` | Doesn't have the drive set its laser first |
 | `--no-underrun-protection` | Ruins the disc if the data doesn't come in time, instead of waiting for it |
 | `--layer-break` | How many sectors go on the first layer of a DVD+R DL |
@@ -131,17 +131,23 @@ for other times, and `--mb` for the size of each burn.
 [What it is](database.md).
 
 ```sh
+burnish sign-in                                   # sign in with GitHub first
 burnish database --update                         # fetch the latest, and show it
 burnish database OPTODISC                         # only what has this in it
-burnish sharing on                                # share every result from now on. Or off
 burnish sharing now                               # send what others don't have yet
+burnish sharing off                               # stay signed in, but share nothing. Or on
 burnish share result.json --send                  # share only this one
+burnish sign-out                                  # with --delete, what you've shared is deleted too
 ```
 
-`database` only goes online with `--update`, or with `--update-if-old`, which looks once a day at most. `burn` and `info`
-use the copy on your Mac. The command line never sends anything by itself. That takes a `sharing now`, and even that
-does nothing until you've said `sharing on`. The app has the same setting. Without `--send`, `share` just shows you what
-it would share, plus a link to a form on GitHub with that filled in.
+`sign-in` gives you a code to type in on GitHub. Then it sends what you have, and fetches what others have found. After that,
+the command line only sends something with `sharing now`, and only fetches something with `database --update`, or with
+`--update-if-old`, which looks once a day at most. `burn`, `tune` and `info` use the copy on your Mac, and `sign-out` removes it.
+The app shares its sign-in with the command line, and does all of this by itself. `share` works without signing in: without
+`--send`, it just shows you what it would share, plus a link to a form on GitHub with that filled in.
+
+To check what others have found, make a [test burn](#test-burns) of the same kind of disc: `burnish tune`. It says how yours
+came out next to theirs.
 
 ## Write strategies of a Plextor
 

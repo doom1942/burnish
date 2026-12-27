@@ -21,11 +21,12 @@ Fixes go into the newest release only.
 - **It can change settings of the drive.** The burn switches are put back after every burn, and the others stay the way
   you set them. A drive only lets you change its DVD region five times, so Burnish warns you before it does. It never
   touches the firmware.
-- **It goes online for three things.** Once a day it fetches the [disc database](docs/database.md) from GitHub, unless you
-  turn that off. **Check for Updates** asks GitHub for the newest version number. Neither sends anything about you.
-- **The third is sharing results**, and only after you've said yes. They go to
-  [a small program at Cloudflare](collector/README.md) that anyone can send something to, and from there to the database,
-  where they're public. [They don't say](docs/database.md#sharing-yours) who you are or what you burned.
+- **It goes online for three things**, and only ever talks to GitHub. **Check for Updates** asks for the newest version
+  number. The other two only happen once you've signed in with GitHub: it fetches the [disc database](docs/database.md) once a
+  day, unless you turn that off, and it shares your results.
+- **Burnish never sees your password.** GitHub gives it a key that can only write in the issues of this project, and it
+  keeps that in your Keychain. What you share is public. [It doesn't say](docs/database.md#sharing-yours) what you burned, and
+  the database doesn't say who you are.
 - **What others share is only ever read as data.** A program on GitHub lets in what it knows, with numbers that can be
   true. The worst that false results can do is to have Burnish start with a speed that your drive offers, or with one of
   its own switches, or call a switch by the wrong name. Burnish says where it got that from, and your own discs soon count

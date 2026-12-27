@@ -64,10 +64,13 @@ extension AppModel {
     }
 
     /// What to call them in a graph, by their keys: "HyperTuning", or "Switch A" as long as nobody knows.
-    var switchNames: [String: String] {
+    var switchNames: [String: String] { switchTitles.mapValues { $0.components(separatedBy: ",")[0] } }
+
+    /// The same with what they probably are: "Switch A, probably HyperTuning".
+    var switchTitles: [String: String] {
         var names: [String: String] = [:]
         for item in about.exists ? about.switches.array : plan.disc?.info.switches.array ?? [] {
-            if let key = item.key.string, let name = item.name.string { names[key] = name.components(separatedBy: ",")[0] }
+            if let key = item.key.string, let name = item.name.string { names[key] = name }
         }
         return names
     }
@@ -231,6 +234,7 @@ struct DriveView: View {
         return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 7) {
             fact("Burns", about.burns.array.compactMap(\.string).listed)
             if let buffer = about.buffer_kb.int { fact("Buffer", "\(buffer.formatted()) KB") }
+            if let told = temperature { fact("Temperature", told) }
             region
         }
         .textSelection(.enabled)
@@ -241,6 +245,13 @@ struct DriveView: View {
         let firmware = (about.drive.string ?? "").split(separator: " ").last.map(String.init) ?? ""
         let maker = about.made_by.string.map { "made by \($0)" }
         return ["Firmware \(firmware)", maker, about.connection.string].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// No DVD drive is known that says it. But people ask, so this says that theirs does not either.
+    private var temperature: String? {
+        let told = model.aboutWhenFree
+        guard told.region.exists else { return nil }        // it was not asked everything
+        return told.temperature.int.map { "\($0) °C" } ?? "It doesn’t say."
     }
 
     private func fact(_ name: String, _ text: String) -> some View {
@@ -315,7 +326,8 @@ private struct KnownSoFar: View {
 
     /// What can be done about it with the disc that is in the drive now.
     @ViewBuilder private func action(_ key: String) -> some View {
-        if key == "speeds", model.plan.disc?.auto.does.string == "set up" {
+        let knowsSpeeds = model.about.so_far[0].done.bool               // one button is enough
+        if key == (knowsSpeeds ? "trials" : "speeds"), model.plan.disc?.auto.does.string == "set up" {
             Button("Get to know the drive…") {
                 model.tab = .auto
                 model.askToSetUp()
@@ -412,18 +424,78 @@ private struct SwitchRow: View {
 
     /// A switch that turns something off reads better the other way round.
     private var choices: [Choice] {
-        if item.turns_off.exists { return [Choice(id: 0, name: "On", wish: nil), Choice(id: 1, name: "Off", wish: true)] }
-        if item["is"].string == "hypertuning" {
-            return [Choice(id: 0, name: "Up to Auto", wish: nil), Choice(id: 1, name: "Always on", wish: true),
-                    Choice(id: 2, name: "Never on", wish: false)]
-        }
-        return [Choice(id: 0, name: "Off", wish: nil), Choice(id: 1, name: "On", wish: true)]
+        let turnsOff = item.turns_off.exists
+        return [Choice(id: 0, name: "Up to Auto", wish: nil), Choice(id: 1, name: "Always on", wish: !turnsOff),
+                Choice(id: 2, name: turnsOff ? "Always off" : "Never on", wish: turnsOff)]
     }
 
     private var choice: Binding<Int> {
         let key = item.key.string ?? "", all = choices
         return Binding(get: { all.first { $0.wish == model.wish(for: key) }?.id ?? 0 },
                        set: { model.setWish(all[$0].wish, for: key) })
+    }
+}
+
+/// The error score of each burn that tried the switches of the drive. Every switch has a line with those that had it on, and one
+/// with those that did not. If the dots of the two are apart, it makes a difference.
+struct TrialsPlot: View {
+    let burns: [JSON]
+    let names: [String: String]         // of the switches, by their keys
+
+    var body: some View {
+        let keys = self.keys
+        Drawing { pen, size in draw(keys, pen, size) }
+            .frame(height: 62 + 36 * CGFloat(keys.count))
+            .background(Ink.screen)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Error score with each switch on and off")
+            .accessibilityValue(keys.map { "\(name($0)): \(said($0, true)) with it, \(said($0, false)) without" }.joined(separator: ". "))
+    }
+
+    private var keys: [String] {
+        var found: [String] = []
+        for key in burns.flatMap({ on($0) }) where !found.contains(key) { found.append(key) }
+        return found
+    }
+
+    private func on(_ burn: JSON) -> [String] { burn.switches.array.compactMap(\.string) }
+    private func name(_ key: String) -> String { names[key] ?? key }
+
+    private func scores(_ key: String, _ isOn: Bool) -> [Double] {
+        burns.filter { on($0).contains(key) == isOn }.compactMap { $0.score.double }
+    }
+
+    private func said(_ key: String, _ isOn: Bool) -> String {
+        scores(key, isOn).map { "\(Int($0.rounded()))" }.joined(separator: ", ")
+    }
+
+    private func draw(_ keys: [String], _ pen: Pen, _ size: CGSize) {
+        let width = Double(size.width), left = 246.0, right = width - 26
+        pen.write("Error score with each of them on and off", x: 14, y: 17.5, .left, Ink.label, size: 12, weight: .semibold)
+        pen.write("full: on, empty: off", x: width - 14, y: 17.5, .right, size: 12)
+        let highest = burns.compactMap { $0.score.double }.max() ?? 0, end = max(highest * 1.12, 1)
+        let steps: [Double] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000], step = steps.first { end / $0 <= 7 } ?? 1000
+        let bottom = 36 + 36 * Double(keys.count)
+        for n in 0...Int(end / step) {
+            let x = left + Double(n) * step / end * (right - left)
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 34))
+            line.addLine(to: CGPoint(x: x, y: bottom))
+            pen.stroke(line, Ink.grid, width: 1)
+            pen.write("\((Double(n) * step).short)", x: x, y: bottom + 12, .middle)
+        }
+        for (n, key) in keys.enumerated() {
+            let y = 54 + 36 * Double(n)
+            pen.write(name(key), x: 14, y: y, .left, Ink.label, size: 12)
+            for isOn in [true, false] {
+                for score in scores(key, isOn) {
+                    let middle = y + (isOn ? -6.5 : 6.5)
+                    let spot = Path(ellipseIn: CGRect(x: left + score / end * (right - left) - 4.5, y: middle - 4.5, width: 9, height: 9))
+                    if isOn { pen.fill(spot, Ink.first) } else { pen.stroke(spot, Ink.tick, width: 1.5) }
+                }
+            }
+        }
     }
 }
 

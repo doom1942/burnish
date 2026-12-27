@@ -33,7 +33,7 @@ import os
 import re
 import statistics
 
-from . import info, learn, mmc, switches, writer
+from . import crowd, info, learn, mmc, switches, writer
 from .drive import DriveError
 
 LONGER = 1.2                # times as long as without a switch counts as longer,
@@ -327,17 +327,11 @@ def known(drive_name, where=None):
     return _together(_from_others(drive_name), notes(drive_name, where).get("signs") or {})
 
 
-@functools.lru_cache(maxsize=1)
-def _drives_of_others(path, _changed):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)["drives"]
-
-
 def _from_others(drive_name):
     """The same from the shared database, for drives of this model with any firmware."""
-    out, path = {}, os.path.join(learn.folder(), "database.json")
-    with contextlib.suppress(OSError, ValueError, LookupError, TypeError, AttributeError):
-        rows = [d for d in _drives_of_others(path, os.stat(path).st_mtime_ns)
+    out = {}
+    with contextlib.suppress(ValueError, LookupError, TypeError, AttributeError):
+        rows = [d for d in (crowd.load() or {"drives": ()})["drives"]
                 if learn.model_of(d["drive"]) == learn.model_of(drive_name)]
         for row in sorted(rows, key=lambda d: d["drive"] == drive_name):
             for key, sign in (row.get("signs") or {}).items():

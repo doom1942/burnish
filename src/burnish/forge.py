@@ -91,10 +91,11 @@ def outlook(disc):
         return {"problem": str(e)}
 
 
-def ways_to_try(speeds, bits=0):
-    """Each speed as it is, and each of these switches at one speed in the middle."""
+def ways_to_try(speeds, bits=0, always=0):
+    """Each speed as it is, or with the switches that are always on, and each of `bits` at one speed in the middle."""
     middle = speeds[(len(speeds) - 1) // 2]
-    return [Way(*speed) for speed in speeds] + [Way(*middle, s.bit) for s in switches.SWITCHES if s.bit & bits]
+    return [Way(*speed, always) for speed in speeds] + [Way(*middle, always | bit)
+                                                        for bit in switches.single(bits & ~always)]
 
 
 def plan(room, ways, whole=True):
@@ -229,6 +230,10 @@ class Test:
         with switches.Switches(self.session).put_back() as drive:
             for way in self.ways:
                 drive.need(way.switches)
+            if self.plan[0].way.switches:
+                drive.set(self.plan[0].way.switches)
+                writer.look_afresh(self.session)            # so that it takes in the disc with them on
+                drive.keep(self.plan[0].way.switches)
             self.writer.prepare_steps(self.plan[0].way.kbps)
             self.tuned.add(self.plan[0].way.kbps)
             source = test_data()

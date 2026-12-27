@@ -186,8 +186,10 @@ struct Results {
     var step = JSON(nil)                // the last event that said what it is doing
     var stripe = JSON(nil)              // of a test burn: the one that is being burned
     var counted: [JSON] = []            // and those that have been looked at
-    var burned: [JSON] = []             // of a warm-up test: the burns so far
+    var burned: [JSON] = []             // of a warm-up test, or of one of the switches: the burns so far
     var tries: [JSON] = []              // what the drive did with each of its hidden switches on
+    var trial = JSON(nil)               // the burn that it is at while it tries what each switch does to the errors
+    var trials = JSON(nil)              // and what came of all of those
     var signs = JSON(nil)               // and what came of that, if it was only the first step of something else
     var strategies = JSON(nil)          // those that a drive has made itself
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
@@ -230,7 +232,8 @@ struct Results {
             stage = event.stage.string ?? ""
             step = event
             insert = nil
-            if ["erase", "prepare", "warm"].contains(stage), record.test.string != "warmth" { share = 0 }
+            let begins = ["erase", "prepare", "warm"].contains(stage) || (stage == "write" && !start.exists)
+            if begins, record.test.string != "warmth" { share = 0 }
             if event.transfer.exists { transfer = event.transfer }
         case "progress":
             now = event
@@ -272,6 +275,11 @@ struct Results {
             burned.append(event.result)
         case "try":
             tries.append(event.made)
+        case "trial":
+            trial = event
+            share = 0
+        case "trials":
+            trials = event
         case "signs":
             signs = event.record
         case "strategies":
@@ -445,8 +453,13 @@ final class AppModel: ObservableObject {
     @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
     @Published var database = JSON(nil)     // and what those of others have
     @Published var isFetching = false
-    @Published var sharing = JSON(nil)      // whether results are shared by themselves, and whether that is possible
-    var mayAskAboutSharing = Core.tour == nil           // once, and in the self-check only when it is time for that
+    @Published var sharing = JSON(nil) {    // whether results are shared by themselves, and who is signed in
+        didSet { if oldValue.account.string != nil, account == nil { endWithOthers() } }
+    }
+    var sent = 0                            // results so far
+    @Published var signIn: SignIn?          // where someone is on the way to that
+    var hasAskedToSignIn = false            // since the app was opened
+    var signInRun: Run?
     @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
         didSet {
             Core.defaults?.set(keepsUpToDate, forKey: "database")
@@ -460,6 +473,8 @@ final class AppModel: ObservableObject {
     private var run: Run?
     private var side: [Run] = []            // short runs that are not tests
     private var watcher: DiscWatcher?
+    private let blankDiscs = BlankDiscs()
+    @Published private(set) var keepsOffBlankDiscs = BlankDiscSetting.isIgnore       // macOS, that is
     private var refreshing = false
     private var awake: NSObjectProtocol?
     private var began = Date()
@@ -475,6 +490,7 @@ final class AppModel: ObservableObject {
 
     func begin() {
         try? FileManager.default.removeItem(at: Self.copies)        // left over from another time
+        lookAtSharing()
         refresh()
         reloadSaved()
         reloadDiscs()
@@ -484,6 +500,17 @@ final class AppModel: ObservableObject {
             self?.refreshSoon()
             self?.keepDatabaseUpToDate()
         }
+    }
+
+    /// Just before it quits.
+    func end() { blankDiscs.letGo() }
+
+    /// Has macOS do nothing when a blank disc goes in, or whatever it did before.
+    func keepMacOffBlankDiscs(_ wanted: Bool) {
+        BlankDiscSetting.ignore(wanted)
+        keepsOffBlankDiscs = BlankDiscSetting.isIgnore
+        say(wanted ? "macOS now leaves blank discs alone. If one still turns up on the desktop, log out and back in once."
+            : "macOS does the same with blank discs again as before.")
     }
 
     // MARK: drives
@@ -509,6 +536,7 @@ final class AppModel: ObservableObject {
             for drive in found where !known.contains(drive.label) { self.say("Found \(drive.label)") }
             let before = self.disc
             self.drives = found
+            self.blankDiscs.askFor()
             if self.disc != before {                            // the choices were for another disc
                 self.scanSpeed = 0
                 self.sectors = JSON(nil)
@@ -720,9 +748,10 @@ final class AppModel: ObservableObject {
     }
 
     /// Runs a command that is not a test, such as listing drives.
-    func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void, onEnd: @escaping () -> Void = {}) {
+    @discardableResult
+    func quietly(_ arguments: [String], onEvent: @escaping (JSON) -> Void, onEnd: @escaping () -> Void = {}) -> Run? {
+        var mine: Run?
         do {
-            var mine: Run?
             mine = try Run(arguments, onEvent: onEvent) { [weak self] code, errors in
                 if code != 0, !errors.isEmpty { self?.say(errors) }
                 self?.side.removeAll { $0 === mine }
@@ -732,6 +761,7 @@ final class AppModel: ObservableObject {
         } catch {
             say(error.localizedDescription)
         }
+        return mine
     }
 
     // MARK: saved results

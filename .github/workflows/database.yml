@@ -6,32 +6,36 @@
 name: Database
 
 on:
-  schedule:
-    - cron: "23 * * * *" # what Burnish has sent to the collector by itself, if there is one
+  # Anyone can start this, but it only runs what is on main, and nothing of what they wrote
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
   issues:
     types: [opened, labeled]
+  schedule:
+    - cron: "23 5 * * *" # in case one of the others broke down halfway
   workflow_dispatch:
 
 permissions: {}
-
-# One at a time. Each run takes everything that is waiting, so it does no harm if some are left out
-concurrency:
-  group: database
-  cancel-in-progress: false
 
 jobs:
   add:
     name: Add shared results
     if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' && vars.COLLECTOR != '' ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
+      github.event_name == 'issue_comment' && contains(github.event.issue.labels.*.name, 'inbox') &&
+      contains(github.event.comment.body, '### Data') ||
       github.event_name == 'issues' && (github.event.label.name == 'withdrawn' ||
       contains(github.event.issue.labels.*.name, 'shared result'))
+    # One at a time. Each one takes everything that is waiting, so it does no harm if some are left out. This is not for
+    # the whole workflow, or a comment somewhere else could take the place of one that is waiting
+    concurrency:
+      group: database
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write # push to the branch "database"
-      issues: write # answer and close the issue
-      id-token: write # show the collector that this is the workflow it holds the results for
+      issues: write # delete comments that are taken in, and answer and close forms
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,9 +45,8 @@ jobs:
           ref: database
           path: database
           persist-credentials: true # to push to it
-      # What is in an issue is only read by this program, and never becomes part of a command
+      # What is in an issue or a comment is only read by this program, and never becomes part of a command
       - run: python3 .github/database.py database
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          COLLECTOR: ${{ vars.COLLECTOR }} # its address, or nothing as long as there is none

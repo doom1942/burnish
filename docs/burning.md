@@ -3,7 +3,7 @@
 ## The easy way
 
 1. **Got a DVD-RW or DVD+RW? Put that in first** and press **Start**. Burnish uses it to
-   [get to know your drive](tuning.md#getting-to-know-a-drive). It takes about 50 minutes, you only do it
+   [get to know your drive](tuning.md#getting-to-know-a-drive). It takes 50 to 90 minutes, you only do it
    once, and the disc is empty again when it's done.
 2. **Put in a blank disc** and drop something on the window: a film, a disc image, files, folders.
 3. Press **Burn** and go and do something else.
@@ -60,9 +60,10 @@ Music CDs, and CDs with more than one track, aren't in yet. Nor is Blu-ray.
 
 ## Doing it by hand
 
-**Burn by hand** in the advanced view lets you set everything. If other people have burned the same kind of
-disc in the same drive, [what worked for them](database.md) is at the top, with how often it was used and
-how the discs came out. Click one to burn like that.
+**Burn by hand** in the advanced view lets you set everything. If you've signed in and other people have burned the
+same kind of disc in the same drive, [what worked for them](database.md) is at the top, with how often it was
+used, how the discs came out and how many people got the same. Click one to burn like that. After the scan, Burnish
+says how yours came out next to theirs.
 
 ![Burn by hand: the files and folders that go on the disc and how much room they take. Next to them is a list of ways that have worked for others, and every setting](images/burn-by-hand.png)
 

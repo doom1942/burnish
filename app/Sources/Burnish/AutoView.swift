@@ -50,6 +50,9 @@ struct AutoView: View {
             }
         } else {
             if !tries.isEmpty { TriesPlot(tries: tries, names: model.switchNames) }
+            if model.job == .setUp, let burns = model.results[.tune]?.burned, !burns.isEmpty {
+                TrialsPlot(burns: burns, names: model.switchTitles)
+            }
             disc(page)
         }
     }
