@@ -40,6 +40,7 @@ MACSCSI=$root/build/macscsi-fake FAKE_BLOCKS=8192 "$command" quality --out-dir b
 # A GitHub to sign in to, where the app then leaves results
 python3 tests/inbox.py 8425 build/tour/sent &
 inbox=$!
+curl --silent --retry 50 --retry-delay 1 --retry-connrefused --max-time 60 --output /dev/null http://127.0.0.1:8425/user
 
 # A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
 # have shared comes from a file

@@ -10,6 +10,7 @@
 import http.server
 import json
 import re
+import socketserver
 import sys
 import threading
 import urllib.parse
@@ -79,6 +80,11 @@ class There(http.server.HTTPServer):
         self.given = self.tried = 0
         self.letters = []       # comments, as (number of the issue, text)
         self.got = []           # the results in them
+
+    def server_bind(self):
+        """Without asking what this computer is called. That can take a Mac half a minute, and nobody gets through."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def keep(self, issue, text):
         self.letters.append((issue, text))
