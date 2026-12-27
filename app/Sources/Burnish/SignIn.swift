@@ -19,9 +19,12 @@ extension AppModel {
     /// seeing those of others.
     var account: String? { sharing.account.string }
 
-    /// The first time that the app opens, it asks. It does so again if GitHub does not know someone any more.
+    /// The first time that the app opens, it asks. It does so again if GitHub does not know someone any more, but never twice before
+    /// it is opened again. What the tool said just before the answer can still come in after it.
     func askToSignInOnce() {
-        if sharesResults == nil, signIn == nil { signIn = .question }
+        guard sharesResults == nil, signIn == nil, !hasAskedToSignIn else { return }
+        hasAskedToSignIn = true
+        signIn = .question
     }
 
     func askToSignIn() { signIn = .question }

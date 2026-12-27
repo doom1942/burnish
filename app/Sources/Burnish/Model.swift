@@ -450,6 +450,7 @@ final class AppModel: ObservableObject {
     }
     var sent = 0                            // results so far
     @Published var signIn: SignIn?          // where someone is on the way to that
+    var hasAskedToSignIn = false            // since the app was opened
     var signInRun: Run?
     @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
         didSet {

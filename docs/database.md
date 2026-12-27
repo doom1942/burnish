@@ -19,7 +19,7 @@ by itself.
 
 **Disc database** in the advanced view shows all of it.
 
-![Burn by hand. Under "What has worked for others" are three ways to burn this DVD+R. The first one, 6x and then 4x from 3.23 GB, was used 178 times by 43 people](images/burn-by-hand.png)
+![Burn by hand. Under "What has worked for others" are three ways to burn this DVD+R. The first one, 6x and then 4x from 3.23 GB, was used 178 times by 43 people, and everyone who tried it got about the same](images/burn-by-hand.png)
 
 *I made up the people and discs in this picture.*
 

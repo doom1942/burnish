@@ -717,7 +717,7 @@ private struct BurnOptions: View {
             if model.plan.speed == BurnPlan.own {
                 TextField("Recipe", text: $model.plan.habits.recipe, prompt: Text("6, 4@2300"))
                 Text(Recipe(model.plan.habits.recipe)?.meaning ?? "6, 4@2300 is 6x, and 4x from 2,300 MB on.")
-            } else {
+            } else if known.exists {
                 if let recipe = bestRecipe { Text(recipe) }
                 Text(known.from.string != "others" ? fromYourOwn
                      : known.same.bool ? "From what others have shared."

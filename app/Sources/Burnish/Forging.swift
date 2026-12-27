@@ -317,9 +317,10 @@ private struct TestOptions: View {
         if let theirs = plan.disc?.ways[0], let name = theirs.name.string {
             Rows(title: "What others have found") {
                 Text("\(name) is best, with an error score of about \(theirs.score.int ?? 0). \(theirs.backing.string ?? "").")
+                    .foregroundStyle(.secondary)
                 Text("This test shows whether that is right for your drive too. Everyone gets to know what comes of it.")
+                    .foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         let offered = TestPlan.offered(plan.disc)
