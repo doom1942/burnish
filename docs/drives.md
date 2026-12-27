@@ -76,8 +76,9 @@ on a simulated one that answers the way drives are supposed to. **R** means it h
 | Erase and burn | S | R | |
 | Test burns | | R | |
 | Recipes, and burns that check themselves | | S | |
-| Warming up | S | S | |
-| Settings, hidden switches, DVD region | | S | |
+| Warming up | S | R | |
+| Hidden switches | | R | |
+| Settings of a drive, DVD region | | S | |
 
 ### ASUS SDRW-08D2S-U
 
@@ -88,6 +89,10 @@ This is the one I have. It's a slim USB drive made by Lite-On (`1c6b:a223`, firm
 - Auto has got to know it with a DVD-RW, from start to finish. The error score was 408 with the drive cold, and 307
   once it was warm. 3x and 4x were too close to call, with 450 and 396. This drive doesn't get on with those discs:
   after about 3 GB, the errors climb to ten times what a player should have to put up with, at any speed.
+- Two whole DVD-RWs with Burn by hand, both at 4x. With SmartBurn off and switch B on, there were 42% fewer PI errors
+  up to that point, and hardly fewer after it. That's one burn each way, so it could be luck, and I can't tell yet
+  which of the two did it. [Finding that out](tuning.md#do-they-help) is new in version 0.13.0, and hasn't run on this
+  drive yet.
 - Burnish hasn't burned a DVD+R on it yet. A script of mine that came before PitBurn has, with the same commands,
   and it came out as a DVD-ROM. The script also did a test burn on a DVD-RW, counted errors on a disc that wasn't
   finished yet, and flipped the burn switches.
