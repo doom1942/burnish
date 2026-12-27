@@ -7,7 +7,7 @@ import contextlib
 import json
 import os
 
-from . import explore, info, learn, makers, mmc, report, shared, signs, switches
+from . import crowd, explore, info, learn, makers, mmc, report, signs, switches
 from .drive import DriveError, Session, pick_drive
 from .output import disc_line, finish, new_record, take
 
@@ -72,7 +72,7 @@ def so_far(drive_name, available):
     out = [_step("speeds", "How fast it burns best",
                  " ".join(f"{disc}: {about['verdict']['title']}." for disc, about in list(learned.items())[-3:]),
                  "This takes a DVD-RW or a DVD+RW, about 50 minutes, and the disc can be used again.")]
-    warm = shared.warm_up(drive_name)
+    warm = crowd.warm_up(drive_name)
     out.append(_step("warm", "Whether it has to be warm first",
                      "{title}. {reason}".format(**warm["verdict"]) if warm else "", "The same disc shows that too."))
     if available & switches.UNNAMED:

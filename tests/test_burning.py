@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_burnish import DVD, SRC, Simulated, connect  # noqa: E402
 
-from burnish import blank, burn, drive, files, images, info, mmc, report, scan, writer  # noqa: E402
+from burnish import blank, burn, crowd, drive, files, images, info, mmc, report, scan, writer  # noqa: E402
 from burnish.picture import COLUMNS, ScanPicture  # noqa: E402
 
 EVERY_KIND = ("cd", "cdrw", "dvd-r", "dvd-rdl", "dvd", "dvd+r", "dvd+rw")
@@ -112,6 +112,10 @@ class WithDisc(Simulated):
         with open(self.image, "wb") as f:
             f.write(self.content)
         self.put_in("dvd")
+
+    def be_signed_in(self, number=583231):
+        """As if someone had signed in with GitHub, which seeing what others have found takes."""
+        crowd.keep(account="octocat", id=number, on=False)
 
     def put_in(self, kind, **env):
         """Put a blank disc in the drive, or go on with the one that is there."""

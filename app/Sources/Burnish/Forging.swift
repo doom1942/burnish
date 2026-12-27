@@ -119,6 +119,7 @@ struct TestBurnView: View {
                 }
             }
             if record.learned.exists { figures(record, ways) }
+            BesideOthers(found: record.others)
             if let found = record.signs_verdict.title.string {
                 Rows(title: found) {
                     Text(record.signs_verdict.reason.string ?? "").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -195,6 +196,19 @@ struct TestBurnView: View {
         let said = record.learned.switches.array.compactMap { $0.text.string } + record.notes.array.compactMap { $0.string }
         ForEach(Array(said.enumerated()), id: \.offset) { _, text in
             Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// How a disc came out next to what others got with one like it.
+struct BesideOthers: View {
+    let found: JSON
+
+    var body: some View {
+        if let title = found.title.string {
+            Rows(title: title) {
+                Text(found.text.string ?? "").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -294,11 +308,19 @@ private struct TestOptions: View {
                     Text("It has no maker’s code, so Burn cannot tell later which discs are like it.").foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let known = plan.disc?.known.verdict.title.string {
-                    Text("From earlier test burns: \(known).").foregroundStyle(.secondary)
+                if let known = plan.disc?.known, known.from.string == "own", let title = known.verdict.title.string {
+                    Text("From earlier test burns: \(title).").foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+        if let theirs = plan.disc?.ways[0], let name = theirs.name.string {
+            Rows(title: "What others have found") {
+                Text("\(name) is best, with an error score of about \(theirs.score.int ?? 0). \(theirs.backing.string ?? "").")
+                Text("This test shows whether that is right for your drive too. Everyone gets to know what comes of it.")
+            }
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         let offered = TestPlan.offered(plan.disc)
         if !offered.isEmpty {
@@ -392,7 +414,7 @@ struct LearnedView: View {
                     Image(systemName: "checkmark.seal").font(.system(size: 44, weight: .light)).foregroundColor(Ink.accent)
                     Text("Nothing learned yet").font(.system(size: 22, weight: .semibold))
                     Text("After a test burn, the best way to burn that kind of disc is kept here, and Burn uses it. "
-                         + "Until then, it goes by what others have shared.")
+                         + (model.isSignedOut ? "" : "Until then, it goes by what others have shared."))
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                     Button("Go to Test burn") { model.tab = .tune }
                 }

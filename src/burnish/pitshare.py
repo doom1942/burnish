@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The commands for what everyone has found: looking at it, signing in with GitHub, and sharing."""
 
+import contextlib
 import json
 
-from . import github, rank, shared, signs
+from . import crowd, github, rank, shared, signs
 from .drive import DriveError
 from .output import times
 
@@ -28,7 +29,7 @@ def cmd_share(args, out):
 
 
 def cmd_sign_in(args, out):
-    """Sign in with GitHub. That is what sharing takes, and a yes to it."""
+    """Sign in with GitHub. That is what sharing takes, and seeing what others have found. It is a yes to both."""
     account = shared.state()["account"]
     if account:
         out.event("signed_in", account=account)
@@ -41,11 +42,16 @@ def cmd_sign_in(args, out):
     account = shared.sign_in(show)
     out.event("signed_in", account=account)
     out.hint(f"You are signed in as {account}.")
-    return _send_and_say(out)
+    _send_and_say(out)
+    if not args.events:                         # the app does that itself
+        with contextlib.suppress(DriveError):
+            crowd.update()
+            out.hint("To see what others have found: burnish database")
+    return 0
 
 
 def cmd_sign_out(args, out):
-    """Forget who is signed in, and share nothing any more."""
+    """Forget who is signed in. Then nothing is shared any more, and what others have found is gone too."""
     account = shared.state()["account"]
     try:
         shared.sign_out(args.delete)
@@ -53,7 +59,8 @@ def cmd_sign_out(args, out):
         raise DriveError("GitHub does not know you any more, so it would not say whose results to delete. Sign in "
                          "again for that") from e
     out.event("sharing", **shared.state(), sent=0)
-    out.hint(("You are signed out, and nothing is shared any more." if account else "Nobody was signed in.")
+    out.hint(("You are signed out. Nothing is shared any more, and what others have found is gone from this computer."
+              if account else "Nobody was signed in.")
              + (" What you have shared is deleted within a few minutes." if args.delete else "")
              + (f"\nTo take the permission away as well: {github.WEB}/settings/apps/authorizations" if account else ""))
     return 0
@@ -76,7 +83,8 @@ def _send_and_say(out, is_wanted=True):
                  "burnish sharing now\nTo stop that: burnish sharing off")
     else:
         out.hint("Nothing is shared by itself. To have every result shared" + (
-            ": burnish sharing on" if now["account"] else ", sign in with GitHub: burnish sign-in"))
+            ": burnish sharing on" if now["account"] else
+            ", and to see what others have found, sign in with GitHub: burnish sign-in"))
     if sent:
         out.say(f"Shared {times(sent, 'result')}.")
     return 0
@@ -84,18 +92,19 @@ def _send_and_say(out, is_wanted=True):
 
 def cmd_database(args, out):
     """What is in the shared database."""
-    fetched = (args.update or args.update_if_old) and shared.update(args.update_if_old)
+    fetched = (args.update or args.update_if_old) and crowd.update(args.update_if_old)
     if fetched and not args.json:
         out.say("Fetched what others have found.")
-    data = shared.load()
+    data = crowd.load()
     if data:
         data = {**data, "kinds": signs.translated(data["kinds"]), "burns": signs.translated(data["burns"])}
-    out.event("database", database=data, page=shared.PAGE, fetched=bool(fetched))
+    out.event("database", database=data, page=crowd.PAGE, fetched=bool(fetched))
     if args.json:
         print(json.dumps(data, indent=2))
         return 0
     if not data:
-        out.hint("There is no copy of the database on this computer yet. To fetch it: burnish database --update")
+        out.hint("There is no copy of the database on this computer yet. To fetch it: burnish database --update"
+                 if shared.state()["account"] else f"{crowd.SIGN_IN[0].upper()}{crowd.SIGN_IN[1:]}")
         return 0
 
     def wanted(row):
@@ -103,12 +112,17 @@ def cmd_database(args, out):
     for title, rows, line in (
             ("The best way to burn", data["kinds"], lambda k: f"{k['disc']} {k['code']} in {k['drive']}: "
              f"{shared.in_short(k)}" + (f", from {times(k['tests'], 'test burn')}" if "options" not in k else
-                                        "".join(f"\n    {o['name']}: {rank.in_words(o)}" for o in k["options"]))),
+                                        "".join(f"\n    {o['name']}: {_and_who(o)}" for o in k["options"]))),
             ("How burns came out", data["burns"], lambda b: f"{b['disc']} {b['code']} in {b['drive']} at "
              f"{b['x'] or 0:g}x: error score {b['score']:g}, from {times(b['burns'], 'burn')}"),
             ("Drives", data["drives"], lambda d: f"{d['drive']}: error counts by {d['counts'] or 'no known command'}")):
         found = [line(row) for row in rows if wanted(row)]
         if found:
             out.hint(f"{title}\n  " + "\n  ".join(found))
-    out.hint(f"All of it: {shared.PAGE}")
+    out.hint(f"All of it: {crowd.PAGE}")
     return 0
+
+
+def _and_who(way):
+    """What came of a way to burn, and how many people say so."""
+    return ". ".join(filter(None, (rank.in_words(way), rank.backing(way)))) + "."

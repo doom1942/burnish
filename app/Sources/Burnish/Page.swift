@@ -211,6 +211,7 @@ extension AppModel {
             page.note = "Burnish does not know this drive yet, so the first disc also shows it how the drive burns. Setting it up "
                 + "with a DVD-RW or a DVD+RW first makes that one better."
         }
+        addOthers(&page)
         if auto.tells_apart.bool, hidesHyperTuning {
             page.rows.append(Deed("Find out what the drive’s hidden switches do") { self.tellApart() })
         }
@@ -222,6 +223,17 @@ extension AppModel {
             if plan.target.erasable.bool { page.rows.append(Deed("Erase it…") { self.askToErase() }) }
         }
         return page
+    }
+
+    /// What others have found about this kind of disc: a way to check it, or to see it at all.
+    private func addOthers(_ page: inout Page) {
+        guard let found = plan.disc else { return }
+        if !found.ways.array.isEmpty, found.known.from.string == "others", canTest {
+            page.rows.append(Deed("Check on your drive what others have found") { self.show(.tune) })
+        }
+        if isSignedOut, page.lesson.text.isEmpty, found.info.disc.manufacturer_code.exists, found.info.disc.kind.string == "dvd" {
+            page.rows.append(Deed("Sign in to see what others have found") { self.askToSignIn() })
+        }
     }
 
     /// This disc and what goes on it are both there.
@@ -612,6 +624,7 @@ extension AppModel {
             var said: [String] = []
             if !isRight, let reason = compared?.reason.string { said.append(reason) }
             if let counted { said.append("\(counted.title.string ?? ""). \(counted.reason.string ?? "")") }
+            if let theirs = record.others.text.string { said.append(theirs) }
             page.text = said.isEmpty ? record.summary.string ?? "" : said.joined(separator: " ")
         }
         if let score = record.score.double {
@@ -647,8 +660,9 @@ extension AppModel {
         page.about = "\(shown.record.disc.type.string.map { Medium.name($0) } ?? "Disc") in your \(drive?.name ?? "drive")"
         page.title = "Your drive is ready"
         page.text = shown.setUp.cold_start.text.string ?? "Burnish has seen how this drive burns."
+        let theirs = shown.setUp.record.others.text.string.map { " " + $0 } ?? ""
         page.lesson = (title: "What this disc taught it",
-                       text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")")
+                       text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")\(theirs)")
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
         if hidesHyperTuning {
             page.note += " That disc also shows which of the drive’s hidden switches is HyperTuning, before anything is burned on it."

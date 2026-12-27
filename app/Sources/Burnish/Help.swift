@@ -8,6 +8,7 @@ import AppKit
 /// is sent until the person sends it there.
 enum Help {
     static let home = URL(string: "https://github.com/doom1942/burnish")!
+    static let sharing = URL(string: "https://github.com/doom1942/burnish/blob/main/docs/database.md#sharing-yours")!
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 
     static var mac: String {

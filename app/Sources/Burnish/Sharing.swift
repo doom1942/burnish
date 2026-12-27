@@ -37,9 +37,15 @@ extension AppModel {
     private func askAboutSharing(_ what: [String]) {
         quietly(["sharing"] + what) { [weak self] event in
             guard let self, event.event.string == "sharing" else { return }
-            self.sharing = event
+            self.noteSharing(event)
             self.askToSignInOnce()
         }
+    }
+
+    /// What the tool says about it, and how many results it has just sent.
+    func noteSharing(_ event: JSON) {
+        sharing = event
+        sent += event.sent.int ?? 0
     }
 
     // MARK: sharing one result
@@ -91,6 +97,23 @@ extension AppModel {
     }
 
     // MARK: what others have found
+
+    /// Someone has signed in. From now on there is what others have found, for the disc in the drive too.
+    func beginWithOthers(as account: String) {
+        sharing = JSON(["on": true, "account": account, "sent": 0] as [String: Any])
+        reloadDatabase(.ifOld)
+    }
+
+    /// Nobody is signed in any more, so that is gone.
+    func endWithOthers() {
+        database = JSON(nil)
+        guard running == nil else { return }            // it looks at the disc again after that anyway
+        plan.forgetDisc()
+        lookAtDisc()
+    }
+
+    /// Whether it is known that nobody is signed in.
+    var isSignedOut: Bool { sharing.exists && account == nil }
 
     /// When the copy of the database on this Mac was fetched.
     var databaseDate: Date? {
@@ -155,6 +178,10 @@ struct DatabaseView: View {
     }
 
     var body: some View {
+        if model.isSignedOut { SignedOut() } else { everything }
+    }
+
+    private var everything: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Picker("Show", selection: $page) { ForEach(Page.allCases) { Text($0.rawValue).tag($0) } }
@@ -163,6 +190,12 @@ struct DatabaseView: View {
                     .fixedSize()
                 Toggle("Only this drive", isOn: $onlyMine).disabled(model.drives.isEmpty)
                 Spacer()
+                if page == .best {
+                    Button("Check on my drive…") { model.tab = .tune }
+                        .disabled(model.drives.isEmpty)
+                        .help("Opens the test burn. With a disc of the same kind, it shows whether what others have found is right for "
+                              + "your drive too. Everyone gets to know what comes of it.")
+                }
                 TextField("Search", text: $words, prompt: Text("Search for a drive or a maker’s code"))
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 270)
@@ -173,14 +206,10 @@ struct DatabaseView: View {
             HStack(spacing: 12) {
                 Text(status).foregroundStyle(.secondary)
                 Spacer()
-                if model.account == nil {
-                    Button("Sign in to share yours…") { model.askToSignIn() }
-                } else {
-                    Toggle("Share my results", isOn: Binding(get: { model.sharesResults ?? false }, set: { model.shareResults($0) }))
-                        .help("Sends every result by itself: which drive and kind of disc, how it was burned, and how many errors it "
-                              + "has. It also sends which settings the drive has. What you burned and the drive’s serial number are "
-                              + "never in it.")
-                }
+                Toggle("Share my results", isOn: Binding(get: { model.sharesResults ?? false }, set: { model.shareResults($0) }))
+                    .help("Sends every result by itself: which drive and kind of disc, how it was burned, and how many errors it "
+                          + "has. It also sends which settings the drive has. What you burned and the drive’s serial number are "
+                          + "never in it.")
                 Toggle("Keep it up to date", isOn: $model.keepsUpToDate)
                     .help("Fetches the latest from GitHub once a day while Burnish is open.")
                 Button("Update now") { model.reloadDatabase(.now) }.disabled(model.isFetching)
@@ -230,7 +259,7 @@ struct DatabaseView: View {
             let best = row.ways.array.first { $0.x.double == row.best.x.double && $0.switches.array.isEmpty }
             let worth = first.score.double ?? best?.score.double, used = first.used.int ?? 0
             return disc + [title.hasPrefix("Burns best") ? name : "\(name) (\(title.prefix(1).lowercased())\(title.dropFirst()))",
-                           worth.map { "\(Int($0.rounded()))" } ?? "", used > 0 ? used.formatted() : ""]
+                           worth.map { "\(Int($0.rounded()))" } ?? "", used > 0 ? used.formatted() : "", confirmed(first)]
         case .burns:
             let speed = row.recipe.bool ? "a recipe" : row.x.double.map { "\($0.short)x" } ?? "not known"
             return disc + [speed, score, number(row["burns"])]
@@ -239,6 +268,13 @@ struct DatabaseView: View {
             return [drive, row["counts"].string ?? "no known command", works(row.works["Jitter"]), warm, switches(row),
                     number(row.checks)]
         }
+    }
+
+    /// How many people got the same with this way to burn.
+    private func confirmed(_ way: JSON) -> String {
+        let tried = way.tried.int ?? 0, agree = way.agree.int ?? 0
+        if tried < 2 { return "nobody yet" }
+        return agree < 2 ? "none of \(tried)" : agree == tried ? "\(agree.formatted()) people" : "\(agree) of \(tried)"
     }
 
     /// What the hidden switches of a drive have turned out to be: "HyperTuning and OverSpeed".
@@ -286,15 +322,43 @@ struct DatabaseView: View {
                 TableColumn("Hidden switches") { cell($0, 4) }.width(min: 110, ideal: 240)
                 TableColumn("Checks") { cell($0, 5) }.width(50)
             }
+        } else if page == .best {
+            Table(lines) {
+                TableColumn("Disc") { cell($0, 0) }.width(min: 60, ideal: 70)
+                TableColumn("Maker’s code") { cell($0, 1) }.width(min: 100, ideal: 150)
+                TableColumn("Drive") { cell($0, 2) }.width(min: 140, ideal: 220)
+                TableColumn("Burns best at") { cell($0, 3) }.width(min: 90, ideal: 170)
+                TableColumn("Error score") { cell($0, 4) }.width(80)
+                TableColumn("Confirmed by") { cell($0, 6) }.width(min: 80, ideal: 90)
+                TableColumn("Used") { cell($0, 5) }.width(60)
+            }
         } else {
             Table(lines) {
                 TableColumn("Disc") { cell($0, 0) }.width(min: 60, ideal: 70)
                 TableColumn("Maker’s code") { cell($0, 1) }.width(min: 100, ideal: 150)
                 TableColumn("Drive") { cell($0, 2) }.width(min: 140, ideal: 220)
-                TableColumn(page == .best ? "Burns best at" : "Speed") { cell($0, 3) }.width(min: 90, ideal: 170)
+                TableColumn("Speed") { cell($0, 3) }.width(min: 90, ideal: 170)
                 TableColumn("Error score") { cell($0, 4) }.width(80)
                 TableColumn("Used") { cell($0, 5) }.width(70)
             }
         }
+    }
+}
+
+/// What stands there for someone who has not signed in.
+private struct SignedOut: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "globe").font(.system(size: 44, weight: .light)).foregroundColor(Ink.accent).accessibilityHidden(true)
+            Text("See what others have found").font(.system(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text("Which speed suits which discs, in a drive like yours? It’s give and take: sign in with GitHub to see it, and Burnish "
+                 + "shares how your own discs turn out.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            Button("Sign In with GitHub…") { model.askToSignIn() }.modifier(Prominent()).controlSize(.large).padding(.top, 4)
+            Button("What is shared?") { NSWorkspace.shared.open(Help.sharing) }.buttonStyle(.link)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

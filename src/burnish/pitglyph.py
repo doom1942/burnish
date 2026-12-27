@@ -13,6 +13,7 @@ from . import (
     bench,
     blank,
     check,
+    crowd,
     drivers,
     files,
     forge,
@@ -21,7 +22,6 @@ from . import (
     pages,
     report,
     scan,
-    shared,
     signs,
     strategies,
     switches,
@@ -110,21 +110,20 @@ def cmd_info(args, out):
             if args.timing and details["disc"]:
                 details["spindle"] = bench.spin_test(session)
     disc, details["switches"] = details["disc"], theirs.describe(signs.known(drive.name))
-    known = shared.best_known(drive.name, disc) if disc else None
+    known = crowd.best_known(drive.name, disc) if disc else None
     if args.events:
         out.say(", ".join(filter(None, (disc["type"], disc["manufacturer_code"], gb(disc.get("blocks") or 0))))
                 if disc else details["state"].capitalize())
         out.event("info", info=details, panel=info.panel(details), target=writer.target(disc) if disc else None,
-                  test_burn=forge.outlook(disc) if disc else None, known=known, warm_up=shared.warm_up(drive.name),
-                  ways=shared.ways(drive.name, disc) if disc else [],
+                  test_burn=forge.outlook(disc) if disc else None, known=known, warm_up=crowd.warm_up(drive.name),
+                  ways=crowd.ways(drive.name, disc) if disc else [],
                   warmth=warmth.outlook(disc) if disc else None,
                   auto=auto.outlook(drive.name, disc, theirs.available) if disc else None)
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))
         if known and not args.json:
-            whose = "Your own discs of this kind" if known["from"] == "own" else \
-                f"What others have found {shared.with_what(known)}"
-            print(f"\n{whose}: {known['verdict']['title']}. {known['verdict']['reason']}")
+            print("\n" + (crowd.in_words(known) if known["from"] == "others" else
+                         f"Your own discs of this kind: {known['verdict']['title']}. {known['verdict']['reason']}"))
     return 0
 
 

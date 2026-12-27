@@ -17,6 +17,8 @@ tables in README.md are made anew. There rank.py decides which way to burn a dis
   database.py FOLDER      FOLDER is a checkout of the branch "database"
 """
 
+import base64
+import contextlib
 import hashlib
 import json
 import re
@@ -27,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from burnish import learn, rank, shared, switches
+from burnish import crowd, learn, rank, shared, switches
 
 LABEL, WITHDRAWN, INBOX = "shared result", "withdrawn", "inbox"
 A_DAY = 25                  # forms from one person in one day that go in
@@ -80,9 +82,33 @@ def letters(inbox):
     return {c["id"]: ((c["user"] or {}).get("id"), _data_in(c["body"])[0]) for c in found[:LETTERS]}
 
 
-def bound(who, by):
-    """"by" as it is kept: something that nobody else can send, and that nobody can tell the account from."""
-    return hashlib.sha256(f"{who}|{by}".encode()).hexdigest()[:16]
+def bound(who, by, about):
+    """"by" as it is kept. It begins with what this account goes by, so that it counts as one person on every Mac. The
+    rest is something that nobody else can send. Nobody can tell the account from any of it."""
+    rest = hashlib.sha256(f"{who}|{by}".encode()).hexdigest()
+    return (crowd.person(who, *about) + rest)[:16]
+
+
+def person(result):
+    """Who has sent this, as a short code. With a form comes what GitHub calls the account instead, and that has the
+    same number in it that Burnish goes by."""
+    by = str(result["by"])
+    return by[:crowd.CODE] if WHO.fullmatch(by) else crowd.person(_number(by), *about(result["data"]))
+
+
+def _number(name):
+    """583231 for "MDQ6VXNlcjU4MzIzMQ==" or "U_kgDOAAjmLw", which say the same in an old way and in a new one."""
+    with contextlib.suppress(ValueError, IndexError):
+        if name.startswith("U_"):
+            return int.from_bytes(base64.urlsafe_b64decode(name[2:] + "==")[3:], "big")
+        return int(base64.b64decode(name, validate=True).decode("ascii").rpartition("User")[2])
+    return name
+
+
+def about(data):
+    """The drive and the kind of disc that something is about. What is about a drive has no disc."""
+    return (data["drive"], data["disc"], data["code"]) if data["test"] in ("disc", "tune", "burn") else \
+        (data["drive"], None, None)
 
 
 # --------------------------------------------------------------------------
@@ -95,9 +121,8 @@ def _name(*about):
 
 
 class Store:
-    """The results in the branch, as {number of an issue: result} and {(drive, disc, code): {"results", "older"}}. For
-    drives, disc and code are None. A result is {"by", "day", "data"}, where "by" tells people apart without naming
-    them."""
+    """The results in the branch, as {number of an issue: result} and {about(): {"results", "older"}}. A result is
+    {"by", "day", "data"}, where "by" tells people apart without naming them."""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -121,8 +146,8 @@ class Store:
             for data in letter if isinstance(letter, list) else [letter]:
                 sent[who] = sent.get(who, 0) + 1
                 count += sent[who] <= AT_ONCE and self._add(who, data, today)
-        for about in self.kinds:
-            self._prune(about)
+        for what in self.kinds:
+            self._prune(what)
         return count
 
     def _add(self, who, data, today):
@@ -130,13 +155,12 @@ class Store:
         by = data.pop("by", None) if isinstance(data, dict) else None
         if not isinstance(by, str) or not WHO.fullmatch(by) or shared.problem_with(data):
             return False
-        about = (data["drive"], data["disc"], data["code"]) if data["test"] in ("disc", "tune", "burn") else \
-            (data["drive"], None, None)
-        result = {"by": bound(who, by), "day": today, "data": data}
-        mine = [r for r in self.kinds.get(about, {"results": []})["results"] if r["by"] == result["by"]]
+        what = about(data)
+        result = {"by": bound(who, by, what), "day": today, "data": data}
+        mine = [r for r in self.kinds.get(what, {"results": []})["results"] if person(r) == person(result)]
         if any(_same(r["data"], data) for r in (*mine, *self.reports.values())):        # or it came with a form before
             return False
-        self.kinds.setdefault(about, {"results": [], "older": []})["results"].append(result)
+        self.kinds.setdefault(what, {"results": [], "older": []})["results"].append(result)
         return True
 
     def _take_back(self, who, secret):
@@ -144,36 +168,38 @@ class Store:
         theirs."""
         if not isinstance(secret, str) or not SECRET.fullmatch(secret):
             return
-        for about, kind in list(self.kinds.items()):
-            kind["results"] = [r for r in kind["results"] if r["by"] != bound(who, shared.mark(secret, r["data"]))]
+        for what, kind in list(self.kinds.items()):
+            kind["results"] = [r for r in kind["results"]
+                               if r["by"] != bound(who, shared.mark(secret, r["data"]), what)]
             if not kind["results"] and not kind["older"]:
-                del self.kinds[about]
+                del self.kinds[what]
 
-    def _prune(self, about):
+    def _prune(self, what):
         """Keep the latest results. What is older is counted, and then goes."""
-        kind, seen, keep, gone = self.kinds[about], {}, [], []
+        kind, seen, keep, gone = self.kinds[what], {}, [], []
         for result in reversed(kind["results"]):
-            seen[result["by"]] = seen.get(result["by"], 0) + 1
-            (keep if seen[result["by"]] <= AGAIN and len(keep) < KEPT else gone).append(result)
+            who = person(result)
+            seen[who] = seen.get(who, 0) + 1
+            (keep if seen[who] <= AGAIN and len(keep) < KEPT else gone).append(result)
         if gone:
             kind["results"] = keep[::-1]
-            if about[1]:
+            if what[1]:
                 kind["older"] = rank.counted(rank.ways_used([_as_test(r) for r in gone], kind["older"]))
 
     def write(self, today, inbox=None):
         """Make everything in the folder anew from these results. Without new ones, nothing changes. A rule can have
         become stricter since one went in. Then it is left out, but it stays in its file."""
         latest = max((r["day"] for r in self.everything()), default=today)
-        good = [{**r["data"], "by": r["by"]} for r in self.everything() if not shared.problem_with(r["data"])]
-        older = {about: kind["older"] for about, kind in self.kinds.items() if kind["older"]}
+        good = [{**r["data"], "by": person(r)} for r in self.everything() if not shared.problem_with(r["data"])]
+        older = {what: kind["older"] for what, kind in self.kinds.items() if kind["older"]}
         data = shared.combine(good, older, inbox)
         text = json.dumps({**data, "updated": latest}, separators=(",", ":"))
-        shared.readable(text)                  # Burnish has to be able to read it
+        crowd.readable(text)                   # Burnish has to be able to read it
         (self.folder / "burnish.json").write_text(text + "\n", "utf-8")
         (self.folder / "README.md").write_text(tables(data, latest), "utf-8")
         (self.folder / "state.json").unlink(missing_ok=True)            # from version 0.12.0
         self._files("reports", {str(number): report for number, report in self.reports.items()})
-        self._files("kinds", {_name(*about): {"about": about, **kind} for about, kind in self.kinds.items()})
+        self._files("kinds", {_name(*what): {"about": what, **kind} for what, kind in self.kinds.items()})
 
     def _files(self, folder, wanted):
         place = self.folder / folder
@@ -186,7 +212,7 @@ class Store:
 
 
 def _as_test(result):
-    return shared.as_test({**result["data"], "by": result["by"]})
+    return shared.as_test({**result["data"], "by": person(result)})
 
 
 def _same(a, b):
@@ -240,6 +266,14 @@ def _checked(way):
     return f"{way['right']:,} of {count:,}" if count else ""
 
 
+def _agreed(way):
+    """How many people got the same with it."""
+    if way["tried"] < 2:
+        return "nobody else has tried it yet"
+    return rank.share(way) if way["tried"] > rank.EACH else f"{way['agree'] if way['agree'] > 1 else 'none'} of " \
+        f"{way['tried']}"
+
+
 def tables(data, day):
     """README.md of the branch: everything in burnish.json, for people."""
     names = {learn.model_of(d["drive"]): {key: switches.FEATURES[sign["is"]].name for key, sign in d["signs"].items()}
@@ -247,9 +281,10 @@ def tables(data, day):
 
     def named(row, text):               # HyperTuning in place of switch A, once a drive like it has shown that
         return switches.translate(text, names.get(learn.model_of(row["drive"])))
-    best = _table(("Disc", "Maker's code", "Drive", "The best way", "Error score", "Used", "Right", "And then"), (
+    best = _table(("Disc", "Maker's code", "Drive", "The best way", "Error score", "People who got the same", "Used",
+                   "Right", "And then"), (
         (k["disc"], _code(k["code"]), k["drive"], named(k, shared.in_short(k)), k["options"][0]["score"],
-         f"{k['options'][0]['used']:,}", _checked(k["options"][0]),
+         _agreed(k["options"][0]), f"{k['options'][0]['used']:,}", _checked(k["options"][0]),
          named(k, ", ".join(f"{o['name'].replace(', then', ' then')} (+{o['more']}%)"
                             for o in k["options"][1:4] if o["more"])))
         for k in data["kinds"]))
@@ -279,7 +314,8 @@ that were burned alike, and works out which way is best.
 [Here's how]({shared.HOME}/blob/main/docs/database.md#how-it-finds-the-best-way)
 
 An error score of 0 is perfect, and 100 is about as much as a player should have to put up with. You can't compare
-scores between drives, because each of them counts in its own way. It's all under
+scores between drives, because each of them counts in its own way. What only one person has found is a hint. If you
+have the same drive, [see if you get the same]({shared.HOME}/blob/main/docs/database.md#is-it-true). It's all under
 [the same licence]({shared.HOME}/blob/main/LICENSE) as Burnish, so help yourself.
 
 ## The best way to burn
@@ -352,7 +388,7 @@ def main(folder):
     for number in left:                         # only now are they safe here
         gh("api", "--method", "DELETE", f"repos/{{owner}}/{{repo}}/issues/comments/{number}")
     for number in fresh:                        # and only now is it true
-        gh("issue", "comment", number, "--body", f"Thank you. This is in the [database]({shared.PAGE}) now, and "
+        gh("issue", "comment", number, "--body", f"Thank you. This is in the [database]({crowd.PAGE}) now, and "
            "Burnish fetches it within a day. If you want it taken out again, say so here.")
         gh("issue", "close", number, "--reason", "completed")
     for number, why in refused.items():

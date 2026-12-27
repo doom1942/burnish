@@ -15,7 +15,8 @@ enum SignIn: Equatable {
 }
 
 extension AppModel {
-    /// Who is signed in. Sharing results takes that, because GitHub takes nothing from people it does not know.
+    /// Who is signed in. Sharing results takes that, because GitHub takes nothing from people it does not know, and so does
+    /// seeing those of others.
     var account: String? { sharing.account.string }
 
     /// The first time that the app opens, it asks. It does so again if GitHub does not know someone any more.
@@ -34,13 +35,15 @@ extension AppModel {
         signIn = .waiting
         signInRun = quietly(["sign-in"], onEvent: { [weak self] event in
             guard let self else { return }
-            if event.event.string == "sharing" { self.sharing = event }
+            if event.event.string == "sharing" { self.noteSharing(event) }
             guard self.signIn != nil, self.signIn != .question else { return }         // someone has changed their mind
             switch event.event.string {
             case "code":
                 guard let page = event.page.string.flatMap({ URL(string: $0) }) else { return }
                 self.signIn = .code(event.code.string ?? "", page)
-            case "signed_in": self.signIn = .done(event.account.string ?? "")
+            case "signed_in":
+                self.signIn = .done(event.account.string ?? "")
+                self.beginWithOthers(as: event.account.string ?? "")
             case "error": self.signIn = .problem((event.message.string ?? "").sentence)
             default: break
             }
@@ -69,8 +72,8 @@ extension AppModel {
     func askToSignOut() {
         let alert = NSAlert()
         alert.messageText = "Sign out of GitHub?"
-        alert.informativeText = "Burnish then stops sharing your results. The ones that you have shared stay in the database, without your "
-            + "name, unless you have them deleted."
+        alert.informativeText = "Burnish then stops sharing your results, and no longer goes by what others have found. What you have "
+            + "shared stays in the database, without your name, unless you have it deleted."
         alert.addButton(withTitle: "Sign Out")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Sign Out and Delete Them")
@@ -82,7 +85,7 @@ extension AppModel {
         quietly(["sign-out"] + (deleting ? ["--delete"] : [])) { [weak self] event in
             guard let self else { return }
             if event.event.string == "sharing" {
-                self.sharing = event
+                self.noteSharing(event)
                 self.say(deleting ? "You are signed out. What you have shared is deleted within a few minutes." : "You are signed out.")
             }
             if event.event.string == "error" {
@@ -145,16 +148,16 @@ struct SignInView: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56).accessibilityHidden(true)
             heading(isFirst ? "Welcome to Burnish" : "Sign in with GitHub")
         }
-        words("Every drive burns a bit differently. Sign in with GitHub, and Burnish shares how your discs turn out. So everyone "
-              + "with a drive like yours gets a good disc sooner.")
+        words("Every drive burns a bit differently. Sign in with GitHub, and your first disc of a kind goes by what others with a drive "
+              + "like yours have found. In return, Burnish shares how your discs turn out.")
         VStack(alignment: .leading, spacing: 11) {
             fact("checkmark.circle", "It shares your drive, the kind of disc, how it was burned, and how many errors it has.")
             fact("lock", "It never shares what you burn, the names of your files, or your drive’s serial number.")
-            fact("person.crop.circle", "GitHub shows your name next to a result for about a minute, until the database has it. "
-                 + "There are no names in the database.")
+            fact("person.crop.circle", "What it shares is public. For about a minute, GitHub shows your name next to it. After that, "
+                 + "it’s in the database, which has no names.")
         }
-        note("Without signing in, everything else works the same, and you still get what others have found. You can change your "
-             + "mind at any time in the Burnish menu.")
+        note("Without signing in, you can still burn, copy and test discs. Burnish then starts from nothing with every kind of disc. "
+             + "You can change your mind at any time in the Burnish menu.")
         HStack(spacing: 10) {
             Spacer()
             Button(isFirst ? "Use Without Signing In" : "Cancel") {
@@ -198,7 +201,8 @@ struct SignInView: View {
 
     @ViewBuilder private func done(_ account: String) -> some View {
         heading("You’re signed in as \(account)")
-        words("From now on, Burnish shares every result by itself, starting with the ones that you have already. Thank you.")
+        words("From now on, Burnish goes by what others have found, and shares every result of yours by itself, starting with the "
+              + "ones that you have already. Thank you.")
         HStack {
             Spacer()
             Button("Done") { model.leaveSignIn() }.keyboardShortcut(.defaultAction).controlSize(.large)

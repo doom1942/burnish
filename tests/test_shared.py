@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import inbox  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 
-from burnish import auto, drive, github, learn, shared, warmth  # noqa: E402
+from burnish import auto, crowd, drive, github, learn, rank, shared, warmth  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("database", HERE.parent / ".github" / "database.py")
 database = importlib.util.module_from_spec(spec)
@@ -160,7 +160,8 @@ class TestTogether(unittest.TestCase):
     def test_the_tables(self):
         text = database.tables(shared.combine([tune(), burned(), checked(), warmed()]), "2026-12-23")
         for line in ("4 results so far, the last one from 2026-12-23.",
-                     f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | 0 |  | 4x (+48%), 8x (+121%) |",
+                     f"| DVD+R | `{CODE}` | {DRIVE} | 6x | 41 | nobody else has tried it yet | 0 |  | 4x (+48%), "
+                     "8x (+121%) |",
                      f"| {DRIVE} | USB 1c6b:a223 | Lite-On / MediaTek | yes | no | helps | 1 |"):
             self.assertIn(line, text)
         alone = database.tables(shared.combine([burned()]), "2026-12-23")
@@ -177,7 +178,38 @@ class TestTogether(unittest.TestCase):
         even = shared.combine([tune({8: 50, 6: 50, 4: 50})])
         self.assertIn(f"| {DRIVE} | 8x (nothing to compare) | ", database.tables(even, "2026-12-23"))
         used = shared.combine([made(by=f"p{n}", seed=n, verified=n != 3) for n in range(5)])
-        self.assertIn(f"| {DRIVE} | 6x | 55 | 5 | 4 of 5 |", database.tables(used, "2026-12-23"))
+        self.assertIn(f"| {DRIVE} | 6x | 55 | 5 of 5 | 5 | 4 of 5 |", database.tables(used, "2026-12-23"))
+        apart = shared.combine([made(by="p1", score=20), made(by="p2", score=300)])
+        self.assertRegex(database.tables(apart, "2026-12-23"), r"\| 6x \| \d+ \| none of 2 \| 2 \|")
+
+    def test_who_got_the_same(self):
+        """Every burn and test burn says something about each speed in it, and nobody counts twice."""
+        said = [made(by="aaa", seed=1), made(by="aaa", seed=2), made(by="bbb", seed=3, score=60),
+                tune(by="ccc"), made(by="ddd", seed=4, score=400)]
+        (kind,) = shared.combine(said)["kinds"]
+        self.assertEqual((kind["people"], kind["who"]), (4, ["aaa", "bbb", "ccc", "ddd"]))
+        first = kind["options"][0]
+        self.assertEqual((first["name"], first["tried"], first["agree"]), ("6x", 4, 3))
+        self.assertEqual([who for who, _score in first["each"]][-1], "ddd")
+        self.assertGreater(first["each"][-1][1], 300)
+        self.assertEqual({way["name"]: way["tried"] for way in kind["options"][1:]}, {"4x": 1, "8x": 1})
+        many = shared.combine([made(by=f"{n:03x}", seed=n) for n in range(rank.EACH + 2)])["kinds"][0]
+        self.assertEqual((many["options"][0]["tried"], "each" in many["options"][0], "who" in many), (12, False, False))
+
+    def test_half_a_disc_says_as_much(self):
+        """There are fewer errors near the middle, whoever has burned it."""
+        half = made(by="bbb", seed=3)
+        half["stripes"] = half["stripes"][:8]
+        (kind,) = shared.combine([made(by="aaa", seed=1), half])["kinds"]
+        (_one, less), (_two, more) = kind["options"][0]["each"]
+        self.assertLess(more / less, 1.25)
+
+    def test_one_warm_up_test_for_each(self):
+        cold = [["rest", *[300] * 12], ["work", *[300] * 12], ["warm-up", *[300] * 12]] * 2
+        said = [warmed(by="aaa"), *(warmed(by="bbb", burns=cold, date=f"2026-12-{day}") for day in (20, 21, 22)),
+                warmed(by="ccc")]
+        (row,) = shared.combine(said)["drives"]
+        self.assertEqual((row["warm_up"]["tests"], row["warm_up"]["helps"]), (3, True))
 
 
 class TestAdding(unittest.TestCase):
@@ -237,7 +269,7 @@ class TestStore(WithDisc):
         self.assertEqual((store.take(found, "2027-01-01"), store.everything()), (0, []))
         same = [self.sent(made(), made()), self.sent({**made(), "burnish": "0.13.0"}), self.sent(made(), by="cd" * 8),
                 self.sent(made(), who=2)]
-        self.assertEqual(store.take(same, "2027-01-01"), 3)         # someone else can have had the same
+        self.assertEqual(store.take(same, "2027-01-01"), 2)         # someone else can have had the same
         self.assertEqual(store.take(same, "2027-01-02"), 0)
         store.reports = {7: {"by": "MDQ6VXNlcjE=", "day": "2026-12-23", "data": made(seed=7)}}
         self.assertEqual(store.take([self.sent(made(seed=7))], "2027-01-02"), 0)    # it came with a form already
@@ -245,20 +277,43 @@ class TestStore(WithDisc):
             self.assertEqual(store.take([self.sent(*(made(seed=n) for n in range(10, 20)))], "2027-01-03"), 3)
 
     def test_nobody_can_tell_who_it_was(self):
-        """Not even someone who knows all accounts of GitHub, and no one can pass for someone else."""
-        store = self.store()
+        """The part that says who it was could be any of thousands of accounts. No one can pass for someone else."""
+        store, what = self.store(), (DRIVE, "DVD+R", CODE)
         store.take([self.sent(made(), who=583231)], "2027-01-01")
         (kept,) = store.everything()
         self.assertRegex(kept["by"], r"^[0-9a-f]{16}$")
-        self.assertNotIn(kept["by"], ("ab" * 8, database.bound(583231, ""), database.bound("", "ab" * 8)))
+        self.assertNotIn(kept["by"], ("ab" * 8, database.bound(583231, "", what), database.bound("", "ab" * 8, what)))
+        self.assertEqual(database.person(kept), crowd.person(583231, *what))
+        others = sum(crowd.person(n, *what) == database.person(kept) for n in range(200_000))
+        self.assertGreater(others, 20)                              # GitHub has far more of them than that
         store.take([self.sent(made(seed=1), who=583231), self.sent(made(seed=2), who=2, by=kept["by"])], "2027-01-01")
         self.assertEqual([r["by"] == kept["by"] for r in store.everything()], [True, True, False])
+        self.assertNotEqual(crowd.person(583231, *what), crowd.person(583231, DRIVE, "DVD-R", CODE))
+
+    def test_one_account_is_one_person(self):
+        """On however many Macs, and whatever a program sends that somebody has changed."""
+        store = self.store()
+        store.take([self.sent(made(seed=n), who=7, by=f"{n:016x}") for n in range(6)], "2027-01-01")
+        store.take([self.sent(made(seed=9), who=8)], "2027-01-01")
+        store.write("2027-01-01")
+        (kind,) = self.written()["kinds"]
+        first = kind["options"][0]
+        self.assertEqual((kind["people"], first["used"], first["people"], first["tried"], first["agree"]),
+                         (2, 7, 2, 2, 2))
+        # Those who have filled in a form are people too, and one of them is also in the app
+        for name, number in (("MDQ6VXNlcjU4MzIzMQ==", 583231), ("U_kgDOAAjmRw", 583239), ("someone", "someone")):
+            self.assertEqual(database._number(name), number)
+        store.reports = {n: {"by": by, "day": "2027-01-01", "data": made(seed=n)}
+                         for n, by in ((5, "MDQ6VXNlcjc="), (6, "U_kgDOAAjmRw"), (7, "someone"))}
+        store.write("2027-01-01")
+        self.assertEqual(self.written()["kinds"][0]["people"], 4)
 
     def test_taking_it_all_back(self):
         store, secret, other = self.store(), "12" * 16, "34" * 16
-        results = [made(), made(seed=1), made(code="OTHER"), checked(), warmed()]
 
         def of(secret, who):
+            day = {"date": f"2026-12-{secret[:2]}" if secret < "3" else "2026-12-20"}
+            results = [made(**day), made(seed=1, **day), made(code="OTHER", **day), checked(**day), warmed(**day)]
             return who, [{"by": shared.mark(secret, data), **data} for data in results]
         self.assertEqual(store.take([of(secret, 1), of(other, 1), of(secret, 2)], "2027-01-01"), 15)
         for who, wish in ((1, "56" * 16), (3, secret), (1, 7), (1, None), (1, secret[:-1])):    # none is theirs
@@ -383,14 +438,15 @@ class TestTheWorkflow(WithDisc):
                      2: (warmed(drive=name, minutes=1), ["shared result"])})
         mine = os.path.join(self.folder, "mine")
         self.put_in("dvd+r", BURNISH_RESULTS=mine, BURNISH_DATABASE=(self.copy / "burnish.json").as_uri())
+        self.be_signed_in()
         self.assertIn("no copy of the database", self.cli("database")[1])
         self.assertEqual(self.cli("database", "--update-if-old")[0], 0)
         self.assertNotIn("Fetched", self.cli("database", "--update-if-old")[1])
         out = self.cli("database", "R01")[1]
-        self.assertIn("DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE: 6x\n    6x: Nobody has used it yet", out)
+        self.assertIn("DVD+R FAKEDISC-R01-001 in ASUS SDRW-08D2S-U FAKE: 6x\n    6x: Only tried in test burns", out)
         self.assertNotIn("Drives", out)
         self.assertIn("What others have found with the same drive: Burns best at 6x", self.cli("info")[1])
-        self.assertEqual(shared.warm_up(name)["from"], "others")
+        self.assertEqual(crowd.warm_up(name)["from"], "others")
         code, out, _err = self.burn("--speed", "best", "--no-warm-up", "--after", "none")
         self.assertEqual(code, 0)
         self.assertIn("is what others have found with the same drive.", out)
@@ -398,10 +454,10 @@ class TestTheWorkflow(WithDisc):
         # and it says what others have done, to choose from
         told = json.loads(self.cli("info", "--shared", "--events")[1].splitlines()[-1])
         self.assertEqual([w["name"] for w in told["ways"]], ["6x", "4x"])       # this drive offers no 8x
-        self.assertIn("Nobody has used it yet", told["ways"][0]["said"])
+        self.assertIn("Only tried in test burns so far", told["ways"][0]["said"])
         self.assertIn("What others have found with the same drive: Burns best at 6x", told["auto"]["lesson"])
-        with mock.patch.object(shared, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
-            self.assertIsNone(shared.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
+        with mock.patch.object(crowd, "load", return_value={"kinds": [{"drive": name, "disc": "DVD+R"}, None, 7]}):
+            self.assertIsNone(crowd.best_known(name, {"type": "DVD+R", "manufacturer_code": "FAKEDISC-R01-001"}))
 
     def test_only_what_the_drive_can_do(self):
         """Whatever the database says, a burn only gets speeds that the drive offers, in a sensible order."""
@@ -412,9 +468,9 @@ class TestTheWorkflow(WithDisc):
         for best, good in (({}, True), ({"x": 16.0}, False), ({"switches": ["everything"]}, False),
                            *(({"recipe": recipe}, good) for recipe, good in recipes)):
             kind = {"drive": DRIVE, **DISC, "best": {"x": 6.0, "switches": [], **best}}
-            with self.subTest(best), mock.patch.object(shared, "load", return_value={"kinds": [kind]}), \
-                    mock.patch.object(shared.writer, "offered_speeds", return_value=[(8.0, 11080), (6.0, 8310)]):
-                self.assertEqual(bool(shared.best_known(DRIVE, disc)), good)
+            with self.subTest(best), mock.patch.object(crowd, "load", return_value={"kinds": [kind]}), \
+                    mock.patch.object(crowd.writer, "offered_speeds", return_value=[(8.0, 11080), (6.0, 8310)]):
+                self.assertEqual(bool(crowd.best_known(DRIVE, disc)), good)
 
     def test_another_firmware(self):
         """The same model says something too, as long as nobody has the same firmware."""
@@ -423,19 +479,20 @@ class TestTheWorkflow(WithDisc):
         def kind(firmware, x, **more):
             way = {"x": x, "switches": [], "name": f"{x:g}x"}
             return {"drive": f"ASUS SDRW-08D2S-U {firmware}", **DISC, "best": way, "tests": 0, "burns": 5, "options": [
-                {**way, "used": 5, "people": 1, "right": 0, "wrong": 0, "score": 50, "more": 0}],
+                {**way, "used": 5, "people": 3, "right": 0, "wrong": 0, "score": 50, "more": 0, "tried": 3,
+                 "agree": 3}],
                     "ways": [{"x": x, "switches": [], "curve": [50, 60, 70]}], **more}
         older, common, other = kind("AA00", 8.0), kind("AS02", 6.0, burns=40), kind("X", 8.0, drive="ASUS OTHER BA01")
         for kinds, x, same in (([older, common, other], 6.0, False), ([common, kind("BA01", 4.0, burns=1)], 4.0, True),
                                ([other], None, None)):
-            with self.subTest(x), mock.patch.object(shared, "load", return_value={"kinds": kinds}), \
-                    mock.patch.object(shared.writer, "offered_speeds",
+            with self.subTest(x), mock.patch.object(crowd, "load", return_value={"kinds": kinds}), \
+                    mock.patch.object(crowd.writer, "offered_speeds",
                                       return_value=[(8.0, 11080), (6.0, 8310), (4.0, 5540)]):
-                found = shared.others(DRIVE, disc)
+                found = crowd.found(DRIVE, disc)
                 self.assertEqual(found and (found["best"]["x"], found["same"]), x and (x, same))
-                self.assertEqual([(w["x"], w["same"]) for w in shared.ways(DRIVE, disc)], [(x, same)] if x else [])
+                self.assertEqual([(w["x"], w["same"]) for w in crowd.ways(DRIVE, disc)], [(x, same)] if x else [])
                 if found:
-                    self.assertEqual(" and another firmware" in shared.with_what(found), not same)
+                    self.assertEqual(" and another firmware" in crowd.with_what(found), not same)
                     self.assertEqual(auto.Others(found).near, auto.NEARLY if same else auto.ROUGHLY)
 
     def test_a_download_that_goes_wrong(self):
@@ -443,13 +500,156 @@ class TestTheWorkflow(WithDisc):
         for text in ("", "<html>", '{"format": 99}', '{"format": 1}'):
             bad.write_text(text, "utf-8")
             self.use(BURNISH_RESULTS=mine, BURNISH_DATABASE=bad.as_uri())
+            self.be_signed_in()
             with self.subTest(text):
                 code, _out, err = self.cli("database", "--update")
                 self.assertEqual(code, 1)
                 self.assertRegex(err, "the database could not be (read|fetched)")
-                self.assertIsNone(shared.load())
+                self.assertIsNone(crowd.load())
         self.use(BURNISH_RESULTS=mine, BURNISH_DATABASE="http://localhost:9/nothing")
         self.assertIn("could not be fetched", self.cli("database", "--update")[2])
+
+
+class TestCrowd(WithDisc):
+    """What others have found, for someone who has signed in, and whether it is right for their drive."""
+    ME = 583231
+
+    def setUp(self):
+        super().setUp()
+        self.use(BURNISH_RESULTS=self.folder, BURNISH_KEYCHAIN=os.path.join(self.folder, "keychain"))
+        self.be_signed_in(self.ME)
+        self.live = {"type": "DVD+R", "manufacturer_code": CODE}
+        patcher = mock.patch.object(crowd.writer, "offered_speeds",
+                                    return_value=[(8.0, 11080), (6.0, 8310), (4.0, 5540)])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def there(self, *reports):
+        """Have a database made of these."""
+        Path(crowd.file()).write_text(json.dumps(shared.combine(reports)), "utf-8")
+
+    def found(self):
+        return crowd.found(DRIVE, self.live)
+
+    def mine(self, **more):
+        return made(by=crowd.person(self.ME, DRIVE, "DVD+R", CODE), **more)
+
+    @staticmethod
+    def record(data):
+        """A result of this Mac, as it is when it is done."""
+        record = shared.as_test(data)
+        if record["test"] == "tune":
+            record["learned"] = learn.work_out([record])
+        return record
+
+    def test_only_for_people_who_have_signed_in(self):
+        self.there(made(by="aaa"), made(by="bbb", seed=1))
+        self.assertTrue(self.found())
+        self.assertIn("in ASUS SDRW-08D2S-U BA01: 6x", self.cli("database")[1])
+        crowd.keep(account=None, id=None)
+        self.assertEqual((crowd.load(), self.found(), crowd.ways(DRIVE, self.live), crowd.warm_up(DRIVE)),
+                         (None, None, [], None))
+        self.assertIn("What others have found is for people who have signed in", self.cli("database")[1])
+        self.assertEqual(json.loads(self.cli("database", "--json")[1]), None)
+        self.assertIn("burnish sign-in", self.cli("database", "--update")[2])
+        self.assertFalse(Path(crowd.file()).exists())               # a copy from before anybody had to sign in
+        code, out, _err = self.cli("database", "--update-if-old", "--events")
+        self.assertEqual((code, json.loads(out)["database"], json.loads(out)["fetched"]), (0, None, False))
+
+    def test_signing_out_takes_it_away(self):
+        self.there(made(by="aaa"))
+        self.assertIn("is gone from this computer", self.cli("sign-out")[1])
+        self.assertFalse(Path(crowd.file()).exists())
+
+    def test_nobody_is_others_to_themselves(self):
+        self.there(self.mine(), self.mine(seed=1))
+        self.assertIsNone(self.found())
+        self.assertEqual(crowd.ways(DRIVE, self.live), [])
+        self.there(self.mine(), made(by="aaa", seed=1, score=70))
+        found = self.found()
+        (score,) = found["options"][0]["each"]
+        self.assertGreater(score, 60)
+        self.assertEqual((found["options"][0]["tried"], found["sure"]), (1, False))
+        self.assertIn("Only one person has found this so far.", crowd.in_words(found))
+        self.there(self.mine(), made(by="aaa", seed=1), made(by="bbb", seed=2))
+        self.assertTrue(self.found()["sure"])
+        self.assertEqual(crowd.ways(DRIVE, self.live)[0]["backing"], "Both people who tried it got about the same")
+        self.there(*(made(by=f"{n:03x}", seed=n) for n in range(15)))
+        self.assertEqual((self.found()["options"][0]["tried"], self.found()["sure"]), (15, True))
+
+    def test_one_person_alone_is_a_hint(self):
+        """However many discs that person has burned."""
+        self.there(*(made(by="aaa", seed=n) for n in range(9)))
+        others = auto.Others(self.found())
+        self.assertEqual((others.discs, others.sure, others.are_enough, others.near), (9, False, False, auto.ROUGHLY))
+        self.there(*(made(by=f"aa{n % 2}", seed=n) for n in range(9)))
+        others = auto.Others(self.found())
+        self.assertEqual((others.sure, others.are_enough, others.near), (True, True, auto.NEARLY))
+        self.there(made(by="aaa"), made(by="bbb", score=300))
+        self.assertFalse(auto.Others(self.found()).sure)            # two who say different things
+
+    def test_a_disc_next_to_those_of_others(self):
+        self.there(made(by="aaa"), made(by="bbb", seed=1))
+        for score, holds, title in ((50, True, "The same as others got"), (180, False, "Worse than others got"),
+                                    (4, True, "The same as others got")):
+            with self.subTest(score):
+                said = crowd.beside(self.found(), self.record(made(seed=5, score=score)))
+                self.assertEqual((said["holds"], said["title"], said["name"]), (holds, title, "6x"))
+                self.assertAlmostEqual(said["theirs"], 55, delta=4)
+                self.assertTrue(said["text"].startswith(
+                    f"2 others with the same drive got about {said['theirs']} this way"))
+        self.there(made(by="aaa", score=250))
+        self.assertIn("so that is usual for these discs in a drive like yours",
+                      crowd.beside(self.found(), self.record(made(seed=5, score=260)))["text"])
+        said = crowd.beside(self.found(), self.record(made(seed=5)))
+        self.assertEqual((said["title"], said["holds"]), ("Better than others got", True))
+        self.assertTrue(said["text"].startswith("Someone else with the same drive got about 2"))
+        # A disc that is half empty is compared with half a disc
+        half = made(seed=5)
+        half["stripes"] = half["stripes"][:8]
+        half["score"] = sum(s[2] for s in half["stripes"]) / 8
+        self.there(made(by="aaa"), made(by="bbb", seed=1))
+        said = crowd.beside(self.found(), self.record(half))
+        self.assertLess(said["theirs"], 54)
+        self.assertEqual(said["mine"], round(half["score"]))
+
+    def test_a_way_that_nobody_else_has_tried(self):
+        self.there(made(by="aaa"), self.mine(parts=((0, 4),)))
+        self.assertIsNone(crowd.beside(self.found(), self.record(made(parts=((0, 4),)))))
+        self.assertIsNone(crowd.beside(None, self.record(made())))
+        broken = {**made(), "failed": 0, "score": None, "verified": None, "stripes": []}
+        self.assertIsNone(crowd.beside(self.found(), self.record(broken)))
+
+    def test_what_auto_burned(self):
+        """It is compared with the way that most of it was burned in."""
+        self.there(made(by="aaa", parts=((0, 6), (660, 4))), made(by="bbb", parts=((0, 6), (650, 4)), seed=1),
+                   made(by="ccc", parts=((0, 4),), seed=2))
+        said = crowd.beside(self.found(), self.record(made(parts=((0, 6), (200, 8), (300, 6), (640, 4)), seed=5)))
+        self.assertTrue(said["name"].startswith("6x, then 4x from "), said)
+        self.assertTrue(said["holds"])
+
+    def test_checking_it_with_a_test_burn(self):
+        self.there(made(by="aaa", score=40))
+        said = crowd.beside(self.found(), self.record(tune()))
+        self.assertEqual((said["title"], said["holds"]), ("Right for your drive too", True))
+        self.assertRegex(said["text"], r"^Someone else with the same drive got about 4\d at 6x, and you got 41\.$")
+        crowd.keep(on=True)
+        self.assertIn("that is confirmed", crowd.beside(self.found(), self.record(tune()))["text"])
+        said = crowd.beside(self.found(), self.record(tune({8: 400, 6: 300, 4: 350})))
+        self.assertEqual((said["title"], said["holds"]), ("Not right for your drive", False))
+        self.assertIn("and you got 30", said["text"])
+        said = crowd.beside(self.found(), self.record(tune({8: 90, 6: 60, 4: 30})))     # as good, but not the best
+        self.assertEqual((said["title"], said["holds"]), ("Not right for your drive", False))
+        self.assertRegex(said["text"], r"found that 6x is best\. In your drive 4x leaves (49|5\d)% fewer errors, so ")
+
+    def test_a_database_that_makes_no_sense(self):
+        """It can say anything, and a burn has to go on all the same."""
+        self.there(made(by="aaa"), made(by="bbb", seed=1))
+        good, record = self.found(), self.record(made(seed=5))
+        for changes in ({"options": [{}]}, {"options": [None]}, {"ways": []}, {"ways": [{"x": 6.0}]}, {"options": []},
+                        {"ways": [{"x": 6.0, "switches": [], "curve": ["a", 7]}]}):
+            with self.subTest(changes):
+                self.assertIsNone(crowd.beside({**good, **changes}, record))
 
 
 class TestSharing(WithDisc):
@@ -609,7 +809,7 @@ class TestSending(WithDisc):
         for data in self.there.got:
             self.assertTrue(database.WHO.fullmatch(data.pop("by")))
             self.assertIsNone(shared.problem_with(data))
-        for private in (shared.settings()["secret"], self.folder, "131549", "octocat"):
+        for private in (crowd.settings()["secret"], self.folder, "131549", "octocat"):
             self.assertNotIn(private, text)
         # and the workflow can read it
         self.assertEqual(len(database._data_in(text)[0]), 3)
@@ -664,7 +864,7 @@ class TestSending(WithDisc):
         self.sign_in()
         self.assertEqual(shared.send_all(), 1)
         out = self.cli("sign-out")[1]
-        self.assertIn("nothing is shared any more", out)
+        self.assertIn("Nothing is shared any more", out)
         self.assertIn("settings/apps/authorizations", out)
         self.assertEqual((shared.state(), github._kept(), len(self.there.letters)),
                          ({"on": False, "account": None}, None, 1))
@@ -674,7 +874,7 @@ class TestSending(WithDisc):
         self.result(1)
         self.sign_in()
         shared.send_all()
-        secret = shared.settings()["secret"]
+        secret = crowd.settings()["secret"]
         self.assertIn("deleted within a few minutes", self.cli("sign-out", "--delete")[1])
         text = self.there.letters[-1][1]
         self.assertEqual(database._data_in(text), ({"take_back": secret}, None))
@@ -684,10 +884,10 @@ class TestSending(WithDisc):
         self.assertEqual(len(store.everything()), 1)
         store.take([(7, database._data_in(text)[0])], "2027-01-01")
         self.assertEqual(store.everything(), [])
-        self.assertEqual((shared.settings()["secret"], len(shared.waiting())), ("", 1))     # it could go out again
+        self.assertEqual((crowd.settings()["secret"], len(shared.waiting())), ("", 1))     # it could go out again
         self.sign_in()
         shared.send_all()
-        self.assertNotEqual(shared.settings()["secret"], secret)
+        self.assertNotEqual(crowd.settings()["secret"], secret)
 
     def test_what_is_nothing_for_others(self):
         path = Path(self.folder, "burnish-burn-20261220-100000.json")
@@ -701,9 +901,9 @@ class TestSending(WithDisc):
     def test_where_it_goes(self):
         """The database can name another issue, but never another place."""
         for said, number in ((40, 40), *((wrong, shared.INBOX) for wrong in (None, "../../x", -1, 0))):
-            with self.subTest(said), mock.patch.object(shared, "load", return_value={"inbox": said}):
+            with self.subTest(said), mock.patch.object(crowd, "load", return_value={"inbox": said}):
                 self.assertEqual(shared.inbox(), number)
-        with mock.patch.object(shared, "load", return_value=None):
+        with mock.patch.object(crowd, "load", return_value=None):
             self.assertEqual(shared.inbox(), shared.INBOX)
 
 

@@ -92,9 +92,11 @@ All of it runs from the [command line](docs/command-line.md) too.
 ## Your discs can help someone else
 
 If somebody with the same drive has burned the same kind of disc, why start from nothing? Sign in with
-GitHub, and Burnish shares how each of your discs was burned and how it turned out, but never what's on it.
-You don't have to. Either way, your first disc starts from
-[what everyone else has found](docs/database.md).
+GitHub, and your first disc starts from [what everyone else has found](docs/database.md). In return, Burnish
+shares how each of yours was burned and how it turned out, but never what's on it. You don't have to believe
+anybody, either: Burnish checks it on your drive, and counts how many people got the same.
+
+You don't have to sign in. Without it, Burnish finds everything out by itself.
 
 ## More
 

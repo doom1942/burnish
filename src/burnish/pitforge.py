@@ -10,6 +10,7 @@ import time
 
 from . import (
     burn,
+    crowd,
     drivers,
     forge,
     learn,
@@ -88,6 +89,9 @@ class Countdown:
 def tune(args, out, drive, session, disc, bits, more=None, tried=()):
     """A test burn on a disc that is ready for it. `more` is what else to keep with the result, and `tried` is what
     the switches of the drive did before it. Returns the record."""
+    theirs = crowd.found(drive.name, disc)
+    if theirs:
+        out.say(crowd.in_words(theirs))
     ways = forge.ways_to_try(forge.pick_speeds(disc, args.speeds), bits)
     test = forge.Test(session, disc, drive.vendor, ways, out.say)
     burning = forge.seconds_to_burn(test.plan, disc["profile"] in writer.ONCE)
@@ -154,6 +158,7 @@ def tune(args, out, drive, session, disc, bits, more=None, tried=()):
         raise DriveError("the test was stopped before there was enough to learn anything from it" if stopped else
                          "too few stripes could be burned to learn anything from them")
     record["verdict"] = record["learned"]["verdict"]
+    record["others"] = crowd.beside(theirs, record)
     if bits & switches.UNNAMED:
         found = signs.judge([*tried, *signs.of_test_burn(record)], switches.keys(bits & switches.UNNAMED))
         record["signs"] = signs.remember(drive.name, found)
@@ -165,6 +170,8 @@ def tune(args, out, drive, session, disc, bits, more=None, tried=()):
         record["together"] = {k: known[k] for k in ("tests", "burns", "best", "verdict")}
     paths = report.save_tune(base, record)
     _say_learned(out, record["learned"], record.get("together"))
+    if record["others"]:
+        out.say("{title}. {text}".format(**record["others"]))
     if record.get("signs"):
         out.say("{title}. {reason}".format(**record["signs_verdict"]))
     finish(out, record, paths)

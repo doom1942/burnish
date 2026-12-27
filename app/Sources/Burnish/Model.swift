@@ -445,7 +445,10 @@ final class AppModel: ObservableObject {
     @Published var learned: [JSON] = []     // what test burns have shown, for each kind of disc
     @Published var database = JSON(nil)     // and what those of others have
     @Published var isFetching = false
-    @Published var sharing = JSON(nil)      // whether results are shared by themselves, and who is signed in
+    @Published var sharing = JSON(nil) {    // whether results are shared by themselves, and who is signed in
+        didSet { if oldValue.account.string != nil, account == nil { endWithOthers() } }
+    }
+    var sent = 0                            // results so far
     @Published var signIn: SignIn?          // where someone is on the way to that
     var signInRun: Run?
     @Published var keepsUpToDate = Core.defaults?.object(forKey: "database") as? Bool ?? true {
@@ -461,6 +464,7 @@ final class AppModel: ObservableObject {
     private var run: Run?
     private var side: [Run] = []            // short runs that are not tests
     private var watcher: DiscWatcher?
+    private let blankDiscs = BlankDiscs()
     private var refreshing = false
     private var awake: NSObjectProtocol?
     private var began = Date()
@@ -488,6 +492,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Just before it quits.
+    func end() { blankDiscs.letGo() }
+
     // MARK: drives
 
     private func refreshSoon() {
@@ -511,6 +518,7 @@ final class AppModel: ObservableObject {
             for drive in found where !known.contains(drive.label) { self.say("Found \(drive.label)") }
             let before = self.disc
             self.drives = found
+            self.blankDiscs.askFor()
             if self.disc != before {                            // the choices were for another disc
                 self.scanSpeed = 0
                 self.sectors = JSON(nil)

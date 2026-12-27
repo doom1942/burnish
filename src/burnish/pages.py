@@ -489,7 +489,7 @@ def burn_page(record, steps):
                    + (f' <a href="{html.escape(a["html"], quote=True)}">Open the page</a>' if a.get("html") else "")
                    + "</p>" for a in record.get("after") or ())
     then = f"<section><h2>Afterwards</h2>{then}</section>" if then else ""
-    then = _how_good(record.get("auto")) + then
+    then = _how_good(record.get("auto"), record.get("others")) + then
     notice = f'<p class="notice">Not finished: {html.escape(record["stopped"])}.</p>' if record.get("stopped") else ""
     times = _table([("Erasing first", seconds(record.get("erase_s"))),
                     ("Getting the laser ready", seconds(stats["ready_s"])), ("Writing", seconds(stats["write_s"])),
@@ -518,14 +518,20 @@ def _parts_bar(record, end):
     return _recipe_bar([[start / end, x] for start, x in parts], colours, end)
 
 
-def _how_good(auto):
-    """What Auto made of a disc."""
+def _how_good(auto, others):
+    """What Auto made of a disc, and how it came out next to those of others."""
     found = (auto or {}).get("verdict")
     if not found:
-        return ""
+        return _beside(others)
     lesson = f"<p>{html.escape(auto['lesson'])}</p>" if auto.get("lesson") else ""
     return (f"<section><h2>{html.escape(found['title'])}</h2><p>{html.escape(found['reason'])}</p>{lesson}"
-            f'<p class="soft">{html.escape(auto["text"])}</p></section>')
+            f'<p class="soft">{html.escape(auto["text"])}</p></section>'
+            + _beside(others if others and others["text"] not in found["reason"] else None))
+
+
+def _beside(others):
+    return f"<section><h2>{html.escape(others['title'])}</h2><p>{html.escape(others['text'])}</p></section>" \
+        if others else ""
 
 
 def _checked_on_the_way(careful, end):
@@ -610,7 +616,7 @@ def tune_page(record):
     if together:
         more += (f"<p><b>Together with earlier ones, that is {learn.made_from(together)}: "
                  f"{html.escape(together['verdict']['title'])}.</b> {html.escape(together['verdict']['reason'])}</p>")
-    more = f"<section><h2>Also</h2>{more}</section>" if more else ""
+    more = _beside(record.get("others")) + (f"<section><h2>Also</h2>{more}</section>" if more else "")
     if record.get("signs"):
         told = signs.verdict(record["signs"])
         more += (f"<section><h2>The drive's hidden switches</h2><p><b>{html.escape(told['title'])}.</b> "

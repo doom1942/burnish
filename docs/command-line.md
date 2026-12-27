@@ -131,19 +131,23 @@ for other times, and `--mb` for the size of each burn.
 [What it is](database.md).
 
 ```sh
+burnish sign-in                                   # sign in with GitHub first
 burnish database --update                         # fetch the latest, and show it
 burnish database OPTODISC                         # only what has this in it
-burnish sign-in                                   # sign in with GitHub, and share every result from now on
 burnish sharing now                               # send what others don't have yet
 burnish sharing off                               # stay signed in, but share nothing. Or on
 burnish share result.json --send                  # share only this one
 burnish sign-out                                  # with --delete, what you've shared is deleted too
 ```
 
-`database` only goes online with `--update`, or with `--update-if-old`, which looks once a day at most. `burn` and `info`
-use the copy on your Mac. `sign-in` gives you a code to type in on GitHub, and then sends what you have. After that, the
-command line only sends something with `sharing now`. The app shares its sign-in with the command line, and sends results by
-itself. Without `--send`, `share` just shows you what it would share, plus a link to a form on GitHub with that filled in.
+`sign-in` gives you a code to type in on GitHub. Then it sends what you have, and fetches what others have found. After that,
+the command line only sends something with `sharing now`, and only fetches something with `database --update`, or with
+`--update-if-old`, which looks once a day at most. `burn`, `tune` and `info` use the copy on your Mac, and `sign-out` removes it.
+The app shares its sign-in with the command line, and does all of this by itself. `share` works without signing in: without
+`--send`, it just shows you what it would share, plus a link to a form on GitHub with that filled in.
+
+To check what others have found, make a [test burn](#test-burns) of the same kind of disc: `burnish tune`. It says how yours
+came out next to theirs.
 
 ## Write strategies of a Plextor
 

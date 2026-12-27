@@ -16,6 +16,7 @@ from . import (
     booktype,
     burn,
     careful,
+    crowd,
     files,
     images,
     info,
@@ -23,7 +24,6 @@ from . import (
     mmc,
     pitdrive,
     report,
-    shared,
     signs,
     switches,
     warmth,
@@ -411,7 +411,7 @@ def _warm_up(args, out, drive, session, what):
     helps. Returns what to note about it, or None."""
     minutes = args.warm_up
     if minutes is None and args.speed == burn.BEST:
-        known = shared.warm_up(drive.name)
+        known = crowd.warm_up(drive.name)
         minutes = known["minutes"] if known and known["helps"] else 0
     if not minutes or args.simulate:
         return None
@@ -455,12 +455,13 @@ def _chosen(args, out, drive, disc):
         if isinstance(args.speed, list) and disc["profile"] not in writer.WITHOUT_GAPS:
             raise DriveError(f"a {mmc.short_name(disc['type'])} is burned in one go, so it can only have one speed")
         return args.speed, args.switches
-    known = shared.best_known(drive.name, disc)
+    known = crowd.best_known(drive.name, disc)
     if not known:
         out.say("Nothing is known yet about this kind of disc in this drive, so it is burned at full speed.")
         return 0, args.switches
     if known["from"] == "others":
-        out.say(f"The best way to burn it is what others have found {shared.with_what(known)}.")
+        out.say(f"The best way to burn it is what others have found {crowd.with_what(known)}."
+                + ("" if known["sure"] else " Nobody has confirmed that yet."))
     best, room = known["best"], disc.get("room")
     speed = [(round(share * room), x) for share, x in best["recipe"]] if best.get("recipe") and room else best["x"]
     return speed, args.switches | switches.named(best["switches"])
@@ -514,6 +515,7 @@ def _burn(args, out, drive, session, what, copy):
     plan = None
     if args.speed == burn.AUTO:
         plan = _plan(args, drive, session, disc, sectors)
+    theirs = plan.theirs if plan else crowd.found(drive.name, disc)
     speed, bits = (None, plan.bits) if plan else _chosen(args, out, drive, disc)
     parts = plan.parts() if plan else burn.parts_of(disc, speed, sectors)
     at = ("" if not parts[0][2] else ", one part after the other" if plan and plan.varies else
@@ -585,6 +587,7 @@ def _burn(args, out, drive, session, what, copy):
         if not found:
             return
         record.update(found, room=disc["room"])
+        record["others"] = crowd.beside(theirs, record)
         if plan:
             record["auto"].update(verdict=auto.verdict(record, plan.before),
                                   lesson=auto.lesson([*plan.before, record], disc["room"]))
@@ -724,11 +727,14 @@ def _afterwards(args, out, drive, session, record, what, sectors, save, learn_fr
             out.say("So the disc is compared with what was burned instead.")
             return compare()
         return code
-    found = (record.get("auto") or {}).get("verdict")
+    found, theirs = (record.get("auto") or {}).get("verdict"), record.get("others")
     if found:
         out.say(f"{found['title']}. {found['reason']}")
         if record["auto"]["lesson"]:
             out.say(record["auto"]["lesson"])
+    elif theirs:
+        out.say(f"{theirs['title']}. {theirs['text']}")
+    if found or theirs:
         out.event("verdict", record=record)
     return code
 

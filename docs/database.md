@@ -2,8 +2,11 @@
 
 If somebody else has the same drive as you and has already burned the same kind of disc, why start from
 nothing? Every disc that's burned and scanned says something, so there's a database for it that everyone
-fills together. It's [on GitHub](https://github.com/doom1942/burnish/tree/database), and anyone can look at
-it.
+fills together.
+
+It's give and take. [Sign in with GitHub](#sharing-yours), and you get what others have found, and they get what
+you find. If you'd rather not, Burnish still burns, copies and tests your discs. It just has to find everything out
+by itself.
 
 ## What's in it for you
 
@@ -25,11 +28,36 @@ If nobody has your exact firmware, Burnish goes by the same drive with another o
 The app fetches the database once a day while it's open, and doesn't send anything about you for that. If you
 don't want it to, turn off **Keep it up to date** on the same screen.
 
+It's all [on GitHub](https://github.com/doom1942/burnish/tree/database) and in the open, so anyone can look at it
+there. The sign-in isn't a lock, then. It's a deal.
+
+## Is it true?
+
+I can't check that, and the program that takes the results in only knows whether the numbers make sense. So
+Burnish doesn't take anybody's word for it.
+
+**You can check it on your drive.** Put in a disc of the same kind and pick **Check on my drive**, in Burn by hand or
+in the Disc database. That opens a [test burn](tuning.md#test-burns). It tries every speed on that one disc, counts
+the errors, and tells you if what others have found is right for your drive too. A DVD-RW or DVD+RW can be used again
+afterwards.
+
+**Every disc you burn checks it as well**, as long as its errors get counted. With your first one of a kind, Burnish
+says what others got and what you got.
+
+**The database counts how many people got the same.** Next to a way to burn it says something like "All 4 people who
+tried it got about the same". That means at most twice as many errors, because even two discs from one pack can
+differ by a third. With an error score under 50 it makes no difference any more.
+
+**One person alone is only a hint.** Auto then tries other speeds on your first disc too, and doesn't go straight for
+theirs. That takes two people who got the same. A GitHub account counts as one person, on however many Macs.
+
+And your own discs always have the last word.
+
 ## Sharing yours
 
 The first time you open Burnish, it asks if you want to sign in with GitHub. If you do, it shares every result
 when it's done, plus the ones you already have, and you never have to think about it again. If you don't,
-nothing goes anywhere, and everything else works just the same. Changed your mind? **Sign In with GitHub** and
+nothing goes anywhere, and you don't see what others have found. Changed your mind? **Sign In with GitHub** and
 **Sign Out** are in the Burnish menu.
 
 **Signing in takes a minute.** Burnish shows you a short code. You type that in on GitHub and press
@@ -52,18 +80,24 @@ shared yet.
 
 **Can people see that it was you?** For about a minute. Burnish leaves your results as a comment on
 [one issue](https://github.com/doom1942/burnish/issues/36), and GitHub puts your name next to it, as on any
-comment. A program takes it from there into the database and deletes it. The database has no names. Each result
-in it carries a code, so that results from the same person about the same kind of disc can be told from everyone
-else's. Your Mac makes that code from a secret, so nobody can work out from it who you are.
+comment. Anyone can read it there, and GitHub mails it to whoever follows that issue. A program then takes it into
+the database and deletes the comment.
+
+The database has no names. Each result in it carries a code, so that nobody counts twice. The first three letters come
+from your account, and tens of thousands of other accounts have the same three. The rest comes from a secret on your
+Mac.
+
+**Need a break?** Untick **Share Results Automatically** in the Burnish menu. You stay signed in, and nothing goes out
+until you tick it again.
 
 **Want yours deleted?** Choose **Sign Out** in the Burnish menu, then **Sign Out and Delete Them**. A few minutes
 later they're out of the database. Older versions of it are still in its history on GitHub, without your name.
 
-**Only want to share one?** Press **Share** on it and choose the form instead. That one stays on GitHub, with
-your name on it.
+**Only want to share one?** You don't have to sign in for that. Press **Share** on it and open the form. That one stays
+on GitHub, with your name on it.
 
 Why sign in at all? Because GitHub doesn't take anything from people it doesn't know, and I don't want to run a
-server for this. The upside is that nobody can pretend to be a hundred people.
+server for this. The upside is that anybody who wants to pass for a hundred people needs a hundred accounts.
 
 Whatever you share is public, under the [same licence](../LICENSE) as Burnish.
 
@@ -91,9 +125,6 @@ person can decide much. Only your latest 12 discs of a kind count, and a way als
 discs of anyone who has sent a lot of them.
 
 The latest 250 results about each kind of disc in each drive are kept. Older ones are only counted.
-
-**Nobody checks whether a result is true**, so have a look at how often a way was used. Auto only starts from
-it, and your own discs have the last word.
 
 You can't compare error scores between drives. Each of them counts in its own way.
 

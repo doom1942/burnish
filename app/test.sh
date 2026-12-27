@@ -60,8 +60,8 @@ diff -r build/tour/files build/tour/mounted/files
 cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
-# The drive check, the test burn, the burn that was scanned and what the drive says about itself were shared, but only
-# after the sign-in. Nothing else says anything to others
+# The drive check, the test burn, the burn that was scanned and what the drive says about itself were shared by
+# themselves. Nothing else says anything to others
 grep -ho '"test": "[a-z]*"' build/tour/sent/*.json
 test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 4
 

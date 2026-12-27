@@ -149,7 +149,7 @@ def _renewed(kept):
 
 def sign_in(show):
     """Have someone sign in. `show` gets the code, the page to type it in on, and for how many seconds it is good.
-    Returns the name of the account."""
+    Returns the name of the account and its number, which stays when the name changes."""
     begun = _sign_in_step("device/code")
     try:
         code, page, device = begun["user_code"], begun["verification_uri"], begun["device_code"]
@@ -183,10 +183,10 @@ def sign_in(show):
 def _found_out(key):
     """Whose key it is. Then it can be kept."""
     status, answer = _ask(_place(API) + "/user", None, f"Authorization: Bearer {key['key']}")
-    if status != 200 or not isinstance(answer.get("login"), str):
+    if status != 200 or not isinstance(answer.get("login"), str) or not isinstance(answer.get("id"), int):
         raise Refused("GitHub did not say who has signed in. Try again")
     _keep(key, answer["login"])
-    return answer["login"]
+    return answer["login"], answer["id"]
 
 
 def sign_out():

@@ -33,7 +33,7 @@ class TestSigningIn(WithDisc):
 
     def test_the_usual_way(self):
         self.there.steps = ["authorization_pending"] * 3
-        self.assertEqual(self.sign_in(), inbox.NAME)
+        self.assertEqual(self.sign_in(), (inbox.NAME, inbox.NUMBER))
         self.assertEqual(self.shown, [(inbox.CODE, "https://github.com/login/device", 900)])
         self.assertEqual(len(self.there.asked), 5)
         self.assertTrue(all(asked["client_id"] == github.CLIENT for asked in self.there.asked))

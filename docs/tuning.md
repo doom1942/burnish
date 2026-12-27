@@ -30,7 +30,7 @@ What to expect:
 
 | | |
 |---|---|
-| Your first disc of a kind | Good, but not the best your drive can do, since parts of it went on trying things out. If [other people have burned this kind](database.md) in the same drive, it starts from what they found and gets much closer |
+| Your first disc of a kind | Good, but not the best your drive can do, since parts of it went on trying things out. If you've [signed in](database.md) and other people have burned this kind in the same drive, it starts from what they found and gets much closer |
 | The next few | Closer each time |
 | After that | There isn't much left to gain. One can still come out worse than the last, because discs differ |
 
@@ -98,8 +98,8 @@ You can check with your own eyes, too. The author of ImgBurn says that the light
 HyperTuning is at work. If yours does that with a switch on, `burnish settings --blinks a` makes a note of
 it.
 
-What your drive shows goes into [the database](database.md) if you share your results. If somebody with the
-same drive got there first, you see the right names from the start.
+What your drive shows goes into [the database](database.md) if you've signed in. If somebody with the same drive got
+there first, you see the right names from the start.
 
 ### Turning them on
 

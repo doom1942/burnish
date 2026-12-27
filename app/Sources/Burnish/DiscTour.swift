@@ -31,6 +31,7 @@ enum DiscTour {
 
         failures += await see("What goes on it?")
         await Tour.picture("5 a blank disc", folder)
+        if !model.page.rows.contains(where: { $0.name.hasPrefix("Sign in") }) { failures.append("it does not say what signing in is for") }
         let name = image.deletingPathExtension().lastPathComponent
         for number in 1...2 {
             failures += await burn(image, name, number, folder)

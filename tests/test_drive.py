@@ -23,7 +23,20 @@ import test_forge  # noqa: E402
 from test_burning import WithDisc  # noqa: E402
 from test_burnish import connect  # noqa: E402
 
-from burnish import auto, drive, explore, files, images, makers, mmc, shared, signs, switches, writer  # noqa: E402
+from burnish import (  # noqa: E402
+    auto,
+    crowd,
+    drive,
+    explore,
+    files,
+    images,
+    makers,
+    mmc,
+    shared,
+    signs,
+    switches,
+    writer,
+)
 
 DRIVE = "ASUS SDRW-08D2S-U FAKE"
 
@@ -601,8 +614,10 @@ class TestSharingADrive(test_forge.Small):
         row = data["drives"][0]
         self.assertEqual(row["signs"], {"b": {"is": "hypertuning", "drives": 2}, "c": {"is": "overspeed", "drives": 1}})
         self.assertEqual((row["asked"], row["not_known"], row["checks"]), (4, ["page 2Bh, byte 3, bits 5 and 4"], 0))
-        with open(shared.file(), "w", encoding="utf-8") as f:
+        with open(crowd.file(), "w", encoding="utf-8") as f:
             json.dump(data, f)
+        self.assertEqual(signs.names(DRIVE), {}, "nobody has signed in")
+        self.be_signed_in()
         self.assertEqual(signs.names(DRIVE), {"b": "HyperTuning", "c": "OverSpeed"})
         self.assertEqual(signs.known(DRIVE)["b"]["why"], "2 others like this one have shown that.")
         self.assertEqual((signs.names("ASUS SDRW-08D3S-U BA01"), signs.tuner(DRIVE, 0x2E)), ({}, 0x04))

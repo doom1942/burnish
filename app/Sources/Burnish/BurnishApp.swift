@@ -147,6 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func applicationWillTerminate(_ notification: Notification) { AppModel.shared.end() }
+
     /// A running test is stopped first, so that it is saved and lets go of the drive.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard AppModel.shared.mayQuit() else { return .terminateCancel }

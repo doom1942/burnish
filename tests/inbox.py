@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from burnish import github, shared
 
-CODE, NAME = "WDJB-MJHT", "octocat"
+CODE, NAME, NUMBER = "WDJB-MJHT", "octocat", 583231
 LETTERS = re.compile(rf"/repos/{github.PROJECT}/issues/(\d+)/comments")
 
 
@@ -33,7 +33,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         return self.headers["Authorization"] == f"Bearer key-{self.server.given}"
 
     def do_GET(self):
-        self.answer({"login": NAME, "id": 583231} if self.is_known() else {}, 200 if self.is_known() else 401)
+        self.answer({"login": NAME, "id": NUMBER} if self.is_known() else {}, 200 if self.is_known() else 401)
 
     def do_POST(self):
         there, body = self.server, self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8")
@@ -95,7 +95,8 @@ class There(http.server.HTTPServer):
         threading.Thread(target=self.serve_forever, daemon=True).start()
         test.addCleanup(self.server_close)
         test.addCleanup(self.shutdown)
-        test.use(BURNISH_GITHUB=self.address, BURNISH_KEYCHAIN=str(Path(test.folder, "keychain")))
+        test.use(BURNISH_GITHUB=self.address, BURNISH_KEYCHAIN=str(Path(test.folder, "keychain")),
+                 BURNISH_DATABASE=Path(test.folder, "burnish.json").as_uri())
         return self
 
 

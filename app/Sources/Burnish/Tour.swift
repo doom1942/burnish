@@ -45,6 +45,7 @@ enum Tour {
         model.show(.burn)
         await picture("0 at first", folder)
         failures += await aboutDrive(folder)
+        failures += await signingIn(folder)
 
         // Results that are already in the folder, if someone put any there
         let given = model.saved
@@ -114,7 +115,7 @@ enum Tour {
             failures += await closing(folder)
             failures += await burningFiles(folder)
         }
-        failures += await sharing(folder)
+        failures += await sharing()
 
         model.tab = .saved
         await picture("9 results", folder)
@@ -317,6 +318,7 @@ enum Tour {
         let shown = model.results[.tune] ?? Results()
         if shown.report == nil { failures.append("test burn: \(shown.problem ?? "no report was saved")") }
         if shown.record.learned.best.x.double != 4 { failures.append("the test burn did not find that 4x is best") }
+        if !shown.record.others.holds.bool { failures.append("the test burn does not say whether others were right") }
 
         model.tab = .learned
         if !(await wait(seconds: 30) { !model.learned.isEmpty }) { failures.append("nothing was learned from the test burn") }
@@ -359,8 +361,9 @@ enum Tour {
         return told.mode.string == "off" && told.strategies.array.count == 2 ? failures : failures + ["the strategies are not as expected"]
     }
 
-    /// Makes the links that share a result, and looks at what others have shared.
-    private static func sharing(_ folder: URL) async -> [String] {
+    /// Makes the links that share a result, and counts what was shared by itself: what the drive says about itself, the drive check,
+    /// the test burn, and the burn that was scanned.
+    private static func sharing() async -> [String] {
         let model = AppModel.shared
         var failures: [String] = []
         for (test, isGood) in [("check", true), ("warmth", false)] {        // a rest of two seconds says nothing to others
@@ -372,10 +375,7 @@ enum Tour {
             print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
             if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
         }
-        failures += await sharingEverything(folder)
-        model.tab = .database
-        if !(await wait(seconds: 30) { !model.database.kinds.array.isEmpty }) { failures.append("the database was not fetched") }
-        await picture("8l database", folder)
+        if !(await wait(seconds: 30) { model.sent == 4 }) { failures.append("\(model.sent) results were shared instead of 4") }
         return failures
     }
 
@@ -391,28 +391,40 @@ enum Tour {
         return isOver ? [] : ["it cannot be used without signing in"]
     }
 
-    /// Signs in, which is a yes to sharing every result. "make app-test" looks at what arrives.
-    private static func sharingEverything(_ folder: URL) async -> [String] {
+    /// Signs in. Before that nothing is shared, and what others have found is not there. "make app-test" looks at what arrives.
+    private static func signingIn(_ folder: URL) async -> [String] {
         let model = AppModel.shared
-        if model.account != nil || model.sharing.sent.int ?? 0 > 0 { return ["it shares results although nobody has signed in"] }
+        model.tab = .database
+        _ = await wait(seconds: 30) { model.plan.disc != nil }
+        if model.account != nil || model.sent > 0 { return ["it shares results although nobody has signed in"] }
+        if model.database.exists || model.plan.disc?.ways[0].exists ?? false { return ["anyone can see what others have found"] }
+        await picture("0c database, signed out", folder)
+        model.tab = .burn
+        await picture("0d burn, signed out", folder)
         model.askToSignIn()
         guard await wait(seconds: 30, until: { window?.attachedSheet != nil }), let sheet = window?.attachedSheet else {
             return ["there is no way to sign in"]
         }
-        await picture("8k sign in", folder, of: sheet)
+        await picture("0e sign in", folder, of: sheet)
         model.beginSignIn()
         guard await wait(seconds: 30, until: { if case .code? = model.signIn { return true } else { return false } }) else {
             return ["GitHub gave no code: \(String(describing: model.signIn))"]
         }
-        await picture("8k1 the code", folder, of: sheet)
+        await picture("0f the code", folder, of: sheet)
         guard await wait(seconds: 60, until: { if case .done? = model.signIn { return true } else { return false } }) else {
             return ["nobody could sign in: \(String(describing: model.signIn))"]
         }
-        await picture("8k2 signed in", folder, of: sheet)
+        await picture("0g signed in", folder, of: sheet)
         model.leaveSignIn()
-        guard await wait(seconds: 60, until: { model.sharing.sent.int ?? 0 > 0 }) else { return ["nothing was shared"] }
+        guard await wait(seconds: 60, until: { model.sent > 0 }) else { return ["nothing was shared"] }
         let isKept = model.sharesResults == true && model.account == "octocat"
-        return isKept && window?.attachedSheet == nil ? [] : ["it does not remember who has signed in"]
+        if !isKept || window?.attachedSheet != nil { return ["it does not remember who has signed in"] }
+        guard await wait(seconds: 30, until: { model.plan.disc?.ways[0].exists ?? false }) else {
+            return ["it does not go by what others have found"]
+        }
+        model.tab = .database
+        await picture("0h database", folder)
+        return model.database.kinds.array.isEmpty ? ["the database was not fetched"] : []
     }
 
     /// Moves the pointer onto the first graph, to show what it says there.
