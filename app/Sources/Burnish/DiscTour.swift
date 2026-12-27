@@ -22,7 +22,7 @@ enum DiscTour {
         _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.trial.n.int ?? 0) > 3 || model.running == nil }
         await Tour.picture("1a trying its settings", folder, wait: 0.2)
         await advanced("1b trying its settings, advanced", folder)
-        if !model.page.note.hasPrefix("Burn ") || !model.page.note.contains("Switch A is probably HyperTuning") {
+        if !model.page.note.hasPrefix("Burn ") || !model.page.note.contains(" is probably ") {
             failures.append("it does not say which settings it tries: \(model.page.note)")
         }
         _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }

@@ -219,7 +219,10 @@ extension AppModel {
             page.rows.append(Deed("Find out what the drive’s hidden switches do") { self.tellApart() })
         }
         if auto.does.string == "set up" {
-            page.rows.append(Deed("Get to know the drive again") { self.askToSetUp() })
+            let isNew = hasHyperTuning && about.so_far.array.contains { $0.key.string == "trials" && !$0.done.bool }
+            page.rows.append(Deed(isNew ? "Find out whether SmartBurn and HyperTuning help" : "Get to know the drive again") {
+                self.askToSetUp()
+            })
         }
         if hasSomething {
             page.rows += rowsForFullDisc
@@ -497,8 +500,9 @@ extension AppModel {
         page.text = "You only do this once, and you can walk away. \(timeLeft(left))"
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
         if isTrying, all > 0 {
-            page.note = "Burn \(trial + 1) of \(all), with \(shown.trial.text.string ?? ""). The start of the disc is burned again and "
-                + "again with these settings on and off, to see which of them leave fewer errors. \(shown.trial.about.string ?? "")"
+            let names = shown.trial.about.string.map { " \($0)" } ?? ""
+            page.note = "Burn \(trial + 1) of \(all), with \(shown.trial.text.string ?? "").\(names) They go on and off to show which of "
+                + "them leave fewer errors."
         }
 
         if shown.todo == "test" || shown.todo == "count" {

@@ -244,7 +244,7 @@ def try_switches(out, drive, session, disc, first=None, size=None):
         while todo:
             bits = todo.pop(0)
             on, keys = switches.in_words(bits), switches.keys(bits)
-            out.event("trial", n=made, count=count, switches=keys, text=on, about=switches.probably(out.names or {}))
+            out.event("trial", n=made, count=count, switches=keys, text=on, about=switches.probably(out.names, bits))
             try:
                 if writer.target(disc)["erases_first"]:
                     disc = erase(out, session, False)

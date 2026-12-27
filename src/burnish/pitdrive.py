@@ -76,11 +76,13 @@ def so_far(drive_name, available):
                  f"This takes a DVD-RW or a DVD+RW, about {takes}, and the disc can be used again.")]
     warm = crowd.warm_up(drive_name)
     out.append(_step("warm", "Whether it has to be warm first",
-                     "{title}. {reason}".format(**warm["verdict"]) if warm else "", "The same disc shows that too."))
+                     "{title}. {reason}".format(**warm["verdict"]) if warm else "",
+                     "A DVD-RW or DVD+RW shows that too."))
     if available:
         tried = [test["trials"]["text"] for burns in tests.values() for test in burns if test.get("trials")]
         out.append(_step("trials", "What each of its switches does to the errors", tried[-1] if tried else "",
-                         "And that. It is burned again and again for it, each time with other ones on."))
+                         "Getting to know the drive with a DVD-RW or DVD+RW shows that, too. The disc is burned again "
+                         "and again for it, each time with other ones on."))
     if available & switches.UNNAMED:
         names = signs.names(drive_name)
         sure = switches.FEATURES[signs.LASER].name in names.values()
