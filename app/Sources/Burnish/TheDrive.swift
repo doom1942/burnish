@@ -64,10 +64,13 @@ extension AppModel {
     }
 
     /// What to call them in a graph, by their keys: "HyperTuning", or "Switch A" as long as nobody knows.
-    var switchNames: [String: String] {
+    var switchNames: [String: String] { switchTitles.mapValues { $0.components(separatedBy: ",")[0] } }
+
+    /// The same with what they probably are: "Switch A, probably HyperTuning".
+    var switchTitles: [String: String] {
         var names: [String: String] = [:]
         for item in about.exists ? about.switches.array : plan.disc?.info.switches.array ?? [] {
-            if let key = item.key.string, let name = item.name.string { names[key] = name.components(separatedBy: ",")[0] }
+            if let key = item.key.string, let name = item.name.string { names[key] = name }
         }
         return names
     }
@@ -467,7 +470,7 @@ struct TrialsPlot: View {
     }
 
     private func draw(_ keys: [String], _ pen: Pen, _ size: CGSize) {
-        let width = Double(size.width), left = 158.0, right = width - 26
+        let width = Double(size.width), left = 246.0, right = width - 26
         pen.write("Error score with each of them on and off", x: 14, y: 17.5, .left, Ink.label, size: 12, weight: .semibold)
         pen.write("full: on, empty: off", x: width - 14, y: 17.5, .right, size: 12)
         let highest = burns.compactMap { $0.score.double }.max() ?? 0, end = max(highest * 1.12, 1)

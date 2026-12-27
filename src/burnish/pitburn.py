@@ -314,7 +314,7 @@ def cmd_burn(args, out):
         if args.simulate:
             args.copies = 1
         drive, session = take(args, out)
-        wanted = args.switches, getattr(args, "without", ())
+        wanted = args.switches, args.without
         with session, burn.awake():
             out.event("opening", drive=drive.name)
             args.switches, args.without = (signs.meant(drive.name, names) for names in wanted)
@@ -464,7 +464,7 @@ def _chosen(args, out, drive, disc):
                 + ("" if known["sure"] else " Nobody has confirmed that yet."))
     best, room = known["best"], disc.get("room")
     speed = [(round(share * room), x) for share, x in best["recipe"]] if best.get("recipe") and room else best["x"]
-    return speed, args.switches | switches.named(best["switches"])
+    return speed, (args.switches | switches.named(best["switches"])) & ~args.without
 
 
 @contextlib.contextmanager

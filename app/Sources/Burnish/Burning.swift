@@ -296,7 +296,7 @@ extension AppModel {
             if event.event.string == "info" {
                 self.plan.disc = event
                 self.plan.speed = event.known.exists ? BurnPlan.best : 0
-                self.plan.switches = self.switchesAlwaysOn
+                self.plan.switches = self.switchesAlwaysOn.union(self.switchesThatHelp.filter { self.wish(for: $0) != false })
                 self.plan.layerBreak = 0
                 self.noticeBlankDisc()
             }
@@ -348,6 +348,9 @@ extension AppModel {
         if alert.runModal() == .alertFirstButtonReturn { burn(erasing: warned) }
     }
 
+    /// The switches of the drive that are part of the best known way to burn this disc.
+    private var switchesThatHelp: [String] { plan.disc?.known.best.switches.array.compactMap(\.string) ?? [] }
+
     /// Without `erasing`, the tool leaves a disc alone that turns out to have something on it.
     func burn(erasing: Bool) {
         guard let contents = contents() else { return }
@@ -362,6 +365,8 @@ extension AppModel {
         if habits.checksItself, plan.target.checks_itself.bool { arguments.append("--careful") }
         let switches = (plan.disc?.info.switches.array ?? []).compactMap { $0.key.string }.filter { plan.switches.contains($0) }
         if !switches.isEmpty { arguments += ["--switches", switches.joined(separator: ",")] }
+        let unwanted = switchesThatHelp.filter { !plan.switches.contains($0) }
+        if plan.speed == BurnPlan.best, !unwanted.isEmpty { arguments += ["--without", unwanted.joined(separator: ",")] }
         if habits.compares { arguments.append("--compare") }
         if habits.ejects { arguments.append("--eject") }
         if plan.copies > 1, !plan.simulates { arguments += ["--copies", String(plan.copies)] }

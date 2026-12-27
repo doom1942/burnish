@@ -84,9 +84,10 @@ extension AppModel {
         if mayReplace("Use this \(plan.kind) to get to know your drive?", button: "Start") { setUp(erasing: true) }
     }
 
-    /// `more` is for the self-check, which has little time.
-    func setUp(erasing: Bool, _ more: [String] = []) {
-        launch(.tune, ["auto", driveID, "--yes", "--unmount", "--out-dir", Core.folder.path] + (erasing ? ["--erase"] : []) + more,
+    /// The self-check has little time, so there each of the short burns is even shorter.
+    func setUp(erasing: Bool) {
+        let more = (erasing ? ["--erase"] : []) + (Core.tour == nil ? [] : ["--mb", "150"])
+        launch(.tune, ["auto", driveID, "--yes", "--unmount", "--out-dir", Core.folder.path] + more,
                saying: "Burnish gets to know the drive", for: .setUp)
     }
 

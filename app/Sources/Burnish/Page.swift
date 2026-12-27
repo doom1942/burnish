@@ -498,7 +498,7 @@ extension AppModel {
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
         if isTrying, all > 0 {
             page.note = "Burn \(trial + 1) of \(all), with \(shown.trial.text.string ?? ""). The start of the disc is burned again and "
-                + "again with these settings on and off, to see which of them leave fewer errors."
+                + "again with these settings on and off, to see which of them leave fewer errors. \(shown.trial.about.string ?? "")"
         }
 
         if shown.todo == "test" || shown.todo == "count" {
@@ -531,7 +531,8 @@ extension AppModel {
                 guard let at = stripe.at.double, let score = stripe.score.double else { return nil }
                 return DiscLine.Point(place: at * scale, score: score)
             }
-            if !points.isEmpty { page.lines.append(DiscLine(name: way.name.string ?? "", points: points, isMain: n == 0)) }
+            let speed = way.x.double.map { "\($0.short)x" } ?? ""
+            if !points.isEmpty { page.lines.append(DiscLine(name: speed, points: points, isMain: n == 0)) }
         }
         if running == nil { return }
         if counting {
@@ -693,10 +694,14 @@ extension AppModel {
         page.title = "Your drive is ready"
         page.text = shown.setUp.cold_start.text.string ?? "Burnish has seen how this drive burns."
         let theirs = shown.setUp.record.others.text.string.map { " " + $0 } ?? ""
-        let trials = shown.setUp.record.trials
-        let nothing = trials.exists && trials.on.array.isEmpty ? " \(trials.text.string ?? "")" : ""
+        let trials = shown.setUp.record.trials, titles = switchTitles
+        var more = trials.exists && trials.on.array.isEmpty ? " \(trials.text.string ?? "")" : ""
+        for key in trials.on.array.compactMap(\.string) {
+            guard let title = titles[key], title.contains(", probably ") else { continue }
+            more += " \(title.replacingOccurrences(of: ", probably ", with: " is probably "))."
+        }
         page.lesson = (title: "What this disc taught it",
-                       text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")\(nothing)\(theirs)")
+                       text: "\(learned.verdict.title.string ?? ""). \(learned.verdict.reason.string ?? "")\(more)\(theirs)")
         page.note = "Next, put in a blank DVD+R or DVD-R, and drop a file, a folder or a disc image on this window."
         if hidesHyperTuning {
             page.note += " That disc also shows which of the drive’s hidden switches is HyperTuning, before anything is burned on it."

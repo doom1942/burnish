@@ -77,7 +77,7 @@ otherwise, even if earlier burns have found a better speed. `--speed best` goes 
 | `--paths-from` | A file with more paths, each ending in a zero byte, which is what `find -print0` gives you |
 | `--simulate` | Goes through all of it with the laser on low. For blank CD-R, CD-RW, DVD-R and DVD-RW discs |
 | `--book-type` | `rom` has a DVD+R say that it's a DVD-ROM, `own` that it's a DVD+R |
-| `--switches` | [Switches of the drive](tuning.md#hypertuning-and-friends) to have on for this burn, with commas in between: `hypertuning`, `online-hypertuning`, `overspeed`, `smartburn-off` or `own-strategies-off`. `a`, `b` and `c` work too |
+| `--switches`, `--without` | [Switches of the drive](tuning.md#hypertuning-and-friends) to have on for this burn, or to leave off although `--speed best` would have them on, with commas in between: `hypertuning`, `online-hypertuning`, `overspeed`, `smartburn-off` or `own-strategies-off`. `a`, `b` and `c` work too |
 | `--no-calibrate` | Doesn't have the drive set its laser first |
 | `--no-underrun-protection` | Ruins the disc if the data doesn't come in time, instead of waiting for it |
 | `--layer-break` | How many sectors go on the first layer of a DVD+R DL |
