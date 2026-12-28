@@ -1,6 +1,6 @@
 # What people have found with Burnish
 
-9 results so far, the last one from 2026-12-28. This is where
+10 results so far, the last one from 2026-12-28. This is where
 [Burnish](https://github.com/doom1942/burnish) looks when you burn a kind of disc for the first time. It reads
 [burnish.json](burnish.json), and the tables below say the same for people.
 
@@ -17,7 +17,7 @@ have the same drive, [see if you get the same](https://github.com/doom1942/burni
 
 | Disc | Maker's code | Drive | The best way | Error score | People who got the same | Used | Right | And then |
 |---|---|---|---|---|---|---|---|---|
-| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 4x (no clear winner) | 449 | nobody else has tried it yet | 0 |  | 3x with SmartBurn off and switch B on (+9%), 4x with SmartBurn off and switch B on (+12%), 4x with switch A on (+12%) |
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 4x (no clear winner) | 449 | nobody else has tried it yet | 0 |  | 3x with SmartBurn off and switch B on (+11%), 4x with SmartBurn off and switch B on (+16%), 4x with switch A on (+19%) |
 
 ## How burns came out
 
