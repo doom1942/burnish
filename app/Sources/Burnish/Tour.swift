@@ -399,7 +399,7 @@ enum Tour {
     }
 
     /// Makes the links that share a result, and counts what was shared by itself: what the drive says about itself, the drive check,
-    /// the test burn, and the burn that was scanned.
+    /// the test burn, the burn that was scanned, and the first one again after the drive has burned slower than it says.
     private static func sharing() async -> [String] {
         let model = AppModel.shared
         var failures: [String] = []
@@ -412,7 +412,7 @@ enum Tour {
             print("Shared \(test): \(told?.url.string ?? told?.message.string ?? "nothing")")
             if told?.url.exists != isGood { failures.append("sharing a \(test) did not go as it should") }
         }
-        if !(await wait(seconds: 30) { model.sent == 4 }) { failures.append("\(model.sent) results were shared instead of 4") }
+        if !(await wait(seconds: 30) { model.sent == 5 }) { failures.append("\(model.sent) results were shared instead of 5") }
         return failures
     }
 

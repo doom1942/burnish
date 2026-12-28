@@ -523,8 +523,7 @@ extension AppModel {
         }
 
         if shown.todo == "slower" {
-            page.note = "The drive is asked for less than the slowest speed on its list, to see whether it goes along with that. The "
-                + "laser stays on low, so nothing is burned. \(shown.askedSoFar)"
+            page.note = "The laser stays on low, so nothing is burned. \(shown.askedSoFar)"
         }
 
         if shown.todo == "test" || shown.todo == "count" {
