@@ -352,9 +352,11 @@ class TestSoFar(WithClock):
         self.put_in("dvd+r", FAKE_BLOCKS=65536, FAKE_LASER="a", FAKE_DRIVE="secret")
         about = self.about()
         self.assertEqual([(step["key"], step["done"]) for step in about["so_far"]],
-                         [("speeds", False), ("warm", False), ("trials", False), ("switches", False), ("helps", False)])
+                         [("speeds", False), ("slower", False), ("warm", False), ("trials", False),
+                          ("switches", False), ("helps", False)])
         self.assertIn("about an hour and a half", about["so_far"][0]["text"])
-        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][3]["text"])
+        self.assertIn("The laser stays on low, so nothing is burned", about["so_far"][1]["text"])
+        self.assertIn("takes a blank DVD+R or DVD-R", about["so_far"][4]["text"])
         self.assertEqual(about["not_known"][0]["text"], "page 2Bh, byte 3, bits 5 and 4")
         self.assertEqual((about["region"]["text"], about["regions"][1][0]),
                          ("Not set yet. It can still be changed 5 times", 2))
@@ -382,7 +384,7 @@ class TestSoFar(WithClock):
 
     def test_a_drive_without_hidden_switches(self):
         self.use(FAKE_MAKER="lg")
-        self.assertEqual([step["key"] for step in self.about()["so_far"]], ["speeds", "warm"])
+        self.assertEqual([step["key"] for step in self.about()["so_far"]], ["speeds", "slower", "warm"])
 
     def test_what_the_disc_in_the_drive_is_good_for(self):
         def outlook(kind, **env):

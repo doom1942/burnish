@@ -36,7 +36,7 @@ whether you should copy it while you still can.
 No two drives burn alike, so Burnish starts by finding out what yours is like.
 
 - **With a DVD-RW or DVD+RW**, it tries every speed, counts the errors, and checks whether the drive does
-  better once it's warm. That's about 50 minutes on its own, once, and you get the disc back.
+  better once it's warm. That's about an hour on its own, once, and you get the disc back.
 - **Does your drive have SmartBurn, HyperTuning and the like?** Drives made by Lite-On do, and Lite-On never
   said much about them. If you've heard of them, it's probably from ImgBurn. Burnish asks the drive which
   ones it has. Then it burns the same disc again and again with those on and off, and tells you which of
@@ -80,7 +80,8 @@ If you know ImgBurn, DiscSpeed or KProbe, you'll find your way around:
 - **PitBurn** burns, copies, compares and erases discs, and makes images. You can set the speed, book
   type, layer break, number of copies and the rest by hand.
 - **PitGlyph** tests them. PI errors and failures, C1 and C2, jitter on the few drives that measure it,
-  read speed, seek times, a surface scan, and a look at single sectors.
+  read speed, seek times, a surface scan, and a look at single sectors. It puts each scan next to the
+  last one of that kind and tells you which disc came out better.
 - **PitForge** tunes. Test burns that compare speeds on one disc, a warm-up test, and write strategies
   if you own one of the three Plextors that make their own.
 - **Your drive** has every setting it will own up to, its DVD region, and a check of what works.

@@ -10,6 +10,7 @@ enum Job: Equatable {
     case setUp, burn, count, compare, copy
     case copyOver               // to an image that goes on another disc
     case switches               // finding out what the hidden ones of the drive do
+    case slower                 // and whether it burns slower than it says
     case tool(Tab)              // something with a window of its own
 }
 
@@ -371,6 +372,12 @@ extension AppModel {
             page.text = "Burnish turns each of them on and off, and watches how the drive gets ready to burn. Nothing is burned, so "
                 + "the disc stays blank. \(timeLeft(5 * (1 - shown.share)))"
             page.face.burned = 0
+        case .slower?:
+            let minutes: Double = plan.disc?.slower.minutes.double ?? 5
+            let left: Double = shown.now.remaining_s.double.map { $0 / 60 } ?? minutes
+            page.title = shown.stage == "erase" ? "Erasing the disc first" : "Asking for slower speeds"
+            page.text = "The drive goes through a burn with its laser on low, so nothing is burned. \(timeLeft(left))"
+            page.face.burned = 0
         case .tool(let tab)?:
             let names = ["erase": "Erasing the disc", "close": "Closing the disc"]
             page.title = (shown.record.exists ? nil : names[shown.stage]) ?? running.rawValue
@@ -390,7 +397,8 @@ extension AppModel {
 
     private static let setUpNames = [
         "cold": "Burn it with the drive cold", "warm": "Burn it again with the drive warm", "trials": "Try its burn settings",
-        "erase": "Erase all of it", "count": "Count the errors in every ring", "clear": "Erase it again, ready to use"]
+        "erase": "Erase all of it", "slower": "Ask it for slower speeds", "count": "Count the errors in every ring",
+        "clear": "Erase it again, ready to use"]
     private static let burnNames = [
         "switches": "Find out what the hidden switches do", "warm": "Warm the drive up", "write": "Burn it",
         "verify": "Compare every byte", "quality": "Count the errors"]
@@ -404,6 +412,7 @@ extension AppModel {
                 made.state = .done
                 if let score = shown.tried[all[n]] { made.note = "error score \(Int(score.rounded()))" }
                 if all[n] == "trials" { made.note = whatHelps(shown.trials) }
+                if all[n] == "slower" { made.note = howSlow(shown.slower) }
             } else if n == current {
                 made.state = .now
                 made.note = percent(share)
@@ -419,6 +428,13 @@ extension AppModel {
         guard trials.exists else { return "" }
         let names = switchNames, helps = trials.on.array.compactMap(\.string).map { names[$0] ?? $0 }
         return helps.isEmpty ? "none of them helps" : "\(helps.listed) \(helps.count == 1 ? "helps" : "help")"
+    }
+
+    /// The same for asking it for less than it lists.
+    private func howSlow(_ found: JSON) -> String {
+        guard let slowest = found.slowest_x.double else { return "" }
+        let works = found.works.array.compactMap(\.double).map { "\($0.short)x" }
+        return works.isEmpty ? "\(slowest.short)x is the slowest" : "it also does \(works.listed)"
     }
 
     /// "50 minutes", "an hour and 20 minutes" or "2 hours"
@@ -485,7 +501,7 @@ extension AppModel {
         }
         var names = Self.setUpNames
         if hasHyperTuning { names["trials"] = "Try SmartBurn, HyperTuning and the like" }
-        let speeds = plan.disc?.test_burn.speeds.array.compactMap { $0[0].double.map { "\($0.short)x" } } ?? []
+        let speeds = shown.plan.speeds.array.compactMap(\.double).map { "\($0.short)x" }
         names["test"] = speeds.isEmpty ? "Burn rings at every speed" : "Burn rings at \(speeds.listed)"
         if minutes["cold"] == nil { names["warm"] = "Burn a part of it" }
         page.steps = steps(shown, at: shown.todo, share: share, names)
@@ -503,6 +519,11 @@ extension AppModel {
             let names = shown.trial.about.string.map { " \($0)" } ?? ""
             page.note = "Burn \(trial + 1) of \(all), with \(shown.trial.text.string ?? "").\(names) They go on and off to show which of "
                 + "them leave fewer errors."
+        }
+
+        if shown.todo == "slower" {
+            page.note = "It is asked for less than the slowest speed on its list, to see whether it goes along with that. The laser "
+                + "stays on low, so nothing is burned."
         }
 
         if shown.todo == "test" || shown.todo == "count" {
@@ -612,6 +633,7 @@ extension AppModel {
         case .compare: return pageAfterReading(.compare)
         case .copy, .copyOver: return pageAfterReading(.copy)
         case .switches: return pageAfterTellingApart()
+        case .slower: return pageAfterAskingForLess()
         case .tool: return nil
         }
     }
@@ -734,6 +756,25 @@ extension AppModel {
         }
         page.main = Deed("Use this disc") { self.forgetJob() }
         page.rows = [Deed("See what the drive did") { self.show(.drive) }]
+        return page
+    }
+
+    private func pageAfterAskingForLess() -> Page? {
+        guard let shown = results[.drive] else { return nil }
+        let verdict = shown.record.verdict
+        guard verdict.exists else { return shown.problem.map { failure($0, shown) } }
+        var page = pageAfter(shown)
+        page.face.burned = 0
+        page.about = "Blank \(Medium.name(shown.record.disc.type.string ?? "disc")) in your \(drive?.name ?? "drive")"
+        page.title = verdict.title.string ?? ""
+        page.text = verdict.reason.string ?? ""
+        page.main = Deed("OK") { self.forgetJob() }
+        if !shown.record.works.array.isEmpty {
+            page.rows = [Deed("Compare its speeds on this disc") {
+                self.forgetJob()
+                self.show(.tune)
+            }]
+        }
         return page
     }
 

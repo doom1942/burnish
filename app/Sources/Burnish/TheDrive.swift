@@ -102,6 +102,28 @@ extension AppModel {
                saying: "Finding out what the hidden switches do", for: .switches)
     }
 
+    // MARK: slower than it says
+
+    /// Whether the disc in the drive will do for asking it for less than it lists, and nobody has yet with one like that.
+    var canAskForLess: Bool {
+        let about = plan.disc?.slower ?? JSON(nil)
+        return running == nil && about.exists && !about.problem.exists && !about.known.bool
+    }
+
+    var isAskingForLess: Bool { running == .drive && job == .slower }
+
+    func askForLess() {
+        guard canAskForLess else { return }
+        guard plan.disc?.slower.erases.bool ?? false else { return askForLess(erasing: false) }
+        if mayReplace("Erase this DVD-RW to find out?", button: "Erase and Find Out") { askForLess(erasing: true) }
+    }
+
+    /// Asks it for one speed after the other that is slower than those on its list, with the laser on low.
+    func askForLess(erasing: Bool) {
+        launch(.drive, ["slower", driveID, "--unmount"] + (erasing ? ["--erase"] : []), saying: "Asking the drive for slower speeds",
+               for: .slower)
+    }
+
     // MARK: settings that it keeps
 
     func change(_ setting: String, to value: String) {
@@ -311,14 +333,14 @@ private struct KnownSoFar: View {
     }
 
     private func row(_ step: JSON) -> some View {
-        let isDone = step.done.bool
+        let isDone = step.done.bool, key = step.key.string ?? ""
         return HStack(alignment: .firstTextBaseline, spacing: 11) {
             Image(systemName: isDone ? "checkmark.circle.fill" : "circle").foregroundColor(isDone ? Ink.good : .secondary)
                 .accessibilityLabel(isDone ? "Known" : "Not known yet")
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title.string ?? "").fontWeight(.medium)
                 Text(step.text.string ?? "").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if !isDone { action(step.key.string ?? "").padding(.top, 3) }
+                if key == "slower" { slower } else if !isDone { action(key).padding(.top, 3) }
             }
         }
         .textSelection(.enabled)
@@ -341,6 +363,32 @@ private struct KnownSoFar: View {
             .disabled(model.running != nil)
         }
     }
+
+    /// How far asking for less than the drive lists is, or a button for it if the disc in the drive will do.
+    @ViewBuilder private var slower: some View {
+        let shown = model.results[.drive] ?? Results()
+        if model.isAskingForLess {
+            HStack(spacing: 12) {
+                ProgressView(value: min(max(shown.share, 0), 1)).frame(maxWidth: 120)
+                Text(model.stopping ? "Stopping" : wentAt(shown)).foregroundStyle(.secondary)
+            }
+            .padding(.top, 3)
+        } else {
+            if model.job == .slower, let problem = shown.problem { Text(problem.sentence).foregroundColor(Ink.bad) }
+            if model.canAskForLess {
+                let erases = model.plan.disc?.slower.erases.bool ?? false
+                Button(erases ? "Erase the disc and find out…" : "Find out with this disc") { model.askForLess() }.padding(.top, 3)
+            }
+        }
+    }
+
+    private func wentAt(_ shown: Results) -> String {
+        if shown.stage == "erase" { return "Erasing the disc first" }
+        guard let last = shown.asked.last, let asked = last.asked_x.double, let real = last.real_x.double else {
+            return "With the laser on low"
+        }
+        return "Asked for \(asked.short)x, it went at \(((real * 10).rounded() / 10).short)x"
+    }
 }
 
 /// The burn switches of the drive, with what each of them does, and when to have it on.
@@ -349,7 +397,8 @@ private struct BurnSwitches: View {
     let items: [JSON]
 
     var body: some View {
-        let shown = model.results[.drive] ?? Results()
+        let last = model.results[.drive] ?? Results()
+        let shown = model.job == .slower || last.record.test.string == "slower" ? Results() : last      // that is not about them
         Part(title: "For burning", text: "What you choose here goes for every disc. The drive forgets it when it loses power, so "
              + "Burnish sets it before each burn, and puts it back afterwards.") {
             VStack(alignment: .leading, spacing: 16) {
@@ -363,7 +412,7 @@ private struct BurnSwitches: View {
     @ViewBuilder private func finding(_ shown: Results) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if !shown.tries.isEmpty { TriesPlot(tries: shown.tries, names: model.switchNames) }
-            if model.running == .drive {
+            if model.running == .drive, !model.isAskingForLess {
                 HStack(spacing: 12) {
                     ProgressView(value: min(max(shown.share, 0), 1)).frame(maxWidth: 260)
                     Text(model.stopping ? "Stopping" : "Try \(shown.tries.count + 1), nothing is burned").foregroundStyle(.secondary)

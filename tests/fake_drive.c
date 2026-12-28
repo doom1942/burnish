@@ -57,7 +57,7 @@
  * kind, and only for the program that opened the drive. Otherwise it is the kind of all later ones,
  * as in FAKE_DISC. Which one is in the drive is then kept in a file ending in .number.
  * FAKE_LASER makes the errors on a burned disc depend on how it was burned: at 6x they climb
- * towards the edge, at 2x there are more everywhere, and 4x is best. Set to a, burn switch A
+ * towards the edge, at 2x there are more everywhere, at 1x even more, and 4x is best. Set to a, burn switch A
  * also halves them. Set to turns, 6x is much better than 4x up to halfway and worse after that.
  * Set to cold, there are more if the disc stood still for a while before the burn, and the drive
  * has not done anything since. Set to own, there are fewer if a Plextor uses its own strategies.
@@ -66,15 +66,19 @@
  * FAKE_SIGNS says what burn switches A, B and C do, with a letter for each: h is HyperTuning, which takes the
  * laser longer to set, o is Online HyperTuning, which stops a burn now and then, and s is OverSpeed, which offers
  * a faster speed. Any other letter is a switch that does nothing. FAKE_LASER_PACE is like FAKE_PACE, only for that.
- * FAKE_CLOCK names a file. Then the drive only adds the seconds for its laser to those in there, and takes no time.
+ * FAKE_CLOCK names a file. Then the drive only adds the seconds for its laser and for burning to those in there, and
+ * takes no time over them.
  * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_KEPT names a file where a drive keeps its region, and a Plextor or a Pioneer its own settings.
  * FAKE_DEGREES is how warm it says that it is. Without it, it does not know that question, as is usual.
+ * FAKE_SLOWER makes it burn as slowly as it is asked to. Without it, it keeps to the speeds on its list.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
  * FAKE_PACE makes the drive take time, as a multiple of real speed: 1 is real
  * time, 60 is a minute of disc per second. Unset means instant.
+ * FAKE_LOW_PACE is the same for burns with the laser on low. At 1, they are as fast as the drive says that they are,
+ * however busy the computer is.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -204,10 +208,10 @@ static void take_time_at(const char *pace, double seconds) {
 
 static void take_time(double seconds) { take_time_at(getenv("FAKE_PACE"), seconds); }
 
-/* The time that setting the laser takes. A test that measures it has a clock for that, which this puts forward
- * instead, because a busy computer takes longer over everything. */
-static void take_time_for_laser(double seconds) {
-    const char *own = getenv("FAKE_LASER_PACE"), *clock = getenv("FAKE_CLOCK");
+/* The time that setting the laser or burning takes. A test that measures it has a clock for that, which this puts
+ * forward instead, because a busy computer takes longer over everything. */
+static void take_time_by_clock(const char *own, double seconds) {
+    const char *clock = getenv("FAKE_CLOCK");
     if (!clock) { take_time_at(own ? own : getenv("FAKE_PACE"), seconds); return; }
     double until_now = 0;
     FILE *f = fopen(clock, "rb");
@@ -222,6 +226,14 @@ static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+static void burn_on_low(double seconds) {
+    static double due;
+    const char *pace = getenv("FAKE_LOW_PACE");
+    if (!pace || getenv("FAKE_CLOCK")) { take_time_by_clock(NULL, seconds); return; }
+    double at = now();
+    due = (due < at - 0.5 ? at : due) + seconds / atof(pace);
+    if (due > at) usleep((useconds_t)((due - at) * 1e6));
 }
 static void keep_busy(int by_itself, double seconds) {
     const char *pace = getenv("FAKE_PACE");
@@ -267,7 +279,7 @@ static int laser_errors(uint32_t at, uint32_t noise, uint32_t *first, uint32_t *
     if (how == EOF || !how) return 0;
     double across = (double)at / disc_room(), errors = 9 + 6 * across;
     if ((how & 15) == 6) errors *= !laser_is("turns") ? 0.9 + 3 * across * across : across < 0.5 ? 0.4 : 1.8;
-    if ((how & 15) == 2) errors *= 1.8;
+    if ((how & 15) <= 2) errors *= (how & 15) == 2 ? 1.8 : 2.6;
     if (how & 16 && laser_is("a")) errors *= 0.5;
     if (how & 32 && laser_is("cold")) errors *= 1.7;
     if (how & 64 && laser_is("own")) errors *= 0.5;
@@ -339,7 +351,8 @@ static int does(char what) {    /* whether a switch that does this is on */
     return at && drive_switches >> (at - signs + 1) & 1;
 }
 static void set_write_speed(uint32_t kbps) {
-    write_kbps = kbps >= 11080 && does('s') ? 11080 : kbps >= 8310 ? 8310 : kbps >= 5540 ? 5540 : 2770;
+    write_kbps = kbps >= 11080 && does('s') ? 11080 : kbps >= 8310 ? 8310 : kbps >= 5540 ? 5540
+               : kbps < 2770 && getenv("FAKE_SLOWER") ? kbps : 2770;
 }
 static size_t mode_page(uint8_t *r, int page, int changeable) {
     if (page == 0x3F) {                         /* all of them, unless it only has them one by one */
@@ -469,13 +482,15 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (getenv("FAKE_SIGNS")) {
             static int again;                             /* and never quite as long as the last time */
             double seconds = (does('h') ? 31 : 12) + 0.3 * (again++ * 7 % 5 - 2);
-            take_time_for_laser(seconds);
+            take_time_by_clock(getenv("FAKE_LASER_PACE"), seconds);
         }
         return 0;
     case 0x35:                                            /* flush. Written in one go, that also finishes the disc */
         if (!plus_r && profile() != 0x1A && burn.reserved && burn.next >= burn.reserved) {
+            double least = disc_is("cd") ? 0 : 0.233 * disc_room();         /* a DVD is always closed 35 mm out */
+            double more = least > burn.reserved ? (least - burn.reserved) * 2.048 / write_kbps : 0;
             finish_disc();
-            keep_busy(c[1] & 2, 11);
+            keep_busy(c[1] & 2, 11 + more);
         }
         if (burn.next && (in_steps() || (plus_r && fault("gaps")))) burn.next += burn.next % 32 ? 0 : 16;
         return 0;
@@ -517,7 +532,9 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (fault("breaks") && lba >= disc_room() / 4) return check_condition(sense, 3, 0x0C, 0);
         if (lba == 0) take_time(20);                      /* it works out how to set the laser */
         if (does('o') && lba && lba % 1024 == 0) { stops++; take_time(2); }     /* and looks at what it has burned */
-        take_time(count * 2.048 / (write_kbps * (0.6 + 0.4 * lba / disc_room())));
+        double speed = write_kbps * (write_kbps <= 2770 ? 1 : 0.6 + 0.4 * lba / disc_room());
+        if (pretend) burn_on_low(count * 2.048 / speed);
+        else take_time_by_clock(NULL, count * 2.048 / speed);
         burn.next = lba + count;
         if (pretend) cold = 0;
         if (pretend || lba < 0) return 0;                 /* before the start is the gap */

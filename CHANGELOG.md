@@ -3,6 +3,29 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.14.0 (28 December 2026)
+
+**Did that come out any better? Every scan now tells you how the disc was burned, and whether it has fewer errors than the last
+one. And if your drive won't burn slowly enough for you, Burnish asks it nicely.**
+
+- **Better or worse?** Each scan is put next to another one of the same kind of disc: the last one, or any that you pick. You see
+  both in the graphs, and Burnish tells you which has fewer errors. If both go bad at the same place, it says where, because then
+  it's the disc and not the burn. [How to read it](docs/results.md#is-it-better-than-the-last-one)
+- **How was it burned?** The scan says at what speed, with which settings of the drive on, and whether a DVD-RW had been erased
+  quickly or in full. That works for discs you've burned with earlier versions, too.
+- **Two scans at different speeds?** Reading faster changes the counts all by itself. Burnish says so, and then only believes in
+  big differences. Leave the scan speed on Recommended, and you don't have to think about it.
+- **A scan you start yourself counts too.** Auto learns from it, just as from the one after a burn.
+- **Slower than it says.** Say 3x is the slowest speed that your drive offers for a DVD-RW. Burnish can now ask it for 2x, and then
+  for 1x, with the laser on low, so nothing gets burned. If the drive plays along, you can choose that speed from then on. It takes
+  about five minutes, and it's part of getting to know your drive and a button under **Your drive**. I can't promise that any drive
+  does it, and slower isn't always better. [Why](docs/tuning.md#slower-than-it-says)
+- **Why does a scan at 2x go up to 3x?** Drives turn the disc at a steady rate, so they get faster towards the edge. The scan says
+  that now, next to its speed.
+- **Fixed: erasing a disc after a test run.** A drive keeps its laser on low after a test run, until somebody tells it otherwise.
+  Until then it could say that it had erased a disc, and not have done it.
+- On the command line, there's `slower`, and `compare` takes a single scan and puts it next to the last one.
+
 ## 0.13.0 (27 December 2026)
 
 **Sign in with GitHub, and your first disc of a kind starts from what others have found. You don't have to take their word for

@@ -16,6 +16,7 @@ enum Ink {
     static let second = Color(hex: 0xE76624)
     static let speed = Color(hex: 0x00A888)
     static let jitter = Color(hex: 0xC03A94)
+    static let other = Color(hex: 0xF2EFFB)     // another scan, over any of these
     // The disc map, in the order of the tool's classes: three grades, poor, unreadable
     static let rings = [Color(hex: 0x41376F), Color(hex: 0x7A68CF), Color(hex: 0xC9BFFA), Color(hex: 0xEB6263), Color(hex: 0xEFEFEF)]
     static let good = Color(hex: 0x0C8F75)

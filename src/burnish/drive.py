@@ -223,6 +223,7 @@ class Session:
     """
 
     before_closing = None       # called with the session, such as to leave a test mode
+    drive_name = None           # what Burnish keeps things about the drive under
 
     def __init__(self, selector, shared=False):
         self.shared = shared
@@ -343,7 +344,9 @@ def open_drive(drive, unmount, say=lambda text: None):
         for point in release_from_macos(drive, unmount):
             say(f"Unmounted {point}. The disc stays in.")
         try:
-            return Session(drive.selector)
+            session = Session(drive.selector)
+            session.drive_name = drive.name
+            return session
         except InUse as e:
             if time.monotonic() > deadline:
                 raise InUse("the drive is in use. macOS may still be looking at the disc, or another program has the "

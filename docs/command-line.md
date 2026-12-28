@@ -98,11 +98,15 @@ burnish settings                                  # who made it, what it can do,
 burnish settings --identify                       # which hidden switch is HyperTuning? Takes a blank DVD+R
 burnish settings --blinks a                       # its light blinks twice in a row with switch A on
 burnish settings --set powerec=off                # change one that a Plextor or a Pioneer keeps
+burnish slower --erase                            # does it burn a DVD-RW slower than it says?
 burnish region                                    # which DVDs it plays
 burnish check --unmount                           # what works with it
 ```
 
 `--identify` takes about five minutes, and the disc is still blank afterwards. [How it works](tuning.md#which-is-which).
+
+`slower` takes about five as well, and doesn't burn anything either. `--erase` is only for a DVD-RW that has something on it.
+[What it's good for](tuning.md#slower-than-it-says).
 
 `region --set 2 --yes` changes the DVD region. **A drive lets you do that five times, ever.** After the fifth, it stays
 the way it is, and nothing brings that back. Some drives only do it with a DVD from that region in them.
@@ -200,10 +204,14 @@ the drive hangs, unplug it and plug it in again.
 ## Saved results
 
 ```sh
-burnish compare first.json second.json     # up to four scans on one graph
+burnish compare new.json                   # did it come out better than the last one of its kind?
+burnish compare new.json old.json          # or than this one? Up to four scans on one graph
 burnish show scan.json                     # a summary
 burnish report scan.json                   # draw the web page again
 ```
+
+`compare` says [which one has fewer errors](results.md#is-it-better-than-the-last-one) and saves a page with the graphs.
+`--no-page` leaves out the page.
 
 ## For scripts
 

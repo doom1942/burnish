@@ -91,7 +91,7 @@ extension AppModel {
                saying: "Burnish gets to know the drive", for: .setUp)
     }
 
-    private func mayReplace(_ question: String, button: String) -> Bool {
+    func mayReplace(_ question: String, button: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = question
         alert.informativeText = plan.target.exists ? "Everything on the disc will be lost."

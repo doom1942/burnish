@@ -42,9 +42,9 @@ python3 tests/inbox.py 8425 build/tour/sent &
 inbox=$!
 curl --silent --retry 50 --retry-delay 1 --retry-connrefused --max-time 60 --output /dev/null http://127.0.0.1:8425/user
 
-# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
-# have shared comes from a file
-MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
+# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. It also burns
+# slower than it says. What others have shared comes from a file
+MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed FAKE_SLOWER=1 FAKE_LOW_PACE=1 \
     FAKE_DISC_FILE=$root/build/tour/disc FAKE_KEPT=$root/build/tour/kept BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
     BURNISH_DATABASE=file://$root/tests/replies/database.json BURNISH_GITHUB=http://127.0.0.1:8425 \
     BURNISH_KEYCHAIN=$root/build/tour/keychain "$app/Contents/MacOS/Burnish"
@@ -75,7 +75,7 @@ film="build/tour-disc/Holiday film.iso"
 for n in 1 2 3 4; do head -c 155000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
 hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
 MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns,smart \
-    FAKE_SIGNS=hos FAKE_LASER_PACE=5 FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
+    FAKE_SIGNS=hos FAKE_LASER_PACE=5 FAKE_LOW_PACE=1 FAKE_DISC_FILE=$root/build/tour-disc/disc BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
     BURNISH_TOUR_IMAGE="$root/$film" BURNISH_DATABASE=file://$root/tests/replies/database.json "$app/Contents/MacOS/Burnish"
 for n in 2 3; do head -c "$(stat -f %z "$film")" "build/tour-disc/disc.$n" | cmp - "$film"; done
 rm -rf build/tour-disc/disc* build/tour-disc/files "$film"

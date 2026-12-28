@@ -303,6 +303,22 @@ class TestBurning(WithDisc):
         self.assertIn("a simulation needs a blank disc", self.burn("--simulate", "--erase")[2])
         self.assertEqual(self.on_disc(), before)
 
+    def test_nobody_goes_on_pretending(self):
+        """A drive keeps its laser on low until it hears otherwise, and would then only seem to erase a disc."""
+        def is_erased():
+            self.fill()
+            writer.erase(session)
+            return not os.path.exists(self.disc)
+        self.put_in("dvd")
+        session, disc = self.open()
+        writer.run(session, disc, 1024, lambda _sector, count: bytes(count * 2048), 2770, writer.Way(simulate=True))
+        r = session.do(mmc.mode_sense(mmc.WRITE_PARAMETERS), "reading that", alloc=252)
+        self.assertFalse(mmc.parse_mode_page(r.data)[1][0] & mmc.TEST_WRITE)
+        self.assertTrue(is_erased())
+        cdb, data = mmc.write_parameters(simulate=True)         # as another program may have left it
+        session.do(cdb, "pretending", direction="out", data=data)
+        self.assertTrue(is_erased())
+
     def test_a_burn_that_breaks_off(self):
         with open(self.image, "ab") as f:
             f.write(bytes(3_000_000))
@@ -397,7 +413,7 @@ class TestBurning(WithDisc):
         self.assertEqual(self.burn("--after", "none", "--speed", "2")[0], 0)
         took = time.monotonic() - began
         stats, rows = self.saved(".json")["burn"], self.saved(".csv")
-        self.assertGreater(stats["ready_s"], 2)                 # it takes 20 s to set the laser, at ten times the pace
+        self.assertGreaterEqual(stats["ready_s"], 2)            # it takes 20 s to set the laser, at ten times the pace
         self.assertGreater(stats["average"]["mb_s"], 0.9 * 23 / (took - 2))         # and that does not count
         self.assertLess(stats["average"]["x"], 20)
         self.assertEqual(stats["lowest_buffer_pct"], 94)
@@ -423,9 +439,11 @@ class TestBurning(WithDisc):
         self.assertIn("no disc", self.burn()[2])
 
     def test_macos_may_need_a_moment(self):
-        said, tries = [], [drive.InUse("in use"), drive.InUse("in use"), "a session"]
+        said, session = [], mock.Mock()
+        tries = [drive.InUse("in use"), drive.InUse("in use"), session]
         with mock.patch.object(drive, "Session", side_effect=tries), mock.patch.object(drive.time, "sleep"):
-            self.assertEqual(drive.open_drive(drive.pick_drive(None), False, said.append), "a session")
+            self.assertIs(drive.open_drive(drive.pick_drive(None), False, said.append), session)
+        self.assertEqual(session.drive_name, "ASUS SDRW-08D2S-U FAKE")
         self.assertEqual(said, ["Waiting for macOS to let go of the disc"])
 
     def test_events(self):

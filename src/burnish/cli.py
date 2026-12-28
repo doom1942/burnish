@@ -129,9 +129,12 @@ def build_parser():
     c = command("spin", pitglyph.cmd_spin, "spin-up and spin-down time")
     c.add_argument("--json", action="store_true")
 
-    c = command("compare", pitglyph.cmd_compare, "overlay two to four saved quality scans", device=False, saves=True)
-    c.add_argument("scans", nargs="+", help="saved .json, .csv or .html files")
+    c = command("compare", pitglyph.cmd_compare, "lay up to four saved quality scans over each other, and say whether "
+                "the last one is any better", device=False, saves=True)
+    c.add_argument("scans", nargs="+", help="saved .json, .csv or .html files. With only one, it is compared with the "
+                   "last one before it of that kind of disc")
     c.add_argument("--out", help="where to write the page")
+    c.add_argument("--no-page", action="store_true", help="only say whether it is better")
     c = command("show", pitglyph.cmd_show, "summarise a saved result", device=False)
     c.add_argument("result")
     c = command("report", pitglyph.cmd_report, "rebuild the page of a saved result", device=False)
@@ -252,6 +255,10 @@ def build_parser():
     c.add_argument("--untested", action="store_true", help="even if no saved scan shows that this drive counts errors")
     c.add_argument("--out-dir", help="where to save the result (default: with those of the app, where burns look)")
     c.add_argument("--yes", action="store_true", help="required: this uses up the disc")
+    c = command("slower", pitforge.cmd_slower,
+                "find out whether the drive burns a DVD-RW slower than it says, with the laser on low")
+    c.add_argument("--erase", action="store_true", help="erase the DVD-RW first if there is something on it")
+
     c = command("warmth", pitforge.cmd_warmth,
                 "find out whether this drive burns better once it is warm (DVD-RW, DVD+RW, about 3 hours)")
     c.add_argument("--rest", type=float, default=warmth.REST, metavar="N",

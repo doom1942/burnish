@@ -59,6 +59,11 @@ def offered_speeds(disc):
     return sorted(speeds.items(), reverse=True)
 
 
+def listed_speeds(disc):
+    """The same without those that the drive does not list, but goes along with (slower.py)."""
+    return [s for s in offered_speeds(disc) if s[0] not in disc.get("unlisted_x", ())]
+
+
 def target(disc):
     """What can be burned on a disc, going by what info.gather() found. "problem" is why
     nothing can, or None."""
@@ -110,9 +115,21 @@ def settle(session, what, limit, on_wait=None):
         time.sleep(0.25)
 
 
+def for_real(session):
+    """Turn the laser back up. After a simulated burn, a drive keeps it on low until somebody says otherwise. Erasing a
+    disc does nothing then, although the drive says that it worked."""
+    r = session.insist(mmc.mode_sense(mmc.WRITE_PARAMETERS), alloc=252)
+    with contextlib.suppress(ValueError, IndexError):
+        number, page = mmc.parse_mode_page(r.data) if r.ok else (0, b"")
+        if number == mmc.WRITE_PARAMETERS and page[0] & mmc.TEST_WRITE:
+            cdb, data = mmc.mode_select(number, bytes([page[0] & ~mmc.TEST_WRITE]) + page[1:])
+            session.insist(cdb, direction="out", data=data)
+
+
 def erase(session, whole=False, say=lambda text: None, on_wait=None):
     """Erase a CD-RW or DVD-RW. Quickly takes about a minute. Not every drive can."""
     session.wait_ready()
+    for_real(session)
     r = session.insist(mmc.blank(whole), direction="none", timeout_ms=120000)
     if not r.ok and r.sense_key == 0x05 and not whole:
         say("This drive will not erase this disc quickly, so it erases all of it. That takes as long as filling it.")
@@ -419,6 +436,9 @@ def run(session, disc, sectors, source, kbps, way=Way(), stage=lambda name: None
     if burn.stopped and began is None:          # what it has taken can still go onto the disc
         with contextlib.suppress(DriveError, KeyboardInterrupt):
             writer.flush(limit=120)
+    if way.simulate:
+        with contextlib.suppress(DriveError):
+            for_real(session)
     return burn
 
 
