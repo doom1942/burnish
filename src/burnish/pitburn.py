@@ -25,7 +25,9 @@ from . import (
     pitdrive,
     report,
     signs,
+    slower,
     switches,
+    versus,
     warmth,
     writer,
 )
@@ -86,7 +88,7 @@ def disc_to_write(session):
     details = info.gather(session)
     if not details["disc"]:
         raise DriveError(details["state"])
-    return details["disc"]
+    return slower.add(session.drive_name, details["disc"]) if session.drive_name else details["disc"]
 
 
 # --------------------------------------------------------------------------
@@ -364,12 +366,12 @@ def _say_plan(args, out, drive, session, what):
 
 def _burn_and_check(args, out, drive, session, what, copy):
     """One disc, and everything that has to happen with it."""
-    record, sectors, save, learn_from = _burn(args, out, drive, session, what, copy)
+    record, sectors, save, learn_from, base = _burn(args, out, drive, session, what, copy)
     if record["stopped"]:
         return 2
     if args.simulate or (args.after == "none" and not args.compare):
         return 0
-    return _afterwards(args, out, drive, session, record, what, sectors, save, learn_from)
+    return _afterwards(args, out, drive, session, record, what, sectors, save, learn_from, base)
 
 
 def _ask_for(out, session, what, again, problem, **about):
@@ -526,7 +528,7 @@ def _burn(args, out, drive, session, what, copy):
     out.hint(f"Image: {about['name']}\nCtrl-C stops, but then the disc cannot be read.")
     record = new_record("burn", drive.name, disc, sectors, simulated=args.simulate, erased=target["erases_first"],
                         image={k: about[k] for k in ("name", "size", "label")},
-                        settings=_settings(args, way, target, bits))
+                        settings=_settings(args, way, target, bits), switches=switches.keys(bits))
     if args.warmed:
         record["warm_up"] = args.warmed
     if args.copies > 1:
@@ -560,6 +562,11 @@ def _burn(args, out, drive, session, what, copy):
     out.saving = True
     stats = writer.stats_of(result, disc["kind"])
     record["disc"]["blocks"] = result.written
+    if disc.get("room"):
+        record["room"] = disc["room"]
+    was = versus.state_of(disc, target["erases_first"])
+    if was:
+        record["was"] = was
     record.update(burn=stats, pauses=result.pauses[:200], stopped=result.stopped,
                   speed={"requested_x": parts[0][2], "offered_x": [x for x, _kbps in writer.offered_speeds(disc)],
                          "text": _write_speed_text(parts, stats)})
@@ -592,7 +599,7 @@ def _burn(args, out, drive, session, what, copy):
         if plan:
             record["auto"].update(verdict=auto.verdict(record, plan.before),
                                   lesson=auto.lesson([*plan.before, record], disc["room"]))
-    return record, sectors, save, learn_from
+    return record, sectors, save, learn_from, base
 
 
 def _write(args, out, drive, session, what, disc, sectors, parts, way, plan):
@@ -688,7 +695,7 @@ def _burn_summary(record):
     return text + "."
 
 
-def _afterwards(args, out, drive, session, record, what, sectors, save, learn_from):
+def _afterwards(args, out, drive, session, record, what, sectors, save, learn_from, base):
     """Compare and scan the new disc, as far as the burn asked for it."""
     def remember(test, title, reason, **files):
         record.setdefault("after", []).append({"test": test, "title": title, "reason": reason, **files})
@@ -722,7 +729,8 @@ def _afterwards(args, out, drive, session, record, what, sectors, save, learn_fr
         return code                                 # Auto counts the errors in any case, to learn from what went wrong
     out.event("next", test="quality")
     out.hint("\nScanning the new disc")
-    if run_quality(options, out, drive, session, disc, note) == 2:
+    burned = versus.said(versus.about(record, base + ".json"))
+    if run_quality(options, out, drive, session, disc, note, burned=burned) == 2:
         remember("quality", "Not scanned", "This drive does not report error counts.")
         if not args.compare:
             out.say("So the disc is compared with what was burned instead.")

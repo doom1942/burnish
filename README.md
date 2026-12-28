@@ -80,7 +80,8 @@ If you know ImgBurn, DiscSpeed or KProbe, you'll find your way around:
 - **PitBurn** burns, copies, compares and erases discs, and makes images. You can set the speed, book
   type, layer break, number of copies and the rest by hand.
 - **PitGlyph** tests them. PI errors and failures, C1 and C2, jitter on the few drives that measure it,
-  read speed, seek times, a surface scan, and a look at single sectors.
+  read speed, seek times, a surface scan, and a look at single sectors. It puts each scan next to the
+  last one of that kind and tells you which disc came out better.
 - **PitForge** tunes. Test burns that compare speeds on one disc, a warm-up test, and write strategies
   if you own one of the three Plextors that make their own.
 - **Your drive** has every setting it will own up to, its DVD region, and a check of what works.

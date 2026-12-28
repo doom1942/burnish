@@ -10,11 +10,11 @@
 
 import argparse
 
-from . import auto, burn, forge, learn, mmc, signs, switches, trials, warmth, writer
+from . import auto, burn, forge, learn, mmc, signs, slower, switches, trials, warmth, writer
 from .drive import DriveError
 from .output import disc_line, take
 from .pitburn import cmd_burn, confirm, disc_to_write, erase, names_a_drive
-from .pitforge import burn_once, try_switches, tune
+from .pitforge import ask_for_less_first, burn_once, try_switches, tune
 
 
 def cmd_auto(args, out):
@@ -54,12 +54,18 @@ def _set_up(args, out, drive, session, disc):
     with theirs.put_back():
         if theirs.now:
             theirs.set(0)           # some other program may have left them on
-        return _find_out(args, out, drive, session, disc, cold, auto.set_up_steps(disc, cold, theirs.available))
+        return _find_out(args, out, drive, session, disc, cold, auto.set_up_steps(
+            disc, cold, theirs.available, slower.is_open(drive.name, disc)))
+
+
+def _announce(out, disc, todo):
+    out.event("plan", steps=[{"key": key, "minutes": minutes} for key, minutes in todo], number=None, before=[],
+              speeds=[x for x, _kbps in writer.offered_speeds(disc)[:forge.MOST_SPEEDS]],
+              text="Burnish finds out how this drive burns best. The disc is empty again afterwards.")
 
 
 def _find_out(args, out, drive, session, disc, cold, todo):
-    out.event("plan", steps=[{"key": key, "minutes": minutes} for key, minutes in todo], number=None, before=[],
-              text="Burnish finds out how this drive burns best. The disc is empty again afterwards.")
+    _announce(out, disc, todo)
     out.say(f"Finding out how this drive burns best. That takes about {round(sum(m for _k, m in todo))} minutes, and "
             "nobody has to be there. The disc is empty again afterwards.")
     if not cold:
@@ -87,6 +93,12 @@ def _find_out(args, out, drive, session, disc, cold, todo):
         out.event("step", key="trials")
         out.say("Now the same again with the switches of the drive on, in different combinations")
         tried, on, disc = try_switches(out, drive, session, disc, made["warm"], size)
+    if any(step == "slower" for step, _minutes in todo):
+        out.event("step", key="slower")
+        disc = ask_for_less_first(out, drive, session, disc)
+        if disc.get("unlisted_x"):              # those are tried as well then, which takes longer
+            now = dict(auto.set_up_steps(disc))
+            _announce(out, disc, [(step, now[step] if step in ("test", "count") else m) for step, m in todo])
     if forge.needs_erasing(disc):
         out.event("step", key="erase")
         out.say("Erasing all of the disc. That takes about as long as filling it.")

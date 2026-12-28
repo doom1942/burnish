@@ -9,8 +9,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -48,9 +50,11 @@ class TestSigningIn(WithDisc):
 
     def test_asking_less_often(self):
         self.there.steps, self.there.pause = ["slow_down", "slow_down"], 1
-        with mock.patch.object(github.time, "sleep") as sleep:
+        waited = []
+        clock = SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=waited.append)
+        with mock.patch.object(github, "time", clock):      # only there, because waiting for curl can take a nap too
             self.sign_in()
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 6, 11])
+        self.assertEqual(waited, [1, 6, 11])
 
     def test_when_it_does_not_work(self):
         for step, said in (("access_denied", "pressed Cancel"), ("expired_token", "run out"),
@@ -95,7 +99,12 @@ class TestSigningIn(WithDisc):
     def test_a_key_that_was_taken_back(self):
         self.sign_in()
         self.there.given = 5                    # GitHub does not take the first one any more, nor the one after it
-        with self.assertRaises(github.SignedOut):
+        for steps in ([], ["bad_refresh_token"]):
+            self.there.steps = steps
+            with self.assertRaisesRegex(github.SignedOut, "has run out. Sign in again"):
+                github.comment(36, "a")
+        self.there.steps = ["temporarily_unavailable"]                              # that says nothing about the key
+        with self.assertRaisesRegex(DriveError, "Try again later"):
             github.comment(36, "a")
         github.sign_out()
         with self.assertRaisesRegex(github.SignedOut, "nobody is signed in"):

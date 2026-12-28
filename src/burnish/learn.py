@@ -660,7 +660,7 @@ def saved(test, where):
     """The saved results of a test, oldest first. Their names start with what the program was
     called at the time."""
     paths = glob.glob(os.path.join(glob.escape(where), f"*-{test}-*.json"))
-    return sorted(paths, key=lambda path: os.path.basename(path).partition(f"-{test}-")[2])
+    return sorted(paths, key=lambda path: os.path.basename(path).partition(f"-{test}-")[2].removesuffix(".json"))
 
 
 def all_tests(where=None):

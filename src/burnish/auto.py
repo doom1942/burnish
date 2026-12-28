@@ -34,7 +34,7 @@ import random
 import re
 import time
 
-from . import careful, crowd, forge, learn, mmc, signs, switches, trials, warmth, writer
+from . import careful, crowd, forge, learn, mmc, signs, slower, switches, trials, warmth, writer
 from .drive import DriveError
 
 MB = 512                        # sectors
@@ -131,7 +131,10 @@ class Choice:
         self.tests, self.room, self.counts = list(tests)[-MOST:], disc.get("room") or 0, counts
         self.others = others or Others()
         broke = learn.broke_down(tests)
-        offered = writer.offered_speeds(disc)[:forge.MOST_SPEEDS]
+        tested, extra = {w["x"] for t in self.tests for w in t["ways"]}, set(disc.get("unlisted_x", ()))
+        # One that the drive does not even list has to have been good in a test burn first
+        offered = [s for s in writer.offered_speeds(disc) if s[0] not in extra - tested - set(self.others.curves)]
+        offered = offered[:forge.MOST_SPEEDS]
         self.speeds = [s for s in offered if s[0] not in broke] or offered[-1:]
         if not self.tests and self.others.are_enough:           # a speed that nobody has used can wait for the next one
             self.speeds = [s for s in self.speeds if s[0] in self.others.curves] or self.speeds
@@ -606,8 +609,9 @@ def minutes_to_try(disc, available):
         TO_TELL_APART
 
 
-def set_up_steps(disc, cold=True, available=0):
-    """What setting a drive up consists of, as [(what, minutes)]. `available` are the switches that it has."""
+def set_up_steps(disc, cold=True, available=0, asks=False):
+    """What setting a drive up consists of, as [(what, minutes)]. `available` are the switches that it has, and `asks`
+    is whether to find out if it burns slower than it says."""
     speeds, room = writer.offered_speeds(disc)[:forge.MOST_SPEEDS], disc.get("room") or USUAL_ROOM
     x, once = speeds[0][0] if speeds else 4, minutes_for_one(disc)
     burned, counted = 25.0, 5.0
@@ -619,7 +623,8 @@ def set_up_steps(disc, cold=True, available=0):
     todo = [*([("cold", once)] if cold else []), ("warm", once), *([("trials", round(more, 1))] if more else [])]
     if disc["profile"] not in writer.ERASABLE:
         return [*todo, ("test", burned), ("count", counted)]
-    return [*todo, ("erase", round(room / forge.KIND.sectors_1x / min(x, 4) / 60 * 1.05 + 1, 1)), ("test", burned),
+    return [*todo, *([("slower", slower.minutes(disc) + 1)] if asks else []),
+            ("erase", round(room / forge.KIND.sectors_1x / min(x, 4) / 60 * 1.05 + 1, 1)), ("test", burned),
             ("count", counted), ("clear", 1.0)]
 
 
@@ -632,7 +637,7 @@ def cost_of_a_cold_start(cold, warm):
     helps = more > math.exp(margin)
     text = (f"Right after it was started, this drive left {learn.percent(more)} than once it was warm. So from now on "
             "it is warmed up before a burn." if helps else
-            "This drive burns as well from a cold start as when it is warm, so there is no need to warm it up.")
+            "This drive burns as well from a cold start as when it is warm, so Burnish does not warm it up.")
     return {"cold": cold, "warm": warm, "ratio": round(more, 3), "helps": helps, "minutes": warmth.MINUTES,
             "text": text}
 
@@ -653,11 +658,11 @@ def outlook(drive_name, disc, available=0):
              "will_tell_apart": signs.to_find_out(drive_name, disc, available)}
     if writer.target(disc)["problem"]:
         return about
-    speeds, room = writer.offered_speeds(disc), disc.get("room") or USUAL_ROOM
+    speeds, room = writer.listed_speeds(disc), disc.get("room") or USUAL_ROOM
     about.update(does="burn", warm_up=warming(drive_name),
                  full=minutes_for(disc["kind"], room, speeds[(len(speeds) - 1) // 2][0] if speeds else None))
     if set_up_problem(disc) is None:
-        todo = set_up_steps(disc, is_cold(drive_name), available)
+        todo = set_up_steps(disc, is_cold(drive_name), available, slower.is_open(drive_name, disc))
         about.update(does="set up", minutes=round(sum(m for _k, m in todo)), known=bool(before),
                      steps=[{"key": key, "minutes": minutes} for key, minutes in todo])
     return about

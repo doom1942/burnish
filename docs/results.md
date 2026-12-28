@@ -47,6 +47,39 @@ An ECC block is 32 KB on a DVD. A cluster is 64 KB on a Blu-ray disc.
 The drive does the counting, so the numbers say something about the drive as well, and they change with the read
 speed. **Compare discs in the same drive at the same speed**, and treat a grade as a hint.
 
+**Read speed** climbs from the hub to the edge, even if you've asked for one speed. Most drives turn the disc at a
+steady rate, and further out more of it goes past the laser with every turn. If I ask mine for 2x, it starts at 1.4x
+and ends up at 3.1x. That's fine, as long as you ask for the same speed every time. **Recommended** is 4x for a DVD.
+
+### How it was burned
+
+If Burnish burned the disc, the scan says how: at what speed, with which settings of the drive on, and for a DVD-RW
+whether it had been erased quickly or in full. It works that out from the kind of disc and how much is on it. If two of
+your discs look the same to it, it doesn't guess.
+
+If you start such a scan yourself at the recommended speed, Auto learns from it too, just as from the one after a burn.
+
+### Is it better than the last one?
+
+Each scan is put next to another one of the same kind of disc. That's the last one from another burn, unless you pick a
+different one. Its line is in both graphs, and Burnish tells you which of the two has fewer errors:
+
+| | |
+|---|---|
+| **Better**, **Worse** | At least 15% fewer or more errors of one sort, and the other sort didn't go the other way |
+| **About the same** | Less than that. If you burn the same thing twice, you don't get the same disc twice |
+| **Better in one way, worse in another** | Say, fewer PI errors and more PI failures |
+
+If both discs get a lot worse from some place on, Burnish tells you where, and compares what comes before it and what
+comes after it on their own. That's usually the disc and not the burn. Another speed won't help, but putting less on it
+will.
+
+If one of the scans was read faster than the other, or in another drive, that changes the counts all by itself. Burnish
+says so, and only believes in a difference of 30%.
+
+It's still just one disc next to another one. If you want to know whether a setting helps,
+[let Burnish test it](tuning.md#do-they-help).
+
 ### Grades
 
 | | PI errors | PI failures | C1 | C2 | LDC | BIS |
