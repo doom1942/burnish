@@ -29,10 +29,13 @@ jobs:
           echo hello >build/tour/files/hello.txt
           defaults write -g AppleLocale en_GB
           defaults write -g AppleLanguages '("en-GB")'
-          MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=2298496 FAKE_DISC=dvd+r FAKE_DISC_FILE=$root/build/tour/blank BURNISH_TOUR=$root/build/tour \
+          python3 tests/inbox.py 8425 build/tour/sent &
+          inbox=$!
+          curl --silent --retry 50 --retry-delay 1 --retry-connrefused --max-time 60 --output /dev/null http://127.0.0.1:8425/user
+          BURNISH_GITHUB=http://127.0.0.1:8425 BURNISH_KEYCHAIN=$root/build/tour/keychain MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=2298496 FAKE_DISC=dvd+r FAKE_DISC_FILE=$root/build/tour/blank BURNISH_TOUR=$root/build/tour \
             BURNISH_TOUR_FILES=$root/build/tour/files BURNISH_TOUR_IMAGE=$root/build/tour/files/hello.txt \
             BURNISH_DATABASE=file://$root/tests/replies/database.json "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -20 || true
-          ls build/tour
+          kill $inbox; ls build/tour
       - if: always()
         run: |
           for f in build/tour/given*; do

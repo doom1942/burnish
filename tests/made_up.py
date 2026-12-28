@@ -27,7 +27,7 @@ def save(when, about, first, second, how, most=12, seed=1):
     begun = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.mktime(time.strptime(when, "%Y-%m-%dT%H:%M:%S")) - 1700))
     scan_file = os.path.join(where, f"burnish-quality-{stamp}")
     burn = {"format": 2, "test": "burn", "version": "0.14.0", "date": begun, "drive": DRIVE, "disc": about, "end": END, "simulated": False,
-            "stopped": None, "erased": how[2] == "quickly erased", "was": how[2], "speed": {"requested_x": how[0], "offered_x": [4.0, 3.0]},
+            "stopped": None, "summary": "Burned.", "erased": how[2] == "quickly erased", "was": how[2], "speed": {"requested_x": how[0], "offered_x": [4.0, 3.0]},
             "settings": how[1], "switches": [], "room": 2298496, "after": [{"test": "quality", "json": os.path.basename(scan_file) + ".json"}]}
     with open(os.path.join(where, "burnish-burn-" + begun.replace("-", "").replace(":", "").replace("T", "-") + ".json"), "w") as f:
         json.dump(burn, f)
