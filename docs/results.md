@@ -64,6 +64,8 @@ If you start such a scan yourself at the recommended speed, Auto learns from it 
 Each scan is put next to another one of the same kind of disc. That's the last one from another burn, unless you pick a
 different one. Its line is in both graphs, and Burnish tells you which of the two has fewer errors:
 
+![The Disc quality screen with a DVD-RW. A white line above the bars shows that the burn before it had more errors, up to 3.4 GB. Next to the graphs it says how the disc was burned, and that it is better](images/next-to-another.png)
+
 | | |
 |---|---|
 | **Better**, **Worse** | At least 15% fewer or more errors of one sort, and the other sort didn't go the other way |
