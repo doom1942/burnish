@@ -351,7 +351,8 @@ def ask_for_less(out, drive, session, disc, mb=0):
     record = new_record("slower", drive.name, disc, 0, **found, verdict=slower.verdict(found))
     out.say("{title}. {reason}".format(**record["verdict"]))
     out.event("slower", record=record)
-    writer.look_afresh(session)                         # a drive can take it for a burned one until then
+    with contextlib.suppress(DriveError):
+        slower.blank_again(session)
     disc = disc_to_write(session)
     if disc.get("disc_status") != "blank":
         out.say("The drive says that there is something on the disc now, so erase it before you use it again.")

@@ -24,7 +24,7 @@ minutes more, however short the burn was.
 import contextlib
 import statistics
 
-from . import crowd, learn, mmc, signs, writer
+from . import crowd, info, learn, mmc, signs, writer
 from .drive import INTERRUPTED, DriveError
 
 ASKS = (2.0, 1.0)           # x, in this order
@@ -85,6 +85,15 @@ def outlook(drive_name, disc):
         "known": is_known(drive_name, disc)}
 
 
+def blank_again(session, on_time=lambda: None):
+    """After a burn with its laser on low, a drive can take the disc for a burned one until it looks at it afresh, or
+    even until it erases it. There is nothing on it, so nothing is lost."""
+    writer.look_afresh(session)
+    disc = info.gather(session)["disc"]
+    if disc and disc.get("disc_status") != "blank":
+        writer.erase(session, on_wait=lambda _share: on_time())
+
+
 def look(session, disc, sectors=0, on_ask=lambda x: None, on_try=lambda made: None, on_time=lambda: None):
     """Ask for each of those speeds in turn, for a burn of so many sectors. Nothing is burned. Returns what is worth
     keeping of it. A drive that gives up at one speed may still take the next."""
@@ -92,8 +101,8 @@ def look(session, disc, sectors=0, on_ask=lambda x: None, on_try=lambda made: No
     for x in to_ask(disc):
         on_ask(x)
         try:
-            if tries and tries[-1]["problem"]:
-                writer.look_afresh(session)
+            if tries:
+                blank_again(session, on_time)
             made = writer.run(session, disc, sectors or SECTORS, lambda _sector, count: bytes(count * mmc.SECTOR),
                               round(x * writer.one_x(disc["kind"])), writer.Way(simulate=True),
                               on_batch=lambda _burn, _new: on_time(), on_wait=lambda _share: on_time())

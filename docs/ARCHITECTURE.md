@@ -490,7 +490,8 @@ speed goes through the same check, and what comes of it is in its record as `spe
 `x`, and `text` for people. It takes two such parts, so one slip doesn't count.
 
 A drive stays in its test mode until it hears otherwise, and may then only pretend to erase a disc. `writer.for_real()` ends it, after
-each simulated burn and before anything gets erased.
+each simulated burn and before anything gets erased. A drive can also take the disc for a burned one after that. So before the next
+speed, `slower.blank_again()` has it look at the disc afresh, and erases it if that isn't enough.
 
 What came of it is kept with what's known about the drive, for each maker's code. From then on, `slower.add()` puts the speeds that
 work on the list, as `unlisted_x`, before anything else looks at it. If nobody has asked this drive yet, it takes those that work for

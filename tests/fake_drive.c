@@ -41,6 +41,8 @@
  *   gaps     leaves a gap wherever a DVD+R pauses
  *   stubborn will not change its burn switches once a burn has begun
  *   earnest  has no test mode for writing, and does not say so when it is asked for
+ *   fooled   takes a disc for a burned one after a burn with its laser on low, until it looks at it afresh
+ *   convinced  the same, until the disc is erased
  *   secret   has a page of settings that nobody knows
  *   one      hands out its pages of settings one by one, and not all at once
  *   deaf     says yes to a change of its own settings, but stays as it is
@@ -425,6 +427,7 @@ static const char *open_mark(void) {
     return path;
 }
 static int unfinished(void) { return disc_file() && !access(open_mark(), F_OK); }
+static int fooled;              /* it thinks that the last burn was a real one */
 static void begin_disc(void) { FILE *f = fopen(open_mark(), "wb"); if (f) fclose(f); }
 static void finish_disc(void) { unlink(open_mark()); memset(&burn, 0, sizeof burn); cold = 0; }
 static int own_mode(void);
@@ -440,7 +443,7 @@ static void note_how(int64_t lba, uint32_t count) {
 /* Whether this disc can take a write there now. 0 or the reason, as a sense code. */
 static int refuses(int64_t lba, uint32_t count) {
     int kind = write_page[2] & 15, cd = disc_is("cd");
-    if (!fault("blank") && !unfinished() && profile() != 0x1A) return 0x3005;       /* it is finished */
+    if (fooled || (!fault("blank") && !unfinished() && profile() != 0x1A)) return 0x3005;       /* it is finished */
     if (profile() == 0x1A && !burn.formatted && fault("blank")) return 0x3110;      /* not formatted */
     if (strchr(disc(), '+') && (lba % 16 || count % 16)) return 0x2400;             /* not whole blocks */
     if (in_steps() && (quickly_erased() || !(write_page[2] & 0x20) || write_page[5] != 16 || lba % 16 || count % 16))
@@ -518,6 +521,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
             double least = disc_is("cd") ? 0 : 0.233 * disc_room();         /* a DVD is always closed 35 mm out */
             double more = least > burn.reserved ? (least - burn.reserved) * 2.048 / write_kbps : 0;
             finish_disc();
+            fooled = pretend && (fault("fooled") || fault("convinced"));
             keep_busy(c[1] & 2, 11 + more);
         }
         if (burn.next && (in_steps() || (plus_r && fault("gaps")))) burn.next += burn.next % 32 ? 0 : 16;
@@ -575,6 +579,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
     case 0xA1:                                            /* BLANK */
         if (!discs[which_disc()].rewritable || profile() == 0x1A) return check_condition(sense, 5, 0x30, 5);
         if (pretend) return 0;
+        fooled = 0;
         unlink(path);
         unlink(how_file());
         finish_disc();
@@ -842,6 +847,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     case 0x00: return 0;                                  /* TEST UNIT READY */
     case 0x1B:                                            /* START STOP UNIT */
         if (c[4] & 1) cold |= still_since > 0 && now() - still_since > 0.2;
+        if (c[4] & 1 && fault("fooled")) fooled = 0;
         still_since = c[4] & 1 ? 0 : now();
         take_time(c[4] & 1 ? 2.8 : 1.1);
         return 0;
@@ -868,7 +874,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     case 0x51:                                            /* READ DISC INFORMATION */
         put16(r, 32);                                     /* rewritable; blank, damaged or complete */
         r[2] = discs[which_disc()].rewritable << 4 |
-               (fault("blank") ? 0 : fault("damaged") ? 0x0A : unfinished() ? 0x05 : 0x0E);
+               (fooled ? 0x0E : fault("blank") ? 0 : fault("damaged") ? 0x0A : unfinished() ? 0x05 : 0x0E);
         r[3] = r[5] = r[6] = 1; r[4] = fault("sessions") ? 2 : 1;
         r[7] = profile() == 0x1A ? (fault("blank") ? 0 : 3) : 0;
         len = 34; asked = c[7] << 8 | c[8]; break;

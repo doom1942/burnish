@@ -226,6 +226,16 @@ class TestSlower(WithClock, Discs):
         self.assertEqual(self.speeds(), [4.0, 3.0])
         self.assertRegex(self.cli("settings")[1], r"for the first 5\d MB, and then at")
 
+    def test_a_drive_that_takes_the_disc_for_a_burned_one(self):
+        """Some do that after a burn with their laser on low, until they look at the disc afresh or have to erase it."""
+        for fault, erased in (("fooled", 0), ("convinced", 2)):
+            with self.subTest(fault), mock.patch.object(writer, "erase", wraps=writer.erase) as erase:
+                made, title, events = self.asking(FAKE_SLOWER="2,1", FAKE_DRIVE=fault)
+                self.assertEqual((title, sorted(made)), ("It also does 2x and 1x", [1.0, 2.0]))
+                self.assertEqual(erase.call_count, erased)
+                self.assertNotIn("so erase it", " ".join(e["text"] for e in events if e["event"] == "log"))
+                self.assertEqual([e["stage"] for e in events if e["event"] == "stage"], ["slower"])
+
     def test_a_drive_that_gives_up_at_one_of_them(self):
         """It is asked for the other one all the same."""
         real = writer.run
