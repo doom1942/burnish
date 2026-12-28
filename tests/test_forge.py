@@ -30,6 +30,7 @@ from burnish import (  # noqa: E402
     learn,
     mmc,
     scan,
+    slower,
     strategies,
     switches,
     trials,
@@ -424,15 +425,15 @@ class TestGuard(unittest.TestCase):
         self.assertEqual(guard.at(0), (4.0, 5540))
 
     def test_what_counts_as_trouble(self):
-        for scores, levels, slower in (((71,), [98], True), ((69,), [98], False), ((14, 31), [98], True),
-                                       ((16, 31), [98], False), ((5, 29), [98], False), ((5,), [29], True),
-                                       ((5,), [98] * 9 + [0], False), ((5,), [98] * 7 + [0] * 2, True),
-                                       ((None,), [29], True), ((None,), [], False)):
+        for scores, levels, slows in (((71,), [98], True), ((69,), [98], False), ((14, 31), [98], True),
+                                      ((16, 31), [98], False), ((5, 29), [98], False), ((5,), [29], True),
+                                      ((5,), [98] * 9 + [0], False), ((5,), [98] * 7 + [0] * 2, True),
+                                      ((None,), [29], True), ((None,), [], False)):
             guard = self.guard()
             for score in scores:
                 self.say(guard, score, levels)
             with self.subTest(scores=scores, levels=levels):
-                self.assertEqual(guard.x < 8, slower)
+                self.assertEqual(guard.x < 8, slows)
 
     def test_the_slowest_speed(self):
         guard = self.guard(3.0)
@@ -472,7 +473,8 @@ class Small(WithDisc):
         super().setUp()
         for module, values in ((forge, {"SHORTEST": 512, "SAMPLE": 512, "CLEAR": 64, "IN_PLACE": 1024}),
                                (careful, {"LEG": 256, "SAMPLE": 128, "CLEAR": 32}),
-                               (burn, {"MB": 32, "SHORTEST": 128})):
+                               (burn, {"MB": 32, "SHORTEST": 128}),
+                               (slower, {"ASKS": ()})):                 # test_slower.py is about that
             patcher = mock.patch.multiple(module, **values)
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -7,7 +7,7 @@ import contextlib
 import json
 import os
 
-from . import crowd, explore, info, learn, makers, mmc, report, signs, switches
+from . import crowd, explore, info, learn, makers, mmc, report, signs, slower, switches
 from .drive import DriveError, Session, pick_drive
 from .output import disc_line, finish, new_record, take
 
@@ -73,7 +73,9 @@ def so_far(drive_name, available):
     takes = "an hour and a half" if available else "50 minutes"
     out = [_step("speeds", "How fast it burns best",
                  " ".join(f"{disc}: {about['verdict']['title']}." for disc, about in list(learned.items())[-3:]),
-                 f"This takes a DVD-RW or a DVD+RW, about {takes}, and the disc can be used again.")]
+                 f"This takes a DVD-RW or a DVD+RW, about {takes}, and the disc can be used again."),
+           _step("slower", "Whether it burns slower than it says", slower.in_words(drive_name),
+                 "This takes a DVD-RW and about three minutes. The laser stays on low, so nothing is burned.")]
     warm = crowd.warm_up(drive_name)
     out.append(_step("warm", "Whether it has to be warm first",
                      "{title}. {reason}".format(**warm["verdict"]) if warm else "",
@@ -133,10 +135,29 @@ def cmd_settings(args, out):
                 out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}")
                 out.event("start", record={"test": "settings", "drive": drive.name, "disc": disc})
                 record, paths = tell_apart(out, drive, session, disc, args.out_dir)
-            about = explore.look(session, drive)
-            about["region"], about["regions"] = region_of(session), [[n, REGIONS[n]] for n in REGIONS]
-            about["temperature"] = explore.temperature(session)
-            about["settings"] = [s.describe() for s in makers.settings(session, drive.vendor)]
+            about = everything(session, drive)
+    tell(out, drive, about)
+    if args.identify:
+        finish(out, record, paths)
+        return 0
+    if args.json:
+        print(json.dumps(about, indent=2))
+    else:
+        out.hint(as_text(about))
+    return 0
+
+
+def everything(session, drive):
+    """All that the drive says about itself. Some of it only comes if no other program is using it."""
+    about = explore.look(session, drive)
+    about["region"], about["regions"] = region_of(session), [[n, REGIONS[n]] for n in REGIONS]
+    about["temperature"] = explore.temperature(session)
+    about["settings"] = [s.describe() for s in makers.settings(session, drive.vendor)]
+    return about
+
+
+def tell(out, drive, about):
+    """Keep that, add what Burnish has found out about the drive, and pass it on to the app."""
     about["file"] = os.path.abspath(explore.keep(about))
     if about.get("region"):
         about["region"]["text"] = region_in_words(about["region"], True)
@@ -146,14 +167,6 @@ def cmd_settings(args, out):
     about["not_known"] = [{**s, "text": explore.in_words(s)} for s in about["not_known"]]
     about["keeps_some"] = makers.has_some(drive.vendor)
     out.event("settings", about=about)
-    if args.identify:
-        finish(out, record, paths)
-        return 0
-    if args.json:
-        print(json.dumps(about, indent=2))
-    else:
-        out.hint(as_text(about))
-    return 0
 
 
 def as_text(about):

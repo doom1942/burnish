@@ -114,6 +114,7 @@ enum Tour {
             failures += await warmthTest(folder)
             failures += await strategies(folder)
             failures += await closing(folder)
+            failures += await slower(folder)
             failures += await burningFiles(folder)
         }
         failures += await sharing()
@@ -215,6 +216,33 @@ enum Tour {
         let failures = await finish("closing the disc")
         await picture("8j2 closed", folder)
         return model.results[.burn]?.closed == true ? failures : failures + ["the disc was not closed"]
+    }
+
+    /// Asks the drive for less than it lists. This one goes along with that, and then has one more speed to choose from.
+    private static func slower(_ folder: URL) async -> [String] {
+        let model = AppModel.shared
+        model.tab = .drive
+        guard await wait(seconds: 60, until: { model.canAskForLess && model.about.exists && !model.isAskingDrive }) else {
+            return ["the drive cannot be asked for less: \(model.plan.disc?.slower.problem.string ?? "no reason")"]
+        }
+        await picture("8k your drive, with a DVD-RW in it", folder)
+        model.askForLess(erasing: true)
+        _ = await wait(seconds: 60) { !(model.results[.drive]?.asked.isEmpty ?? true) || model.running == nil }
+        await picture("8k1 asking for less", folder, wait: 0.1)
+        var failures = await finish("asking for less")
+        _ = await wait(seconds: 30) { model.plan.disc != nil && !model.plan.isLooking && !model.isAskingDrive }
+        await picture("8k2 it goes along with that", folder)
+        let shown = model.results[.drive] ?? Results()
+        if shown.record.works[0].double != 1 { failures.append("the drive does not burn at 1x: \(shown.problem ?? "no reason")") }
+        if model.plan.target.speeds_x.array.last?.double != 1 { failures.append("1x is not on offer") }
+        if !model.about.so_far.array.contains(where: { $0.key.string == "slower" && $0.done.bool }) {
+            failures.append("the page about the drive does not know what came of it")
+        }
+        model.tab = .auto
+        await picture("8k3 what came of it", folder)
+        if model.page.title != "It also does 1x" { failures.append("asking for less ends with “\(model.page.title)”") }
+        model.forgetJob()
+        return failures
     }
 
     /// Erases the disc, checks it, burns an image on it, and lets it be compared and scanned.

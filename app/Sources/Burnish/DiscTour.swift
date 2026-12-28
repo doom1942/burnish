@@ -25,6 +25,8 @@ enum DiscTour {
         if !model.page.note.hasPrefix("Burn ") || !model.page.note.contains(" is probably ") {
             failures.append("it does not say which settings it tries: \(model.page.note)")
         }
+        _ = await Tour.wait(seconds: 300) { !(model.results[.tune]?.asked.isEmpty ?? true) || model.running == nil }
+        await Tour.picture("1c asking for less", folder, wait: 0.1)
         _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
         await Tour.picture("2 getting to know it", folder, wait: 0.2)
         await advanced("2a getting to know it, advanced", folder)
@@ -37,6 +39,7 @@ enum DiscTour {
         if model.results[.tune]?.setUp.record.trials.on[0].string != "smartburn-off" || !model.page.lesson.text.contains("SmartBurn off") {
             failures.append("it did not find out that SmartBurn is in the way: \(model.page.lesson.text)")
         }
+        if model.results[.tune]?.slower.slowest_x.double != 2 { failures.append("it did not ask the drive for slower speeds") }
         failures += press("Eject")
 
         // The disc that it has got to know the drive with is empty too, so it takes a moment until this is about the next one

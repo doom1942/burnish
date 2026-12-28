@@ -255,6 +255,10 @@ def build_parser():
     c.add_argument("--untested", action="store_true", help="even if no saved scan shows that this drive counts errors")
     c.add_argument("--out-dir", help="where to save the result (default: with those of the app, where burns look)")
     c.add_argument("--yes", action="store_true", help="required: this uses up the disc")
+    c = command("slower", pitforge.cmd_slower,
+                "find out whether the drive burns a DVD-RW slower than it says, with the laser on low")
+    c.add_argument("--erase", action="store_true", help="erase the DVD-RW first if there is something on it")
+
     c = command("warmth", pitforge.cmd_warmth,
                 "find out whether this drive burns better once it is warm (DVD-RW, DVD+RW, about 3 hours)")
     c.add_argument("--rest", type=float, default=warmth.REST, metavar="N",

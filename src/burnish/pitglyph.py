@@ -23,6 +23,7 @@ from . import (
     report,
     scan,
     signs,
+    slower,
     strategies,
     switches,
     versus,
@@ -59,8 +60,8 @@ def _speed_text(requested, cav, accepted, measured=None):
         if accepted and requested and not 0.6 * requested <= average <= 1.25 * requested:
             text += ". The drive did not keep to the speed asked for"
         elif start and not cav and end > 1.5 * start:
-            text += (". The drive turns at a steady rate while it reads, so it is slower near the middle and faster at the "
-                     "edge")
+            text += (". The drive turns at a steady rate while it reads, so it is slower near the middle and faster at "
+                     "the edge")
     return text
 
 
@@ -115,6 +116,8 @@ def cmd_info(args, out):
             if args.timing and details["disc"]:
                 details["spindle"] = bench.spin_test(session)
     disc, details["switches"] = details["disc"], theirs.describe(signs.known(drive.name))
+    if disc:
+        slower.add(drive.name, disc)
     known = crowd.best_known(drive.name, disc) if disc else None
     if args.events:
         out.say(", ".join(filter(None, (disc["type"], disc["manufacturer_code"], gb(disc.get("blocks") or 0))))
@@ -124,6 +127,7 @@ def cmd_info(args, out):
                   if disc else None, known=known, warm_up=crowd.warm_up(drive.name),
                   ways=crowd.ways(drive.name, disc) if disc else [],
                   warmth=warmth.outlook(disc) if disc else None,
+                  slower=slower.outlook(drive.name, disc) if disc else None,
                   auto=auto.outlook(drive.name, disc, theirs.available) if disc else None)
     else:
         print(json.dumps(details, indent=2) if args.json else info.as_text(details))

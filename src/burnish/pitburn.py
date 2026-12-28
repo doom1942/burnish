@@ -25,6 +25,7 @@ from . import (
     pitdrive,
     report,
     signs,
+    slower,
     switches,
     versus,
     warmth,
@@ -87,7 +88,7 @@ def disc_to_write(session):
     details = info.gather(session)
     if not details["disc"]:
         raise DriveError(details["state"])
-    return details["disc"]
+    return slower.add(session.drive_name, details["disc"]) if session.drive_name else details["disc"]
 
 
 # --------------------------------------------------------------------------

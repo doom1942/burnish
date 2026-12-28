@@ -87,6 +87,17 @@ That's what Burnish used to be called. Your results have moved over already, so 
 It burns each part of a disc at the speed that left the fewest errors so far, or at one that's worth a try. If you'd
 rather choose, use **Burn by hand** in the advanced view. It keeps to whatever you pick.
 
+## It won't burn any slower
+
+You get the speeds that your drive has for this disc. For a DVD-RW, Burnish can
+[ask it for less](tuning.md#slower-than-it-says) and see whether it plays along. If it doesn't, another drive may have
+more speeds for the same disc. Don't expect too much from it, though. Slower isn't always better.
+
+## I asked for 2x, and the scan goes up to 3x
+
+That's how drives read. They turn the disc at a steady rate, so they get faster towards the edge. The one number you
+choose is somewhere in the middle. Leave it at **Recommended**, and all of your scans can be compared.
+
 ## It says one speed, and others say another
 
 Your own discs count for more than everyone else's, so go with **Best known**. Your drive isn't quite like theirs, and

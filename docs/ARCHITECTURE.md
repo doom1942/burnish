@@ -58,10 +58,12 @@ If the drive can't be opened, `info` falls back to `dvd+rw-mediainfo` if you hav
 | `src/burnish/explore.py` | Reads every setting that a drive has |
 | `src/burnish/switches.py` | The burn switches: HyperTuning, SmartBurn and the like |
 | `src/burnish/signs.py` | Works out which of those is which |
+| `src/burnish/slower.py` | Asks a drive for slower speeds than it lists, and times it |
 | `src/burnish/makers.py` | The settings that a Plextor or a Pioneer keeps |
 | `src/burnish/strategies.py` | The write strategies that some Plextors make |
 | `src/burnish/drivers.py` | Gets error counts out of each family of drives |
 | `src/burnish/scan.py` | Reads error counts and jitter across a disc, and grades it |
+| `src/burnish/versus.py` | Which burn a scanned disc comes from, and whether it's better than another one |
 | `src/burnish/check.py` | Tries everything once, and writes down what the drive answered |
 | `src/burnish/bench.py` | Transfer rate, surface, seek, burst, spindle, CPU load |
 | `src/burnish/blank.py` | Focus and tracking errors on a blank disc |
@@ -417,8 +419,8 @@ parts that had a speed of their own, or into pieces of 256 MB, and keeps them wi
 burn. So everything that goes by test burns goes by these too.
 
 **Getting to know a drive** burns 730 MB twice, first with the drive as it is, and then again right away. If the drive burned
-something less than 30 minutes ago, once will do, because then it isn't cold. After that comes a test burn. What a cold start costs is
-kept with its result.
+something less than 30 minutes ago, once will do, because then it isn't cold. Then come [the switches](#trying-the-switches),
+[slower speeds](#slower-than-the-drive-says) and a test burn. What a cold start costs is kept with its result.
 
 What Auto says about a disc is `verdict()`. It compares two discs in 25 places that both of them have.
 
@@ -471,6 +473,36 @@ speed. On made-up discs where every speed is as good as any other, a recipe come
 
 A burn follows a recipe by pausing at each change and asking for the next speed, on discs that carry on without a gap. If it checks
 itself as well, the speed that the checks allow is the limit.
+
+### Slower than the drive says
+
+A drive says which speeds it has for the disc in it, in GET PERFORMANCE. `burn.pick_speed()` only ever asks for one of those.
+`slower.look()` also asks for 2x and 1x, if the slowest one on the list is faster than that. For the slowest one, and then for
+each of them, it sends 48 MB with the test write bit on, which keeps the laser on low, and takes the time once the drive's buffer
+is full. A speed works if it comes out at most a quarter faster than asked, and at least a fifth slower than the slowest one on the
+list. The second is for drives that start below the speed they say.
+
+What came of it is kept with what's known about the drive, for each maker's code. From then on, `slower.add()` puts the speeds that
+work on the list, as `unlisted_x`, before anything else looks at it. It does the same with those at which somebody else has burned
+such a disc in the same drive with the same firmware. `Choice` leaves them out until a test burn has had them, and
+`writer.listed_speeds()` has only what the drive says itself.
+
+It only takes a DVD-RW, because that has a test mode and can be used again.
+
+## Two scans
+
+`versus.py` finds out which burn a disc comes from. A scan right after a burn is in the record of that burn. For any other, it looks
+for burns of the same kind and code with as many sectors, before the scan. If there are several, the last one is on a disc that can
+be burned again, and for others it stays open.
+
+`compare()` takes the average of both counts in 48 equal parts of what both scans cover. `_turns()` then looks for the place where
+both discs get worse: the one that splits the parts into two groups with the least scatter within them, on a logarithmic scale. It
+counts if that takes away half of the scatter and both discs have at least twice the errors after it. What's before and after is
+compared on its own. Two averages count as the same if they're within 15%, or 30% if the two were read at speeds more than 15%
+apart, or in different drives. On my three burns of one disc, that finds the same place each time, 3.5 GB.
+
+If a scan was started by hand and read as Burnish would have, `teach()` adds what it found to the record of the burn. So Auto goes by
+it from then on.
 
 ## The shared database
 
@@ -600,11 +632,13 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | Event | When | Holds |
 |---|---|---|
 | `drives` | `list` | `drives`. `makes_strategies` is whether one makes write strategies of its own |
-| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `ways` are those of others, the best one first, with what came of each in words as `said`, how many got the same as `agree` and in words as `backing`, and `same`, whether that was with the same firmware. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by. `tells_apart` is whether this disc will do for finding out which hidden switch is which, and `will_tell_apart` whether the next burn does that |
+| `info` | `info` | `info`, the same as `info --json`, `panel`, the rows to show, `target`, what can be burned on the disc, `test_burn` and `warmth`, what those tests would be like with it, and `known` and `warm_up`, what earlier ones have shown. `from` in them is `own` or `others`. `ways` are those of others, the best one first, with what came of each in words as `said`, how many got the same as `agree` and in words as `backing`, and `same`, whether that was with the same firmware. `auto` is what [Auto](#auto) can do with it: `does` is `set up`, `burn` or `null`, with `minutes` and `steps` for the first, and for the second `warm_up` in minutes and `full`, how long the steps take for a full disc. `discs` are those of the same kind so far, and `lesson` is what the next one goes by. `tells_apart` is whether this disc will do for finding out which hidden switch is which, and `will_tell_apart` whether the next burn does that. `slower` is about asking for less than the drive lists: the `problem` with this disc, or how many `minutes` it takes, whether it `erases` the disc first, and whether that's `known` already |
 | `settings` | `settings` | `about`: `drive`, `made_by`, `burns`, `buffer_kb`, `switches` with what each is, does and whether that's `sure`, `settings` that the drive keeps with their `choices`, `region`, `not_known`, `not_published`, and `so_far`, what Burnish has found out about it and what's still to do. With `--shared`, `region` and `settings` are missing |
 | `region` | `region` | `region`: its number, how often it can still be changed as `left`, and whether it is `enforced` |
 | `try` | the drive has set its laser with one of its hidden switches on | `n`, `count`, and `made`: the `switches` that were on, `laser_s`, how long that took, and the `speeds` that the drive offered |
 | `signs` | all of them have been tried | `record` and `paths` of what that showed |
+| `asked` | the drive has gone through a burn at a speed that it was asked for, with the laser on low | `n`, `count`, and `made`: `asked_x`, `real_x`, and the `problem` if it broke off |
+| `slower` | all of those have been tried | `record`, with `slowest_x`, the slowest speed that the drive lists, the ones below it that it `works` with, and `verdict` |
 | `sectors` | `sector` | `first`, `count`, `size` and `last`, the `lines` to show for the first one, and the `file` that it belongs to |
 | `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |
 | `opening` | the drive is open | `drive` |
@@ -612,10 +646,10 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `unsupported` | the drive does not report error counts, or cannot check a blank disc | `message`, `detail` |
 | `supported` | `quality --probe-only` succeeded | `driver`, `reading` |
 | `start` | a test begins | `record`, `columns`, and the names and limits of what is measured, or `mb_s_1x`. For a burn, `parts` as `[first sector, x]` |
-| `plan` | Auto starts | `steps`, each with a `key` and about how many `minutes` it takes, and `text`, what is special about it. For a burn also its `number` among the discs of its kind, the scores of those `before` it, and `last`, those of the last one as `[place, score]` |
-| `step` | Auto goes on with the next of them | `key`: `cold`, `warm`, `trials`, `erase`, `test`, `count` or `clear` while it gets to know a drive, and `switches` before a burn |
+| `plan` | Auto starts | `steps`, each with a `key` and about how many `minutes` it takes, and `text`, what is special about it. While it gets to know a drive, `speeds` are the ones that it compares, and if there turn out to be more, it sends another plan. For a burn also its `number` among the discs of its kind, the scores of those `before` it, and `last`, those of the last one as `[place, score]` |
+| `step` | Auto goes on with the next of them | `key`: `cold`, `warm`, `trials`, `slower`, `erase`, `test`, `count` or `clear` while it gets to know a drive, and `switches` before a burn |
 | `tried` | it has burned something with the drive cold or warm | `key` and `score` |
-| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `switches`, `warm`, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, `strategy` while a drive makes one, or what `check` tries next. A warm-up test also has `rest`, and says which burn it is with `n`, `count` and `after` |
+| `stage` | a test moves on to its next part | `stage`: `transfer` and `seek` in a benchmark, `jitter` and `files` after a scan, `switches`, `slower`, `warm`, `erase`, `prepare`, `write`, `count` and `close` in a burn or test burn, `strategy` while a drive makes one, or what `check` tries next. A warm-up test also has `rest`, and says which burn it is with `n`, `count` and `after` |
 | `check` | `check` has tried something | `row`: its name, whether it works (`null` if it was not tried), and details |
 | `progress` | about ten times a second | `share` from 0 to 1, and what changed since the last one |
 | `spin`, `burst`, `write_speed` | one result | `result` |
@@ -636,6 +670,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `erased`, `closed` | `erase` or `close` has finished | `target`, as in `info` |
 | `ejected` | `eject` has finished | |
 | `built` | `build` has finished | `image`: its name, size and checksum, and `path` |
+| `versus` | a scan is over, or a saved one is opened, and there is another one of that kind of disc | `file`, the scan itself, `others`, those to pick from with `day`, `grade`, `score`, `how` and `read_x`, `with`, the one it's next to, `title`, `rows` in words with their `ratios`, `note` if they were read in different ways, `limit` if both get worse at the same place, and that place as `until`. `first` and `second` are the lines of the other one, as `[column, value]` |
 | `done` | the end | `record`, and `paths` of the saved files, and of the `image` after `copy` |
 | `next` | after `done`, if a burn goes on | `test`: `verify`, `quality`, or `burn` for another copy. Its events follow |
 | `verdict` | the new disc has been scanned, and Auto burned it or others have burned one like it | `record` of the burn, with `score`, `auto.verdict`, which has a `title` and a `reason`, or `short` for where the score can be seen anyway, and `auto.lesson`. `others` has a `title` and a `text` about how it came out next to theirs, and whether it `holds` |

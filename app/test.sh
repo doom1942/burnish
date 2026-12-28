@@ -42,9 +42,9 @@ python3 tests/inbox.py 8425 build/tour/sent &
 inbox=$!
 curl --silent --retry 50 --retry-delay 1 --retry-connrefused --max-time 60 --output /dev/null http://127.0.0.1:8425/user
 
-# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. What others
-# have shared comes from a file
-MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed \
+# A Plextor, because the app can show the most with one. Once it has opened, another disc goes in. It also burns
+# slower than it says. What others have shared comes from a file
+MACSCSI=$root/build/macscsi-fake FAKE_MAKER=plextor FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_NEXT=1 FAKE_LASER=speed FAKE_SLOWER=1 \
     FAKE_DISC_FILE=$root/build/tour/disc FAKE_KEPT=$root/build/tour/kept BURNISH_TOUR=$root/build/tour BURNISH_TOUR_IMAGE=$root/build/tour/holiday.iso \
     BURNISH_DATABASE=file://$root/tests/replies/database.json BURNISH_GITHUB=http://127.0.0.1:8425 \
     BURNISH_KEYCHAIN=$root/build/tour/keychain "$app/Contents/MacOS/Burnish"

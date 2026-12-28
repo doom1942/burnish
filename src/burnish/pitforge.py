@@ -18,6 +18,7 @@ from . import (
     pitdrive,
     report,
     signs,
+    slower,
     strategies,
     switches,
     trials,
@@ -285,6 +286,70 @@ def try_switches(out, drive, session, disc, first=None, size=None):
     out.say(tried["text"])
     out.event("trials", **{k: tried[k] for k in ("effects", "on", "text")})
     return tried, on, disc
+
+
+# --------------------------------------------------------------------------
+# does it burn slower than it says?
+
+def cmd_slower(args, out):
+    """Ask the drive for less than the speeds that it lists for a DVD-RW, and see whether it goes along with that."""
+    drive, session = take(args, out)
+    with session, burn.awake():
+        out.event("opening", drive=drive.name)
+        disc = disc_to_write(session)
+        out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}")
+        problem = slower.problem_with(disc, once_erased=True)
+        if problem:
+            raise DriveError(problem)
+        if slower.problem_with(disc):
+            _may_use(args, disc)
+        out.event("start", record={"test": "slower", "drive": drive.name, "disc": disc})
+        record, _disc = ask_for_less(out, drive, session, disc)
+        about = pitdrive.everything(session, drive)
+    pitdrive.tell(out, drive, about)
+    out.event("done", record=record, paths={})
+    return 0
+
+
+def ask_for_less(out, drive, session, disc):
+    """Find out whether the drive burns this DVD-RW slower than it says. It is erased first if there is something on it,
+    and blank afterwards. Returns the record, and the disc with the speeds that it has now."""
+    if slower.problem_with(disc):
+        disc = erase(out, session, False)
+        problem = slower.problem_with(disc)             # it can have others for a blank one
+        if problem:
+            raise DriveError(problem)
+    asks, takes = [f"{x:g}x" for x in slower.to_ask(disc)], round(slower.minutes(disc))
+    out.say(f"Asking the drive for {learn.listed(asks)}, although {slower.slowest(disc):g}x is the slowest speed that "
+            "it lists for this disc. The laser stays on low, so nothing is burned. That takes about "
+            f"{f'{takes} minutes' if takes > 1 else 'a minute'}.")
+    out.event("stage", stage="slower")
+
+    def show(made, n, count):
+        out.event("asked", n=n, count=count, made=made)
+        out.end_progress()
+        out.say(f"Asked for {made['asked_x']:g}x, " + (f"it went at {made['real_x']:.1f}x" if made["real_x"] else
+                                                      "it did not get anywhere"))
+    found = slower.look(session, disc, show, lambda share: out.progress(share, "with the laser on low"))
+    slower.remember(drive.name, disc, found)
+    record = new_record("slower", drive.name, disc, 0, **found, verdict=slower.verdict(found))
+    out.say("{title}. {reason}".format(**record["verdict"]))
+    out.event("slower", record=record)
+    writer.look_afresh(session)                         # a drive can take it for a burned one until then
+    disc = disc_to_write(session)
+    if disc.get("disc_status") != "blank":
+        out.say("The drive says that there is something on the disc now, so erase it before you use it again.")
+    return record, disc
+
+
+def ask_for_less_first(out, drive, session, disc):
+    """The same as a step of something else, which goes on if this goes wrong. Returns the disc."""
+    try:
+        return ask_for_less(out, drive, session, disc)[1]
+    except DriveError as e:
+        out.end_progress()
+        out.say(f"Whether the drive burns slower than it says could not be found out: {e}. It goes on without that.")
+        return disc_to_write(session)
 
 
 # --------------------------------------------------------------------------

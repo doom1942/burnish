@@ -191,6 +191,8 @@ struct Results {
     var trial = JSON(nil)               // the burn that it is at while it tries what each switch does to the errors
     var trials = JSON(nil)              // and what came of all of those
     var signs = JSON(nil)               // and what came of that, if it was only the first step of something else
+    var asked: [JSON] = []              // the slow speeds that a drive was asked for, and how fast it went then
+    var slower = JSON(nil)              // and whether it goes along with any that it does not list
     var strategies = JSON(nil)          // those that a drive has made itself
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
     var stretches: [JSON] = []          // the same, as the tool said it
@@ -283,6 +285,10 @@ struct Results {
             trials = event
         case "signs":
             signs = event.record
+        case "asked":
+            asked.append(event.made)
+        case "slower":
+            slower = event.record
         case "versus":
             versus = event
         case "strategies":

@@ -50,12 +50,30 @@ With a DVD-RW or DVD+RW, Burnish can sort out a few things before you burn anyth
    difference, it warms the drive up from then on.
 2. If your drive has [SmartBurn, HyperTuning and the like](#hypertuning-and-friends), it burns that part
    again and again with those on and off, to see [what each of them does](#do-they-help).
-3. It fills the disc with rings at every speed and counts the errors in each. If one of those settings
+3. With a DVD-RW, it asks the drive to [go slower than it says it can](#slower-than-it-says).
+4. It fills the disc with rings at every speed and counts the errors in each. If one of those settings
    helped, it's on for this.
-4. It erases the disc again.
+5. It erases the disc again.
 
 That's about 50 minutes, or an hour and a half if your drive has those settings. What it learns about speeds
 and settings is only about this kind of disc. What it learns about warming up goes for all of them.
+
+### Slower than it says
+
+A drive has a list of speeds for each kind of disc. For my DVD-RWs, mine says 4x and 3x, and that's all there is. As
+far as anyone knows, that list is part of the firmware. If a program asks for 2x, the drive takes the closest speed it
+has, and doesn't tell you.
+
+But nobody knows that about your drive until somebody has tried. So Burnish asks for 2x and 1x, goes through a short
+burn at each with the laser on low, and times it. That takes about three minutes, and nothing gets burned. It's a step
+of getting to know your drive, and you can also do it on its own: put in a DVD-RW, go to **Your drive** and press
+**Find out with this disc**. If the drive goes along with it, that speed is on offer for this kind of disc from then
+on, wherever you choose one.
+
+**Slower isn't better by itself.** A DVD-RW made for 4x is meant to be burned at 2x or 4x. 1x was only for the very
+first ones. So Auto leaves a new speed alone until a test burn has tried it.
+
+It takes a DVD-RW because you can go through a burn on it without burning anything. A DVD+RW can't do that.
 
 ## HyperTuning and friends
 
@@ -93,6 +111,9 @@ only a hint, so Auto tries it on the second one and compares that with the first
   3.4 GB. It had about as many PI failures, and it was as bad as ever at the edge.
 - I'd burned that kind of DVD-RW 20 times before, with every combination of HyperTuning, Online HyperTuning and
   OverSpeed, and couldn't tell the difference. SmartBurn was on for all of those.
+
+Every scan of a disc that you've burned with Burnish says [how it was burned](results.md#how-it-was-burned) and puts it
+next to the last one, so you can keep score yourself, too.
 
 ### Which is which
 
