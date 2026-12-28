@@ -413,7 +413,7 @@ class TestBurning(WithDisc):
         self.assertEqual(self.burn("--after", "none", "--speed", "2")[0], 0)
         took = time.monotonic() - began
         stats, rows = self.saved(".json")["burn"], self.saved(".csv")
-        self.assertGreater(stats["ready_s"], 2)                 # it takes 20 s to set the laser, at ten times the pace
+        self.assertGreaterEqual(stats["ready_s"], 2)            # it takes 20 s to set the laser, at ten times the pace
         self.assertGreater(stats["average"]["mb_s"], 0.9 * 23 / (took - 2))         # and that does not count
         self.assertLess(stats["average"]["x"], 20)
         self.assertEqual(stats["lowest_buffer_pct"], 94)
