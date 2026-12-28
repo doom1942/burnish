@@ -1,7 +1,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-# Temporary: what the app looks like. This branch is deleted afterwards.
+# Temporary: pictures of the app for the documents. This branch is deleted afterwards.
 name: pictures
 on:
   push:
@@ -11,22 +11,32 @@ permissions:
 jobs:
   pictures:
     runs-on: macos-15-intel
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: make && make build/macscsi-fake
+      - run: |
+          sed -i '' 's/"given \\(result.test)"/"given \\(result.test) \\(result.date)"/' app/Sources/Burnish/Tour.swift
+          grep -n '"given ' app/Sources/Burnish/Tour.swift
       - run: set -o pipefail; make app 2>&1 | tail -60
-      - run: app/test.sh build/Burnish.app 2>&1 | tail -60
+      - run: |
+          root=$PWD
+          mkdir -p build/tour/files
+          python3 tests/made_up.py build/tour/results
+          mkfile -n 1g build/tour/disc
+          echo hello >build/tour/files/hello.txt
+          defaults write -g AppleLocale en_GB
+          defaults write -g AppleLanguages '("en-GB")'
+          MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=2298496 FAKE_DISC=dvd+r FAKE_DISC_FILE=$root/build/tour/blank BURNISH_TOUR=$root/build/tour \
+            BURNISH_TOUR_FILES=$root/build/tour/files BURNISH_TOUR_IMAGE=$root/build/tour/files/hello.txt \
+            BURNISH_DATABASE=file://$root/tests/replies/database.json "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -20 || true
+          ls build/tour
       - if: always()
         run: |
-          show() {
-            for f in "$@"; do
-              [ -e "$f" ] || continue
-              sips -s format jpeg -s formatOptions 75 -Z 1500 "$f" --out build/one.jpg >/dev/null
-              echo "PICTURE $(basename "$f")"; base64 -b 4000 -i build/one.jpg; echo "END"
-            done
-          }
-          show build/tour/0a* build/tour/3\ * build/tour/7* build/tour/8* build/tour/9*
-          show build/tour-disc/1* build/tour-disc/2* build/tour-disc/4* build/tour-disc/a*
+          for f in build/tour/given*; do
+            [ -e "$f" ] || continue
+            sips -Z 1280 "$f" --out build/one.png >/dev/null
+            echo "PICTURE $(basename "$f")"; base64 -b 4000 -i build/one.png; echo "END"
+          done

@@ -50,8 +50,8 @@ class TestTwoScans(unittest.TestCase):
         self.assertRegex(rows[0], r"^(39|4[01])% fewer PI errors\.$")
         self.assertEqual(rows[1], "About as many PI failures.")
         self.assertIsNone(found["note"])
-        self.assertRegex(found["limit"], r"^Both discs get a lot worse at about 3\.[45] GB\. That is more likely the ")
-        self.assertRegex(versus.in_words(found), r"^Better\. \d+% fewer PI errors\. About as many .* Both discs get")
+        self.assertRegex(found["limit"], r"^Both discs go bad at about 3\.[45] GB\. That is more likely the disc than ")
+        self.assertRegex(versus.in_words(found), r"^Better\. \d+% fewer PI errors\. About as many .* Both discs go bad")
         self.assertEqual(self.said(before, after)[0], "Worse")
         title, rows, found = self.said(a_scan(195, 2.25, seed=3), after)
         self.assertEqual((title, rows), ("About the same", ["About as many PI errors.", "About as many PI failures."]))
@@ -67,6 +67,12 @@ class TestTwoScans(unittest.TestCase):
         mixed, rows, _found = self.said(a_scan(200, 5.0, bad_from=9), a_scan(340, 2.3, bad_from=9, seed=5))
         self.assertEqual(mixed, "Better in one way, worse in another")
         self.assertEqual(rows[1], "2.1 times as many PI failures.")
+
+    def test_getting_worse_is_not_going_bad(self):
+        """Many good discs have more errors towards the edge. That is no reason to leave it empty."""
+        _title, _rows, found = self.said(a_scan(40, 0.02), a_scan(42, 0.02, seed=8))
+        self.assertIsNotNone(found["until"])
+        self.assertIsNone(found["limit"])
 
     def test_nothing_is_made_of_a_few_errors(self):
         """Two good discs, where one has three PI failures and the other one."""

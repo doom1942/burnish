@@ -501,8 +501,8 @@ be burned again, and for others it stays open.
 
 `compare()` takes the average of both counts in 48 equal parts of what both scans cover. `_turns()` then looks for the place where
 both discs get worse: the one that splits the parts into two groups with the least scatter within them, on a logarithmic scale. It
-counts if that takes away half of the scatter and both discs have at least twice the errors after it. What's before and after is
-compared on its own. Two averages count as the same if they're within 15%, or 30% if the two were read at speeds more than 15%
+counts if that takes away half of the scatter and both discs have at least twice the errors after it. If both have an error score
+of over 100 from there on, Burnish advises to put less on such a disc. What's before and after is compared on its own. Two averages count as the same if they're within 15%, or 30% if the two were read at speeds more than 15%
 apart, or in different drives. On my three burns of one disc, that finds the same place each time, 3.5 GB.
 
 If a scan was started by hand and read as Burnish would have, `teach()` adds what it found to the record of the burn. So Auto goes by

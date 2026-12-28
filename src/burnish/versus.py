@@ -178,11 +178,16 @@ def _levels(found, end):
     return [(found.kind.group * first / count, second / count) if count else None for count, first, second in sums]
 
 
+def _score(kind, level):
+    """The error score of one of these parts. 100 is about as much as a player should have to put up with."""
+    return 100 * (level[0] / kind.first_limit + level[1])
+
+
 def _turns(kind, both):
     """The place in this list from which on both discs are a lot worse, or a lot better, or None. `both` has what
     _levels() says about the two, for each part that both scans cover."""
     def heights(which):
-        return [math.log(1 + 100 * (pair[which][0] / kind.first_limit + pair[which][1])) for pair in both]
+        return [math.log(1 + _score(kind, pair[which])) for pair in both]
 
     def scatter(values):
         mean = statistics.fmean(values)
@@ -253,9 +258,10 @@ def compare(mine, other):
         rows.append({"name": name, "text": text[0].upper() + text[1:] + ".", "ratios": [round(r, 3) for r in ratios]})
     title = ("Better in one way, worse in another" if fewer and more else "Better" if fewer else "Worse" if more else
              SAME)
-    before, after = (statistics.fmean(a[1] + b[1] for a, b in piece) for piece in pieces) if turn else (0, 0)
-    limit = (f"Both discs get a lot worse at about {size}. That is more likely the disc than the burn, so it is better "
-             "to keep less than that on this kind." if after > before else None)
+    scores = [[statistics.fmean(_score(kind, pair[which]) for pair in piece) for piece in pieces] for which in (0, 1)]
+    are_bad = turn and all(before < after and after > learn.LIMIT for before, after in scores)
+    limit = (f"Both discs go bad at about {size}. That is more likely the disc than the burn, so it is better to put "
+             "less than that on this kind." if are_bad else None)
     return {"title": title, "rows": rows, "note": note, "limit": limit,
             "until": round(where[turn] * end / PARTS) if turn else None}
 
