@@ -62,9 +62,9 @@ cmp build/tour/copy.iso build/tour/mounted/copy.iso
 hdiutil detach build/tour/mounted >/dev/null
 rm -rf build/tour/disc* build/tour/files build/tour/*.iso build/tour/mounted
 # The drive check, the test burn, the burn that was scanned and what the drive says about itself were shared by
-# themselves. Nothing else says anything to others
+# themselves, and that once more after it had burned slower than it says. Nothing else says anything to others
 grep -ho '"test": "[a-z]*"' build/tour/sent/*.json
-test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 4
+test "$(find build/tour/sent -name '*.json' | wc -l)" -eq 5
 
 # Auto: a DVD-RW to get to know the drive with, and then one blank DVD+R after the other. The hidden switches of this
 # drive do what a Lite-On calls HyperTuning, Online HyperTuning and OverSpeed, in that order, and its SmartBurn is

@@ -41,6 +41,8 @@
  *   gaps     leaves a gap wherever a DVD+R pauses
  *   stubborn will not change its burn switches once a burn has begun
  *   earnest  has no test mode for writing, and does not say so when it is asked for
+ *   fooled   takes a disc for a burned one after a burn with its laser on low, until it looks at it afresh
+ *   convinced  the same, until the disc is erased
  *   secret   has a page of settings that nobody knows
  *   one      hands out its pages of settings one by one, and not all at once
  *   deaf     says yes to a change of its own settings, but stays as it is
@@ -71,7 +73,9 @@
  * FAKE_OWN names a file where a Plextor keeps those strategies. Without it, it has two.
  * FAKE_KEPT names a file where a drive keeps its region, and a Plextor or a Pioneer its own settings.
  * FAKE_DEGREES is how warm it says that it is. Without it, it does not know that question, as is usual.
- * FAKE_SLOWER makes it burn as slowly as it is asked to. Without it, it keeps to the speeds on its list.
+ * FAKE_SPEEDS are the speeds that it lists, such as 4,3, in place of 6x, 4x and 2x.
+ * FAKE_SLOWER are those that it does not list, but goes along with, such as 2,1. Asked for any other, it takes the next
+ * slower one that it has. FAKE_SPEEDS_UP is after how many MB it leaves such a speed for the slowest one on its list.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
@@ -350,9 +354,34 @@ static int does(char what) {    /* whether a switch that does this is on */
     const char *signs = getenv("FAKE_SIGNS"), *at = signs ? strchr(signs, what) : NULL;
     return at && drive_switches >> (at - signs + 1) & 1;
 }
+/* Speeds in x, such as "4,3", as kB/s. Returns how many there are. */
+static int speeds_in(const char *text, uint32_t *list, int most) {
+    int n = 0;
+    while (text && *text && n < most) {
+        char *end;
+        list[n++] = (uint32_t)(strtod(text, &end) * 1385 + 0.5);
+        text = *end ? end + 1 : end;
+    }
+    return n;
+}
+static int own_speeds(uint32_t *list) {
+    const char *own = getenv("FAKE_SPEEDS");
+    return speeds_in(own ? own : "6,4,2", list, 4);
+}
 static void set_write_speed(uint32_t kbps) {
-    write_kbps = kbps >= 11080 && does('s') ? 11080 : kbps >= 8310 ? 8310 : kbps >= 5540 ? 5540
-               : kbps < 2770 && getenv("FAKE_SLOWER") ? kbps : 2770;
+    uint32_t list[4], also[4];
+    int n = own_speeds(list), i = 0;
+    for (int k = speeds_in(getenv("FAKE_SLOWER"), also, 4); k-- > 0; ) if (also[k] == kbps) { write_kbps = kbps; return; }
+    while (i < n - 1 && kbps < list[i]) i++;
+    write_kbps = kbps >= 11080 && does('s') ? 11080 : list[i];
+}
+/* How fast it really burns there. Up to 3x it keeps that up all over the disc, and above that it gets there at the edge. */
+static double real_kbps(uint32_t lba) {
+    uint32_t list[4] = { 0 }, going = write_kbps;
+    int n = own_speeds(list);
+    const char *up = getenv("FAKE_SPEEDS_UP");
+    if (up && going < list[n - 1] && lba >= atof(up) * 512) going = list[n - 1];
+    return going * (going < 5540 ? 1 : 0.6 + 0.4 * lba / disc_room());
 }
 static size_t mode_page(uint8_t *r, int page, int changeable) {
     if (page == 0x3F) {                         /* all of them, unless it only has them one by one */
@@ -376,7 +405,8 @@ static size_t mode_page(uint8_t *r, int page, int changeable) {
     r[0] = 0x2A; r[1] = 0x26; r[2] = 0x3F; r[3] = 0x17; r[4] = 0xF1; r[5] = 0x01; r[6] = 0x29;
     put16(r + 8, 11080); put16(r + 12, 1024); put16(r + 14, 11080);
     put16(r + 18, 8310); put16(r + 20, write_kbps); put16(r + 28, write_kbps); put16(r + 30, 3);
-    put16(r + 34, 8310); put16(r + 38, 5540); put16(r + 42, 2770);
+    uint32_t list[4] = { 0 };
+    for (int i = own_speeds(list); i-- > 0; ) if (i < 3) put16(r + 34 + 4 * i, list[i]);
     r[1] = 0x2A;
     return 0x2C;
 }
@@ -397,6 +427,7 @@ static const char *open_mark(void) {
     return path;
 }
 static int unfinished(void) { return disc_file() && !access(open_mark(), F_OK); }
+static int fooled;              /* it thinks that the last burn was a real one */
 static void begin_disc(void) { FILE *f = fopen(open_mark(), "wb"); if (f) fclose(f); }
 static void finish_disc(void) { unlink(open_mark()); memset(&burn, 0, sizeof burn); cold = 0; }
 static int own_mode(void);
@@ -412,7 +443,7 @@ static void note_how(int64_t lba, uint32_t count) {
 /* Whether this disc can take a write there now. 0 or the reason, as a sense code. */
 static int refuses(int64_t lba, uint32_t count) {
     int kind = write_page[2] & 15, cd = disc_is("cd");
-    if (!fault("blank") && !unfinished() && profile() != 0x1A) return 0x3005;       /* it is finished */
+    if (fooled || (!fault("blank") && !unfinished() && profile() != 0x1A)) return 0x3005;       /* it is finished */
     if (profile() == 0x1A && !burn.formatted && fault("blank")) return 0x3110;      /* not formatted */
     if (strchr(disc(), '+') && (lba % 16 || count % 16)) return 0x2400;             /* not whole blocks */
     if (in_steps() && (quickly_erased() || !(write_page[2] & 0x20) || write_page[5] != 16 || lba % 16 || count % 16))
@@ -490,6 +521,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
             double least = disc_is("cd") ? 0 : 0.233 * disc_room();         /* a DVD is always closed 35 mm out */
             double more = least > burn.reserved ? (least - burn.reserved) * 2.048 / write_kbps : 0;
             finish_disc();
+            fooled = pretend && (fault("fooled") || fault("convinced"));
             keep_busy(c[1] & 2, 11 + more);
         }
         if (burn.next && (in_steps() || (plus_r && fault("gaps")))) burn.next += burn.next % 32 ? 0 : 16;
@@ -532,9 +564,8 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (fault("breaks") && lba >= disc_room() / 4) return check_condition(sense, 3, 0x0C, 0);
         if (lba == 0) take_time(20);                      /* it works out how to set the laser */
         if (does('o') && lba && lba % 1024 == 0) { stops++; take_time(2); }     /* and looks at what it has burned */
-        double speed = write_kbps * (write_kbps <= 2770 ? 1 : 0.6 + 0.4 * lba / disc_room());
-        if (pretend) burn_on_low(count * 2.048 / speed);
-        else take_time_by_clock(NULL, count * 2.048 / speed);
+        if (pretend) burn_on_low(count * 2.048 / real_kbps(lba));
+        else take_time_by_clock(NULL, count * 2.048 / real_kbps(lba));
         burn.next = lba + count;
         if (pretend) cold = 0;
         if (pretend || lba < 0) return 0;                 /* before the start is the gap */
@@ -548,6 +579,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
     case 0xA1:                                            /* BLANK */
         if (!discs[which_disc()].rewritable || profile() == 0x1A) return check_condition(sense, 5, 0x30, 5);
         if (pretend) return 0;
+        fooled = 0;
         unlink(path);
         unlink(how_file());
         finish_disc();
@@ -815,6 +847,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     case 0x00: return 0;                                  /* TEST UNIT READY */
     case 0x1B:                                            /* START STOP UNIT */
         if (c[4] & 1) cold |= still_since > 0 && now() - still_since > 0.2;
+        if (c[4] & 1 && fault("fooled")) fooled = 0;
         still_since = c[4] & 1 ? 0 : now();
         take_time(c[4] & 1 ? 2.8 : 1.1);
         return 0;
@@ -841,7 +874,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
     case 0x51:                                            /* READ DISC INFORMATION */
         put16(r, 32);                                     /* rewritable; blank, damaged or complete */
         r[2] = discs[which_disc()].rewritable << 4 |
-               (fault("blank") ? 0 : fault("damaged") ? 0x0A : unfinished() ? 0x05 : 0x0E);
+               (fooled ? 0x0E : fault("blank") ? 0 : fault("damaged") ? 0x0A : unfinished() ? 0x05 : 0x0E);
         r[3] = r[5] = r[6] = 1; r[4] = fault("sessions") ? 2 : 1;
         r[7] = profile() == 0x1A ? (fault("blank") ? 0 : 3) : 0;
         len = 34; asked = c[7] << 8 | c[8]; break;
@@ -907,10 +940,14 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         put16(r, 26); r[4] = 0xD0; r[6] = disc_is("cdrw") ? 0xC0 : 0x80;
         r[8] = 97; r[9] = 24; r[10] = 1; r[12] = 79; r[13] = 59; r[14] = 74;
         len = 28; asked = c[7] << 8 | c[8]; break;
-    case 0xAC:                                            /* GET PERFORMANCE: write speeds */
-        put32(r, (does('s') ? 5 : 4) * 16 - 12);
-        for (int i = 0; i < 4; i++) put32(r + 8 + 16 * i + 12, (uint32_t[]){ 8310, 5540, 2770, 11080 }[i]);
-        len = asked = does('s') ? 8 + 4 * 16 : 8 + 3 * 16; break;
+    case 0xAC: {                                          /* GET PERFORMANCE: write speeds */
+        uint32_t list[5] = { 0 };
+        int own = own_speeds(list);
+        if (does('s')) list[own++] = 11080;
+        put32(r, own * 16 + 4);
+        for (int i = 0; i < own; i++) put32(r + 8 + 16 * i + 12, list[i]);
+        len = asked = 8 + (size_t)own * 16; break;
+    }
     case 0xAD:                                            /* READ DISC STRUCTURE */
         if (disc_is("bd") && c[1] == 1 && c[7] == 0) {
             put16(r, 4098); memcpy(r + 4, "DI", 2); r[16] = 0x22; memcpy(r + 104, "FAKEBDR01", 9); r[115] = 1;

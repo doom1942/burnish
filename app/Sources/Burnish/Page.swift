@@ -373,10 +373,11 @@ extension AppModel {
                 + "the disc stays blank. \(timeLeft(5 * (1 - shown.share)))"
             page.face.burned = 0
         case .slower?:
-            let minutes: Double = plan.disc?.slower.minutes.double ?? 5
+            let minutes: Double = plan.disc?.slower.minutes.double ?? 10
             let left: Double = shown.now.remaining_s.double.map { $0 / 60 } ?? minutes
             page.title = shown.stage == "erase" ? "Erasing the disc first" : "Asking for slower speeds"
-            page.text = "The drive goes through a burn with its laser on low, so nothing is burned. \(timeLeft(left))"
+            page.text = ["The drive goes through a burn with its laser on low, so nothing is burned.", shown.askedSoFar, timeLeft(left)]
+                .filter { !$0.isEmpty }.joined(separator: " ")
             page.face.burned = 0
         case .tool(let tab)?:
             let names = ["erase": "Erasing the disc", "close": "Closing the disc"]
@@ -522,8 +523,7 @@ extension AppModel {
         }
 
         if shown.todo == "slower" {
-            page.note = "It is asked for less than the slowest speed on its list, to see whether it goes along with that. The laser "
-                + "stays on low, so nothing is burned."
+            page.note = "The laser stays on low, so nothing is burned. \(shown.askedSoFar)"
         }
 
         if shown.todo == "test" || shown.todo == "count" {
@@ -694,6 +694,7 @@ extension AppModel {
         if !lessons.isEmpty { page.lesson = (title: "What this disc taught it", text: lessons.joined(separator: " ")) }
         page.main = Deed("Burn another copy") { self.burnAnother() }
         page.rows = rowsAboutResult(.quality, results[.quality]?.report == nil ? nil : shown)
+        if let text = record.speed.sped_up.text.string { page.note = text.sentence }
 
         let last = shown.plan.last.array.compactMap(point)
         if !last.isEmpty { page.lines.append(DiscLine(name: "the last disc", points: last, isMain: false)) }

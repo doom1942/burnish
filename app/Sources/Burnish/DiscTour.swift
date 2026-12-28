@@ -25,8 +25,9 @@ enum DiscTour {
         if !model.page.note.hasPrefix("Burn ") || !model.page.note.contains(" is probably ") {
             failures.append("it does not say which settings it tries: \(model.page.note)")
         }
-        _ = await Tour.wait(seconds: 300) { !(model.results[.tune]?.asked.isEmpty ?? true) || model.running == nil }
-        await Tour.picture("1c asking for less", folder, wait: 0.1)
+        _ = await Tour.wait(seconds: 300) { model.results[.tune]?.asking != nil || model.running == nil }
+        await Tour.picture("1c asking for less", folder, wait: 2)
+        if !model.page.note.hasSuffix("It is asked for 1x.") { failures.append("it does not say what it asks for: \(model.page.note)") }
         _ = await Tour.wait(seconds: 300) { (model.results[.tune]?.stripe.n.int ?? 0) > 8 || model.running == nil }
         await Tour.picture("2 getting to know it", folder, wait: 0.2)
         await advanced("2a getting to know it, advanced", folder)

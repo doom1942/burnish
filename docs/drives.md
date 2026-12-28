@@ -90,10 +90,11 @@ This is the one I have. It's a slim USB drive made by Lite-On (`1c6b:a223`, firm
 - Auto has got to know it with a DVD-RW, from start to finish. The error score was 408 with the drive cold, and 307
   once it was warm. 3x and 4x were too close to call, with 450 and 396. This drive doesn't get on with those discs:
   after about 3 GB, the errors climb to ten times what a player should have to put up with, at any speed.
-- The same DVD-RW three times with Burn by hand, filled to the edge. The first burn was at 4x. For the second, I turned
-  SmartBurn off and switch B on, and there were about 40% fewer PI errors up to 3.4 GB and hardly fewer after it. The
-  third was at 3x after a full erase, and no better than the second. All three go bad at the same place, so that's the
-  disc. It's one burn each way, so it could be luck, and I can't tell yet which of the two switches did it.
+- The same DVD-RW three times with Burn by hand, filled to the edge, and always read at 4x. The first burn was at 4x with
+  switch A on, and scored 649. The second had SmartBurn off and switch B on in place of that, and scored 573. The third
+  had the same settings as the second, but at 3x and after a full erase, and scored 477. All three go bad at about
+  3.5 GB, so that's the disc. It's one burn each way, so it could be luck, and I can't tell yet which of the changes
+  did it.
   [Finding that out](tuning.md#do-they-help) hasn't run on this drive yet.
 - It says it burns those DVD-RWs at 4x and 3x. Whether it [goes along with less](tuning.md#slower-than-it-says) is the
   next thing I'll try.

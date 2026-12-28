@@ -3,8 +3,9 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-"""The simulated drive lists 6x, 4x and 2x for a DVD-RW. With FAKE_SLOWER it goes along with less than that. Its clock
-is not that of the computer, so these numbers are nearly always the same. A busy one makes them a little lower."""
+"""The simulated drive lists 6x, 4x and 2x for a DVD-RW, or what FAKE_SPEEDS says. With FAKE_SLOWER it goes along with
+less than that. Its clock is not that of the computer, so these numbers are nearly always the same. A busy one makes
+them a little lower."""
 import json
 import os
 import sys
@@ -16,7 +17,7 @@ sys.path.insert(0, HERE)
 from test_auto import Discs  # noqa: E402
 from test_drive import DRIVE, WithClock  # noqa: E402
 
-from burnish import auto, crowd, forge, learn, pitforge, signs, slower, writer  # noqa: E402
+from burnish import auto, crowd, forge, learn, pitforge, shared, signs, slower, versus, writer  # noqa: E402
 from burnish.drive import DriveError  # noqa: E402
 
 CODE = "FAKEDISC0001"
@@ -27,11 +28,20 @@ def disc(speeds=(4, 3), **more):
             "disc_status": "blank", "write_speeds_kbps": [round(x * 1385) for x in speeds], "room": 2_298_496, **more}
 
 
-def found(*pairs, slowest=3.0, asks=(2.0, 1.0)):
+def found(*pairs, slowest=3.0):
     """What came of asking for these speeds: (2.0, 3.0) is a drive that burned at 3x when it was asked for 2x."""
     tries = [{"asked_x": asked, "real_x": real, "problem": None if real else "it broke"} for asked, real in pairs]
-    return {"slowest_x": slowest, "tries": tries, "works": [t["asked_x"] for t in tries if slower.does_it(t)],
-            "not_asked": list(asks[len(tries):])}
+    return {"slowest_x": slowest, "tries": tries, "works": [t["asked_x"] for t in tries if slower.does_it(t)]}
+
+
+def a_burn(*parts):
+    """How a burn went that had so many MB at each of these speeds."""
+    burn = writer.Burn()
+    for mb, x in parts:
+        for _ in range(mb):
+            burn.steps.append([burn.written, 512, 512 * 2.048 / 1385 / x, None])
+            burn.written += 512
+    return burn
 
 
 class TestJudging(unittest.TestCase):
@@ -40,31 +50,56 @@ class TestJudging(unittest.TestCase):
             with self.subTest(speeds):
                 self.assertEqual(slower.to_ask(disc(speeds)), asks)
         self.assertEqual(slower.outlook("A DRIVE", disc()),
-                         {"problem": None, "minutes": 5.1, "erases": False, "known": False})
+                         {"problem": None, "minutes": 10.1, "erases": False, "known": False})
+        self.assertEqual(slower.outlook("A DRIVE", disc((4, 2)))["minutes"], 7.2)
         self.assertTrue(slower.outlook("A DRIVE", disc(disc_status="complete"))["erases"])
         self.assertIsNone(slower.outlook("A DRIVE", disc((), disc_status="complete"))["problem"])
         self.assertIn("at 1x as it is", slower.outlook("A DRIVE", disc((2, 1)))["problem"])
         self.assertIn("does not say how fast", slower.outlook("A DRIVE", disc(()))["problem"])
 
     def test_what_counts_as_going_along(self):
-        for made, works in ((((2, 2.0), (1, 1.0)), [2, 1]), (((2, 3.0),), []), (((2, 2.4), (1, 2.0)), [2]),
-                            (((2, 1.9), (1, None)), [2]), (((2, None),), [])):
+        for made, works in ((((2, 2.0), (1, 1.0)), [2, 1]), (((2, 3.0), (1, 3.0)), []), (((2, 2.4), (1, 2.0)), [2]),
+                            (((2, 3.0), (1, 1.0)), [1]), (((2, 1.9), (1, None)), [2]), (((2, None),), [])):
             with self.subTest(str(made)):
                 self.assertEqual(found(*made)["works"], works)
+
+    def test_a_drive_that_does_not_stay_there(self):
+        """The first of these is what the ASUS does when it is asked for 4x."""
+        self.assertIsNone(writer.sped_up(a_burn((270, 3.0), (730, 4.0)), "dvd", 4))
+        at, x = writer.sped_up(a_burn((270, 2.0), (130, 3.0)), "dvd", 2)
+        self.assertTrue(266 * 512 <= at <= 274 * 512)
+        self.assertEqual(x, 3.0)
+        self.assertEqual(writer.sped_up(a_burn((400, 3.0)), "dvd", 2), (0, 3.0))
+        self.assertIsNone(writer.sped_up(a_burn((400, 2.2)), "dvd", 2), "that is close enough")
+        self.assertIsNone(writer.sped_up(a_burn((3000, 1.0), (40, 1.6), (1000, 1.0)), "dvd", 1), "only for a while")
+        self.assertIsNone(writer.sped_up(a_burn(), "dvd", 1))
+        self.assertIsNone(writer.sped_up(a_burn((400, 3.0)), "dvd", None), "nothing was asked for")
+        self.assertIsNone(writer.sped_up(a_burn((400, 180.0)), "dvd", 3), "that is no real drive")
+
+        made = slower._measured(2.0, a_burn((270, 2.0), (130, 3.0)), "dvd")
+        self.assertAlmostEqual(made["real_x"], 2.0, delta=0.1)
+        self.assertEqual((made["then_x"], slower.does_it(made)), (3.0, False))
+        self.assertRegex(slower.went(made), r"^it went at 2\.\dx for the first 28\d MB, and then at 3\.0x$")
+        self.assertEqual([at for at, _x in writer.speeds_of(a_burn((90, 2.0)), "dvd")], [0, 32 * 512, 64 * 512])
+        self.assertEqual([at for at, _x in writer.speeds_of(a_burn((79, 2.0)), "dvd")], [0, 32 * 512])
+        self.assertNotIn("then_x", slower._measured(2.0, a_burn((400, 3.0)), "dvd"))
 
     def test_in_words(self):
         def said(*made):
             return "{title}. {reason}".format(**slower.verdict(found(*made)))
         self.assertEqual(said((2, 2.02), (1, 1.0)),
-                         "It also does 2x and 1x. Asked for 2x it went at 2.0x and asked for 1x it went at 1.0x, and "
-                         "3x is the slowest speed that it lists. So those are on offer for this kind of disc from now "
-                         "on. Only a test burn shows whether slower is better.")
-        self.assertIn("It also does 2x. Asked for 2x it went at 2.0x and asked for 1x it went at 2.0x, and 3x is",
-                      said((2, 2.0), (1, 2.0)))
-        self.assertEqual(said((2, 3.0)),
-                         "3x is as slow as it gets. Asked for 2x it went at 3.0x, so there was no point in asking for "
-                         "1x. How fast it can burn each kind of disc is written into the drive, and no program can add "
-                         "to that.")
+                         "It also does 2x and 1x. Asked for 2x, it went at 2.0x. Asked for 1x, it went at 1.0x. 2x and "
+                         "1x are not on the drive's own list, which ends at 3x, but from now on you can pick them for "
+                         "this kind of disc. Only a test burn shows whether slower is better.")
+        self.assertIn("It also does 1x. Asked for 2x, it went at 3.0x. Asked for 1x, it went at 1.0x. 1x is not on the "
+                      "drive's own list, which ends at 3x, but from now on you can pick it for this kind of disc. ",
+                      said((2, 3.0), (1, 1.0)))
+        self.assertIn("It also does 2x. Asked for 2x, it went at 2.0x. Asked for 1x, it gave up. 2x is not on",
+                      said((2, 2.0), (1, None)))
+        self.assertEqual(said((2, 3.0), (1, 3.0)),
+                         "3x is as slow as it gets. Asked for 2x, it went at 3.0x. Asked for 1x, it went at 3.0x. How "
+                         "fast it can burn each kind of disc is written into the drive, and no program can add to "
+                         "that.")
         self.assertEqual(said((2, None)), "The drive did not go along with it. It gave up: it broke.")
 
     def test_auto_waits_for_a_test_burn(self):
@@ -99,15 +134,19 @@ class TestSlower(WithClock, Discs):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Asking the drive for 1x, although 2x is the slowest speed that it lists for this disc.", out)
         self.assertRegex(out, r"\nAsked for 1x, it went at (2\.0|1\.[6-9])x\n2x is as slow as it gets\. ")
+        self.assertIn("asked for 1x, with the laser on low", out)
         self.assertFalse(os.path.exists(self.disc), "something was burned")
         self.assertEqual((self.speeds(), self.about()["slower"]["known"]), ([6.0, 4.0, 2.0], True))
         self.assertRegex(self.cli("settings")[1], r"yes +Whether it burns slower than it says\. DVD-RW FAKEDISC0001: "
-                                                  r"2x is as slow as it gets\. Asked for 1x it went at \d\.\dx\. How")
+                                                  r"2x is as slow as it gets\. Asked for 1x, it went at \d\.\dx\. H")
 
     def test_a_speed_that_works_is_on_offer_from_then_on(self):
         self.put_in("dvd", FAKE_SLOWER=1)
         code, events = self.events("slower")
         self.assertEqual(code, 0)
+        self.assertEqual([e["x"] for e in events if e["event"] == "asking"], [1.0])
+        text, = (e["text"] for e in events if e["event"] == "asked")
+        self.assertRegex(text, r"^Asked for 1x, it went at (1\.[01]|0\.\d)x$")
         made, = (e["made"] for e in events if e["event"] == "asked")
         self.assertEqual((made["asked_x"], made["problem"]), (1.0, None))
         self.assertAlmostEqual(made["real_x"], 1.0, delta=0.2)
@@ -151,24 +190,150 @@ class TestSlower(WithClock, Discs):
                 self.assertIn("this takes a DVD-RW", self.about()["slower"]["problem"])
         self.assertIsNone(slower.known(DRIVE).get(CODE))
 
+    def asking(self, **env):
+        """What comes of it with a drive that lists 4x and 3x, as {asked: real} and in words, with all events."""
+        for path in signs.files():
+            os.remove(path)
+        self.put_in("dvd", FAKE_SPEEDS="4,3", **env)
+        code, events = self.events("slower")
+        self.assertEqual(code, 0)
+        return ({e["made"]["asked_x"]: e["made"]["real_x"] for e in events if e["event"] == "asked"},
+                events[-1]["record"]["verdict"]["title"], events)
+
     def test_one_speed_after_the_other(self):
-        """It is asked for 1x only if it goes along with 2x."""
-        with mock.patch.object(writer, "listed_speeds", return_value=[(4.0, 5540), (3.0, 4155)]):
-            self.put_in("dvd", FAKE_SLOWER=1)
-            events = self.events("slower")[1]
-            first, second = (e["made"]["real_x"] for e in events if e["event"] == "asked")
-            self.assertAlmostEqual(first, 2.0, delta=0.4)
-            self.assertAlmostEqual(second, 1.0, delta=0.2)
-            self.assertEqual(events[-1]["record"]["verdict"]["title"], "It also does 2x and 1x")
-            left = [e["remaining_s"] for e in events if e["event"] == "progress"]
-            self.assertGreater(max(left), 700, "1x takes a lot longer")
-            self.assertTrue(0 < left[0] <= 306)
-            os.remove(signs.files()[0])
-            self.put_in("dvd")
-            with mock.patch.object(slower, "NEAR", 0.5):
-                events = self.events("slower")[1]
-            self.assertEqual([e["made"]["asked_x"] for e in events if e["event"] == "asked"], [2.0])
-            self.assertIn("so there was no point in asking for 1x", events[-1]["record"]["verdict"]["reason"])
+        """It is asked for 1x whatever comes of 2x, because a drive could have just one of them."""
+        for slow, title, real in (("2,1", "It also does 2x and 1x", (2, 1)), ("1", "It also does 1x", (3, 1)),
+                                  ("2", "It also does 2x", (2, 3)), ("", "3x is as slow as it gets", (3, 3))):
+            with self.subTest(slow):
+                made, said, events = self.asking(FAKE_SLOWER=slow)
+                self.assertEqual(said, title)
+                self.assertAlmostEqual(made[2.0], real[0], delta=0.2 * real[0])
+                self.assertAlmostEqual(made[1.0], real[1], delta=0.2 * real[1])
+                self.assertEqual(self.speeds(), [4.0, 3.0, *(float(x) for x in slow.split(",") if x)])
+                left = [e["remaining_s"] for e in events if e["event"] == "progress"]
+                self.assertTrue(0 < left[0] <= 606)
+                self.assertEqual(max(left) > 700, slow.startswith("2"), "1x takes a lot longer if it goes along")
+
+    def test_a_drive_that_speeds_up_on_the_way(self):
+        with mock.patch.object(slower, "SECTORS", 65536):
+            made, said, events = self.asking(FAKE_SLOWER="2,1", FAKE_SPEEDS_UP=50)
+        self.assertEqual(said, "3x is as slow as it gets")
+        self.assertAlmostEqual(made[1.0], 1.0, delta=0.2)
+        self.assertRegex(events[-1]["record"]["verdict"]["reason"],
+                         r"^Asked for 2x, it went at (2\.[01]|1\.\d)x for the first 5\d MB, and then at \d\.\dx\. "
+                         r"Asked for 1x, it went at (1\.[01]|0\.\d)x for the first 5\d MB, and then at (3\.0|2\.\d)x\. "
+                         r"A speed only counts if the drive keeps to it\. How fast")
+        self.assertEqual(self.speeds(), [4.0, 3.0])
+        self.assertRegex(self.cli("settings")[1], r"for the first 5\d MB, and then at")
+
+    def test_a_drive_that_takes_the_disc_for_a_burned_one(self):
+        """Some do that after a burn with their laser on low, until they look at the disc afresh or have to erase it."""
+        for fault, erased in (("fooled", 0), ("convinced", 2)):
+            with self.subTest(fault), mock.patch.object(writer, "erase", wraps=writer.erase) as erase:
+                made, title, events = self.asking(FAKE_SLOWER="2,1", FAKE_DRIVE=fault)
+                self.assertEqual((title, sorted(made)), ("It also does 2x and 1x", [1.0, 2.0]))
+                self.assertEqual(erase.call_count, erased)
+                self.assertNotIn("so erase it", " ".join(e["text"] for e in events if e["event"] == "log"))
+                self.assertEqual([e["stage"] for e in events if e["event"] == "stage"], ["slower"])
+
+    def test_a_drive_that_gives_up_at_one_of_them(self):
+        """It is asked for the other one all the same."""
+        real = writer.run
+
+        def run(*args, **options):
+            made = real(*args, **options)
+            if args[4] == 2770:
+                made.stopped = "write error at sector 5"
+            return made
+        with mock.patch.object(writer, "run", side_effect=run):
+            made, title, events = self.asking(FAKE_SLOWER="2,1")
+        self.assertEqual(title, "It also does 1x")
+        self.assertEqual(sorted(made), [1.0, 2.0])
+        self.assertIn("Asked for 2x, it gave up. Asked for 1x, it went at ", events[-1]["record"]["verdict"]["reason"])
+        self.assertEqual(self.speeds(), [4.0, 3.0, 1.0])
+        self.assertFalse(self.about()["slower"]["known"], "2x is still open")
+        self.assertEqual(slower.to_share(signs.notes(DRIVE)), {CODE: {"slowest": 3.0, "asked": [1.0], "works": [1.0]}})
+
+        def refuse(*args, **options):
+            if args[4] == 1385:
+                raise DriveError("it will not have it")
+            return run(*args, **options)
+        with mock.patch.object(writer, "run", side_effect=refuse):
+            _made, title, events = self.asking(FAKE_SLOWER="2,1")
+        self.assertEqual(title, "The drive did not go along with it")
+        self.assertEqual(events[-1]["record"]["verdict"]["reason"], "It gave up: it will not have it.")
+        self.assertEqual(slower.to_share(signs.notes(DRIVE)), {})
+        with mock.patch.object(writer, "run", side_effect=DriveError("nothing works")):
+            self.assertIn("nothing works", self.cli("slower")[2])
+
+    def test_how_long_to_watch(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3")
+        self.assertIn("each speed has to be watched for at least 32 MB", self.cli("slower", "--mb", "10")[2])
+        with mock.patch.object(writer, "run", wraps=writer.run) as run:
+            self.assertEqual(self.cli("slower", "--mb", "40")[0], 0)
+            self.assertEqual({call.args[2] for call in run.call_args_list}, {40 * 512})
+
+    def test_a_burn_that_does_not_keep_to_its_speed(self):
+        fast = r"it went at (3\.0|2\.[5-9])x\."
+        for speed, up, said, how in (
+                ("1", 34, r"keep to 1x: from 3\d MB on, " + fast, r"1x for the first 3\d MB and then 3x"),
+                ("1", 0, "keep to 1x: " + fast, "3x in place of 1x"), ("4", 0, None, "4x"), ("3", 34, None, "3x")):
+            with self.subTest(speed, up=up):
+                self.new_disc("dvd", FAKE_SPEEDS="4,3", FAKE_SLOWER="1", FAKE_SPEEDS_UP=up)
+                slower.remember(DRIVE, disc(), found((2, 3.0), (1, 1.0)))
+                code, out, _err = self.burn("--speed", speed, "--after", "none")
+                self.assertEqual(code, 0)
+                self.assertRegex(out, "The drive did not " + said) if said else self.assertNotIn("did not keep", out)
+                record = self.result("burn")
+                self.assertRegex(versus.how(record), f"^{how}, fully erased or new$")
+
+    def test_an_answer_from_before_1x_was_asked_for_as_well(self):
+        """Version 0.14.0 did not ask for 1x if a drive turned down 2x."""
+        self.put_in("dvd", FAKE_SPEEDS="4,3")
+        slower.remember(DRIVE, disc(), {**found((2, 3.0)), "not_asked": [1.0]})
+        self.assertFalse(self.about()["slower"]["known"])
+        self.assertEqual(self.cli("slower")[0], 0)
+        self.assertTrue(self.about()["slower"]["known"])
+
+    def test_drives_learn_from_others_of_their_kind(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3", FAKE_SLOWER="1")
+        self.be_signed_in()
+        self.assertEqual(self.cli("settings")[0], 0)
+        path, = shared.waiting()
+        shared._settle([path])                          # as if it were on GitHub now
+        self.assertEqual(shared.waiting(), [])
+        self.assertEqual(self.cli("slower")[0], 0)
+        self.assertEqual(shared.waiting(), [path], "there is something new about it")
+        self.assertEqual(signs.files(), [path])
+        data, text = shared.contents(path)
+        self.assertEqual(data["slower"], {CODE: {"slowest": 3.0, "asked": [2.0, 1.0], "works": [1.0]}})
+        self.assertIn("\nDVD-RW FAKEDISC0001: It also does 1x", text)
+        no = {**data, "slower": {CODE: {"slowest": 3.0, "asked": [2.0, 1.0], "works": []}}}
+        for others, works in (([data], [1.0]), ([data, no], []), ([data, no, data], [1.0])):
+            row, = shared.combine([{**d, "by": str(n)} for n, d in enumerate(others)])["drives"]
+            self.assertEqual(row["slower"], {CODE: {"slowest": 3.0, "works": works, "drives": len(others)}})
+        with open(crowd.file(), "w", encoding="utf-8") as f:
+            json.dump(shared.combine([{**data, "by": "a"}]), f)
+        os.remove(path)
+        self.assertEqual(self.speeds(), [4.0, 3.0, 1.0])
+        self.assertNotIn("slower", [s["key"] for s in self.about()["auto"]["steps"]], "nobody has to do that twice")
+        self.assertFalse(self.about()["slower"]["known"], "but anybody can")
+        self.assertIn("DVD-RW FAKEDISC0001, says somebody else with this drive: It also does 1x.",
+                      self.cli("settings")[1])
+
+    def test_what_nobody_can_have_found(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3")
+        self.assertEqual(self.cli("slower")[0], 0)
+        good = shared.contents(signs.files()[0])[0]
+        self.assertIsNone(shared.problem_with(good))
+        one = good["slower"][CODE]
+        for change in ({"works": [3.0]}, {"works": [0.5], "asked": [0.5]}, {"x": 1}, {"slowest": "3"}, {"asked": []},
+                       {"asked": [[1.0]]}, {"works": [2.0], "asked": [1.0]}, {"works": None}):
+            with self.subTest(str(change)):
+                self.assertIsNotNone(shared.problem_with({**good, "slower": {CODE: {**one, **change}}}))
+        for bad in ({CODE: []}, {"x" * 40: one}, []):
+            with self.subTest(str(bad)):
+                self.assertIsNotNone(shared.problem_with({**good, "slower": bad}))
 
     def test_stopping(self):
         with mock.patch.object(writer.Writer, "write", side_effect=KeyboardInterrupt):
@@ -217,7 +382,7 @@ class TestSlower(WithClock, Discs):
 
     def test_a_test_burn_shows_whether_it_is_better(self):
         """At 2x there are more errors everywhere, and at 1x even more."""
-        slower.remember(DRIVE, disc(), found((1, 1.0), slowest=2.0, asks=(1.0,)))
+        slower.remember(DRIVE, disc(), found((1, 1.0), slowest=2.0))
         self.put_in("dvd", FAKE_SLOWER=1)
         code, out, err = self.cli("tune", "--yes", "--untested")
         self.assertEqual((code, err), (0, ""))

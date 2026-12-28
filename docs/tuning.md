@@ -55,7 +55,7 @@ With a DVD-RW or DVD+RW, Burnish can sort out a few things before you burn anyth
    helped, it's on for this.
 5. It erases the disc again.
 
-That's about an hour, or an hour and a half if your drive has those settings. What it learns about speeds
+That's about an hour, or a good hour and a half if your drive has those settings. What it learns about speeds
 and settings is only about this kind of disc. What it learns about warming up goes for all of them.
 
 ### Slower than it says
@@ -64,14 +64,22 @@ A drive has a list of speeds for each kind of disc. For my DVD-RWs, mine says 4x
 far as anyone knows, that list is part of the firmware. If a program asks for 2x, the drive takes the closest speed it
 has, and doesn't tell you.
 
-But nobody knows that about your drive until somebody has tried. So Burnish asks for 2x, goes through a short burn with
-the laser on low, and times it. If the drive goes along with that, it asks for 1x too. Nothing gets burned. It's a step
-of getting to know your drive, and you can also do it on its own: put in a DVD-RW, go to **Your drive** and press
-**Find out with this disc**. It takes about five minutes, most of which the drive spends on closing a disc that it hasn't
-burned. A speed that works is on offer for this kind of disc from then on, wherever you choose one.
+But nobody knows that about your drive until somebody has tried. So Burnish asks for 2x and then for 1x, goes through
+a burn with the laser on low each time, and watches how fast it is. Nothing gets burned. It asks for 1x even if the drive
+turns down 2x, because it could have just one of them. It's a step of getting to know your drive, and you can also do it
+on its own: put in a DVD-RW, go to **Your drive** and press **Find out with this disc**. It takes about ten minutes, most
+of which the drive spends on closing a disc that it hasn't burned.
+
+If a speed works, you can pick it for this kind of disc from then on, wherever you choose one. And if you've
+[signed in](database.md), so can everyone else who has your drive. It works with any drive that burns DVD-RWs, but each
+of them gives its own answer.
+
+**Can Burnish make a drive stay that slow?** No. It can only ask, and the drive has the last word. Some change speed on
+the way: if I ask mine for 4x, it does the first 270 MB at 3x. So Burnish watches each speed for 400 MB, and doesn't count
+one that the drive leaves again. If a real burn goes faster than you asked for, Burnish tells you, and from where on.
 
 **Slower isn't better by itself.** A DVD-RW made for 4x is meant to be burned at 2x or 4x. 1x was only for the very
-first ones. So Auto leaves a new speed alone until a test burn has tried it.
+first ones. So Auto leaves a new speed alone until a test burn has tried it. A full DVD takes about an hour at 1x.
 
 It takes a DVD-RW because you can go through a burn on it without burning anything. A DVD+RW can't do that.
 
@@ -109,6 +117,8 @@ only a hint, so Auto tries it on the second one and compares that with the first
 - A DVD+R with what I think is HyperTuning on scored 82. An older disc of the same kind scored 175.
 - A DVD-RW with SmartBurn off and Online HyperTuning on had 40% fewer PI errors than the burn before it, up to
   3.4 GB. It had about as many PI failures, and it was as bad as ever at the edge.
+- The same disc with the same settings, but erased in full and burned at 3x in place of 4x, had an error score of 477.
+  It was 573 before. I don't know yet which of the two did it.
 - I'd burned that kind of DVD-RW 20 times before, with every combination of HyperTuning, Online HyperTuning and
   OverSpeed, and couldn't tell the difference. SmartBurn was on for all of those.
 

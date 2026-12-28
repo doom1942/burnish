@@ -93,6 +93,12 @@ You get the speeds that your drive has for this disc. For a DVD-RW, Burnish can
 [ask it for less](tuning.md#slower-than-it-says) and see whether it plays along. If it doesn't, another drive may have
 more speeds for the same disc. Don't expect too much from it, though. Slower isn't always better.
 
+## "The drive did not keep to 1x"
+
+You asked for 1x, and the drive went faster, right away or further out. It has the last word on that, and no program can
+hold it back. Your disc isn't broken. Have a look at its scan to see how it came out, and try the next speed up if you'd
+rather have the whole disc burned at one speed.
+
 ## I asked for 2x, and the scan goes up to 3x
 
 That's how drives read. They turn the disc at a steady rate, so they get faster towards the edge. The one number you

@@ -105,8 +105,8 @@ burnish check --unmount                           # what works with it
 
 `--identify` takes about five minutes, and the disc is still blank afterwards. [How it works](tuning.md#which-is-which).
 
-`slower` takes about five as well, and doesn't burn anything either. `--erase` is only for a DVD-RW that has something on it.
-[What it's good for](tuning.md#slower-than-it-says).
+`slower` takes about ten, and doesn't burn anything either. `--erase` is only for a DVD-RW that has something on it, and
+`--mb 100` watches each speed for 100 MB in place of 400. [What it's good for](tuning.md#slower-than-it-says).
 
 `region --set 2 --yes` changes the DVD region. **A drive lets you do that five times, ever.** After the fifth, it stays
 the way it is, and nothing brings that back. Some drives only do it with a DVD from that region in them.
