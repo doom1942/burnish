@@ -12,9 +12,15 @@ each burn says something about all of them, and with four of them eight burns ar
 that try them one at a time. It also shows if two of them only do something together. learn.py works
 out what each of them did. If something seems to help, there is another burn with just that, to make
 sure.
+
+All of them have to be alike in everything else. Many drives start a fast burn slowly and go on faster
+from some place on. The ASUS that this was tried with does so at 4x: it is 3x up to 270 MB, then it
+stops for three seconds and goes on at 4x. In eight burns with it, the errors before that place were
+much the same. After it, some had twice as many as others, all the way to the end, and no switch
+explained that. So a drive that does this gets the fastest speed below, where it does not.
 """
 
-from . import learn, mmc, switches, warmth
+from . import learn, mmc, switches, warmth, writer
 
 SIZE = warmth.SIZE              # sectors of each burn, and of those that show what a cold start costs
 SURE = 2                        # more burns to make sure of something, at most
@@ -45,6 +51,20 @@ def tried_with(tests):
 def size_for(disc, size=None):
     """How many sectors each burn has on this disc."""
     return min(size or SIZE, disc.get("room") or SIZE) // mmc.ECC * mmc.ECC
+
+
+def steadier(disc, burned, asked):
+    """If the drive changed its speed on the way in this burn: the fastest one on offer that is no faster than it was
+    before that, in x. 0 if it did not do that, or if there is none. `asked` is the speed that it was asked for."""
+    before = burned["changed"]["from"] if burned.get("changed") else 0
+    return next((x for x, _kbps in writer.offered_speeds(disc) if x <= 1.1 * before and x < asked), 0)
+
+
+def why_slower(burned, x):
+    """What to tell people about that."""
+    return ("This drive goes from {from:.0f}x to {to:.0f}x on the way. From there on, burns can differ a lot by "
+            "themselves. ".format(**burned["changed"])
+            + f"So the switches are compared at {x:g}x, where it does not do that.")
 
 
 def found(tried, disc):

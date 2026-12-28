@@ -93,9 +93,10 @@ This is the one I have. It's a slim USB drive made by Lite-On (`1c6b:a223`, firm
 - The same DVD-RW three times with Burn by hand, filled to the edge, and always read at 4x. The first burn was at 4x with
   switch A on, and scored 649. The second had SmartBurn off and switch B on in place of that, and scored 573. The third
   had the same settings as the second, but at 3x and after a full erase, and scored 477. All three go bad at about
-  3.5 GB, so that's the disc. It's one burn each way, so it could be luck, and I can't tell yet which of the changes
-  did it.
-  [Finding that out](tuning.md#do-they-help) hasn't run on this drive yet.
+  3.5 GB, so that's the disc. It's one burn each way, so some of it is luck.
+- [The switch test](tuning.md#do-they-help) with that kind of disc: none of the four made a clear difference. But burns
+  at 4x can differ a lot from each other after 270 MB, where this drive goes from 3x to 4x. So some of the difference
+  between cold and warm above may have been luck, too. At 3x it keeps to that speed from start to finish.
 - It says it burns those DVD-RWs at 4x and 3x. Whether it [goes along with less](tuning.md#slower-than-it-says) is the
   next thing I'll try.
 - Burnish hasn't burned a DVD+R on it yet. A script of mine that came before PitBurn has, with the same commands,

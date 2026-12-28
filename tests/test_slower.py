@@ -8,6 +8,7 @@ less than that. Its clock is not that of the computer, so these numbers are near
 them a little lower."""
 import json
 import os
+import statistics
 import sys
 import unittest
 from unittest import mock
@@ -17,7 +18,19 @@ sys.path.insert(0, HERE)
 from test_auto import Discs  # noqa: E402
 from test_drive import DRIVE, WithClock  # noqa: E402
 
-from burnish import auto, crowd, forge, learn, pitforge, shared, signs, slower, versus, writer  # noqa: E402
+from burnish import (  # noqa: E402
+    auto,
+    crowd,
+    forge,
+    learn,
+    pitforge,
+    shared,
+    signs,
+    slower,
+    trials,
+    versus,
+    writer,
+)
 from burnish.drive import DriveError  # noqa: E402
 
 CODE = "FAKEDISC0001"
@@ -83,6 +96,38 @@ class TestJudging(unittest.TestCase):
         self.assertEqual([at for at, _x in writer.speeds_of(a_burn((90, 2.0)), "dvd")], [0, 32 * 512, 64 * 512])
         self.assertEqual([at for at, _x in writer.speeds_of(a_burn((79, 2.0)), "dvd")], [0, 32 * 512])
         self.assertNotIn("then_x", slower._measured(2.0, a_burn((400, 3.0)), "dvd"))
+
+    def test_a_change_of_speed_on_the_way(self):
+        changes = a_burn((270, 3.0), (430, 4.0))            # the ASUS at 4x, which also stops there for a moment
+        changes.steps[270][2] += 3.3
+        found_it = writer.change_of(changes, "dvd")
+        self.assertEqual((found_it["from"], found_it["to"]), (3.0, 4.0))
+        self.assertTrue(256 * 512 <= found_it["at"] <= 288 * 512)
+        for name, burn in (("steady", a_burn((700, 3.0))), ("too short to say", a_burn((60, 3.0), (60, 4.0))),
+                           ("little by little", a_burn(*((10, 6 + 2 * n / 70) for n in range(70)))),
+                           ("held up for a while", a_burn((300, 4.0), (90, 1.5), (300, 4.0))),
+                           ("slower", a_burn((300, 4.0), (300, 3.0)))):
+            with self.subTest(name):
+                self.assertIsNone(writer.change_of(burn, "dvd"))
+        for before, asked, x in ((3.0, 4.0, 3.0), (None, 4.0, 0), (2.0, 4.0, 0), (3.0, 3.0, 0)):
+            with self.subTest(before=before, asked=asked):
+                burned = {"changed": {"from": before, "to": 4.0}} if before else {}
+                self.assertEqual(trials.steadier(disc(), burned, asked), x)
+
+    def test_a_cold_start_is_not_the_same_as_a_change_of_speed(self):
+        """These two are burns 3 and 2 of the first test of the switches on the ASUS. They only differ after 270 MB."""
+        def burned(*scores, **more):
+            return {"score": statistics.fmean(scores), **more,
+                    "places": [{"at": (n + 0.5) / 12, "score": s} for n, s in enumerate(scores)]}
+        warm = burned(351, 568, 357, 230, 343, 260, 292, 193, 321, 155, 289, 166)
+        cold = burned(339, 815, 418, 290, 447, 483, 575, 396, 583, 350, 561, 382)
+        self.assertTrue(auto.cost_of_a_cold_start(cold, warm)["helps"])
+        changed = {"changed": {"at": 0.37, "from": 3.0, "to": 4.0}}
+        told = auto.cost_of_a_cold_start(cold, {**warm, **changed})
+        self.assertEqual((told["cold"], told["warm"], told["helps"]), (465.5, 376.5, False))
+        colder = burned(*(2 * p["score"] for p in warm["places"]), **changed)
+        self.assertTrue(auto.cost_of_a_cold_start(colder, warm)["helps"], "that much is no luck")
+        self.assertIsNone(auto.cost_of_a_cold_start(None, warm))
 
     def test_in_words(self):
         def said(*made):
@@ -339,6 +384,34 @@ class TestSlower(WithClock, Discs):
         with mock.patch.object(writer.Writer, "write", side_effect=KeyboardInterrupt):
             self.assertEqual(self.cli("slower")[0], 130)
         self.assertEqual(slower.known(DRIVE), {})
+
+    def test_a_drive_that_changes_its_speed_on_the_way(self):
+        """At 4x, a burn is not like the next one from there on. So the switches of the drive are compared at 3x."""
+        def made(*args, **env):
+            self.new_disc("dvd", **{"FAKE_SPEEDS": "4,3", "FAKE_STEP": "2.2,3", **env})
+            code, events = self.events(*args)
+            self.assertEqual(code, 0)
+            return events, [(len(e["switches"]), e["n"], e["count"]) for e in events if e["event"] == "trial"]
+        with mock.patch.object(writer, "PIECE", 128):
+            events, tried = made("auto", "--yes")
+            self.assertIn("This drive goes from 3x to 4x on the way. From there on, burns can differ a lot by "
+                          "themselves. So the switches are compared at 3x, where it does not do that.",
+                          [e["text"] for e in events if e["event"] == "log"])
+            self.assertEqual(tried, [(n, at, 8) for at, n in enumerate((0, 4, 2, 2, 2, 2, 2, 2))])
+            self.assertEqual([e["n"] for e in events if e["event"] == "burned"], list(range(8)))
+            kept = self.result("tune")["trials"]
+            self.assertEqual((kept["x"], len(kept["burns"])), (3.0, 8))
+            self.assertFalse([b for b in kept["burns"] if "changed" in b])
+            first, second = ({s["key"]: s["minutes"] for s in e["steps"]} for e in events if e["event"] == "plan")
+            self.assertAlmostEqual(second["trials"], first["trials"] * 8 / 7, delta=0.2)
+
+            _events, tried = made("tune", "--yes", "--try-switches", "--untested")
+            self.assertEqual((tried[:3], len(tried)), ([(0, 0, 8), (0, 1, 9), (4, 2, 9)], 9))
+            self.assertEqual(self.result("tune")["trials"]["x"], 3.0)
+
+            _events, tried = made("auto", "--yes", FAKE_SPEEDS="4")         # and this one has nothing else on offer
+            self.assertEqual(len(tried), 7)
+            self.assertEqual(self.result("tune")["trials"]["x"], 4.0)
 
     def test_what_works_for_others_works_here(self):
         with open(crowd.file(), "w", encoding="utf-8") as f:

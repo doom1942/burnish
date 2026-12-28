@@ -76,6 +76,8 @@
  * FAKE_SPEEDS are the speeds that it lists, such as 4,3, in place of 6x, 4x and 2x.
  * FAKE_SLOWER are those that it does not list, but goes along with, such as 2,1. Asked for any other, it takes the next
  * slower one that it has. FAKE_SPEEDS_UP is after how many MB it leaves such a speed for the slowest one on its list.
+ * FAKE_STEP is where it goes on at a fast speed, and how fast it is before that, as on a real SDRW-08D2S-U: 270,3. Without
+ * it, it gets faster little by little.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
  * FAKE_STRIDE is how many sectors the drive moves on between two error counts,
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
@@ -381,6 +383,8 @@ static double real_kbps(uint32_t lba) {
     int n = own_speeds(list);
     const char *up = getenv("FAKE_SPEEDS_UP");
     if (up && going < list[n - 1] && lba >= atof(up) * 512) going = list[n - 1];
+    uint32_t at[2];
+    if (speeds_in(getenv("FAKE_STEP"), at, 2) == 2) return going > at[1] && lba < at[0] / 1385.0 * 512 ? at[1] : going;
     return going * (going < 5540 ? 1 : 0.6 + 0.4 * lba / disc_room());
 }
 static size_t mode_page(uint8_t *r, int page, int changeable) {

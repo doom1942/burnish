@@ -221,8 +221,10 @@ def burn_once(out, drive, session, disc, size, source, kbps, name):
         raise Useless(NO_COUNTS) from e
     out.progress(1.0, f"{name}, errors counted", sector=size)
     out.end_progress()
+    changed = writer.change_of(result, disc["kind"])
     return {"score": round(sum(p["score"] for p in places) / len(places), 1),
-            "ready_s": round(result.ready_seconds or 0, 1), "places": places}, disc
+            "ready_s": round(result.ready_seconds or 0, 1), "places": places,
+            **({"changed": {**changed, "at": round(changed["at"] / size, 3)}} if changed else {})}, disc
 
 
 class Useless(DriveError):
@@ -235,11 +237,15 @@ def try_switches(out, drive, session, disc, first=None, size=None):
     to say anything, the switches to have on from now on, and the disc as it is then."""
     theirs, source = switches.Switches(session), forge.test_data()
     tried = {"x": None, "kbps": None, "sectors": trials.size_for(disc, size), "burns": [], "notes": []}
-    todo = trials.order(theirs.available)
+    todo, limit = trials.order(theirs.available), 0
     if first:
-        tried["burns"].append({"switches": [], **first})
-        out.event("burned", n=None, result=tried["burns"][0])
-        todo = todo[1:]
+        limit = trials.steadier(disc, first, burn.pick_speed(disc, 0)[1])
+        if limit:
+            out.say(trials.why_slower(first, limit))
+        else:
+            tried["burns"].append({"switches": [], **first})
+            out.event("burned", n=None, result=tried["burns"][0])
+            todo = todo[1:]
     made, count, more = 0, len(todo), trials.SURE
     with theirs.put_back():
         while todo:
@@ -250,7 +256,7 @@ def try_switches(out, drive, session, disc, first=None, size=None):
                 if writer.target(disc)["erases_first"]:
                     disc = erase(out, session, False)
                 if not tried["x"]:                  # it can offer others for a disc with something on it
-                    tried["kbps"], tried["x"] = burn.pick_speed(disc, 0)
+                    tried["kbps"], tried["x"] = burn.pick_speed(disc, limit)
                     if not tried["x"]:
                         raise Useless("the drive does not list its write speeds for this disc, so there is nothing to "
                                       "compare")
@@ -269,6 +275,11 @@ def try_switches(out, drive, session, disc, first=None, size=None):
                 tried["notes"].append(f"The burn with {on} went wrong: {e}. The ones after it were left out.")
                 out.say(tried["notes"][-1])
                 break
+            limit = 0 if tried["burns"] else trials.steadier(disc, burned, tried["x"])
+            if limit:                               # then this one says little, and the same comes again at that speed
+                out.say(trials.why_slower(burned, limit))
+                tried["x"], todo, made, count = None, [bits, *todo], made + 1, count + 1
+                continue
             tried["burns"].append({"switches": keys, **burned})
             out.event("burned", n=made, result=tried["burns"][-1])
             made += 1
