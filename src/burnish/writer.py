@@ -43,6 +43,8 @@ PATIENCE = 240              # seconds. A drive may work on its laser for a minut
 PAUSE = 0.5                 # seconds without taking anything that count as a pause
 USUAL_BUFFER = 2 << 20      # bytes, for a drive that does not say how much it can hold
 SHORTEST_CD = 300           # sectors
+TOO_FAST = 1.25             # times the speed that it was asked for, and it is another one
+FASTEST = 60                # x. No drive burns anything that fast, apart from the simulated one
 
 
 # --------------------------------------------------------------------------
@@ -496,6 +498,37 @@ def wait_for_disc(session, limit=1800, every=1):
 
 # --------------------------------------------------------------------------
 # results
+
+PIECE = 32 * 512                # sectors, for the speed at a place: long enough that a pause does not hide it
+
+
+def speeds_of(burn, kind, piece=PIECE):
+    """How fast it went from place to place, as [(sector, x)], each over so many sectors. The last one can be only half
+    as long."""
+    found, at, sectors, seconds, last = [], None, 0, 0.0, len(burn.steps) - 1
+    for i, (start, count, took, _level) in enumerate(burn.steps):
+        at = start if at is None else at
+        sectors, seconds = sectors + count, seconds + took
+        if seconds and sectors >= (piece / 2 if i == last else piece):
+            found.append((at, round(sectors * mmc.SECTOR / 1000 / one_x(kind) / seconds, 2)))
+            at, sectors, seconds = None, 0, 0.0
+    return found
+
+
+def sped_up(burn, kind, x):
+    """If the drive did not stay as slow as it was asked to be: (the sector from which on, how fast in x), or None.
+    A drive can start with the speed that it was asked for, and leave it once it is further out. The sector is 0 if it
+    never went that slow."""
+    places = speeds_of(burn, kind) if x else []
+    fast = [(at, real) for at, real in places if TOO_FAST * x < real < FASTEST]
+    if len(fast) < 2 or len(fast) < len(places) / 20:
+        return None
+    since = 0
+    if fast[0] != places[0]:            # it can have happened a little before that place
+        since = min((at for at, real in speeds_of(burn, kind, PIECE // 8)
+                     if real > TOO_FAST * x and at > fast[0][0] - PIECE), default=fast[0][0])
+    return since, round(statistics.median(real for _at, real in fast), 2)
+
 
 def stats_of(burn, kind):
     """Speeds in MB/s (1 MB = 1,000,000 bytes) and in x, and what the time went on."""

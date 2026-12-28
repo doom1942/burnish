@@ -301,17 +301,19 @@ def cmd_slower(args, out):
         problem = slower.problem_with(disc, once_erased=True)
         if problem:
             raise DriveError(problem)
+        if args.mb and args.mb < slower.SMALLEST:
+            raise DriveError(f"each speed has to be watched for at least {slower.SMALLEST} MB")
         if slower.problem_with(disc):
             _may_use(args, disc)
         out.event("start", record={"test": "slower", "drive": drive.name, "disc": disc})
-        record, _disc = ask_for_less(out, drive, session, disc)
+        record, _disc = ask_for_less(out, drive, session, disc, args.mb)
         about = pitdrive.everything(session, drive)
     pitdrive.tell(out, drive, about)
     out.event("done", record=record, paths={})
     return 0
 
 
-def ask_for_less(out, drive, session, disc):
+def ask_for_less(out, drive, session, disc, mb=0):
     """Find out whether the drive burns this DVD-RW slower than it says. It is erased first if there is something on it,
     and blank afterwards. Returns the record, and the disc with the speeds that it has now."""
     if slower.problem_with(disc):
@@ -320,25 +322,31 @@ def ask_for_less(out, drive, session, disc):
         if problem:
             raise DriveError(problem)
     asks = slower.to_ask(disc)
-    out.say(f"Asking the drive for {asks[0]:g}x, although {slower.slowest(disc):g}x is the slowest speed that it lists "
-            "for this disc. The laser stays on low, so nothing is burned. That takes up to "
-            f"{round(slower.minutes(disc))} minutes, and longer if the drive goes along with it.")
+    out.say(f"Asking the drive for {learn.listed([f'{x:g}x' for x in asks])}, although {slower.slowest(disc):g}x is "
+            "the slowest speed that it lists for this disc. The laser stays on low, so nothing is burned. That takes "
+            f"up to {round(slower.minutes(disc))} minutes, and longer if the drive goes along with it.")
     out.event("stage", stage="slower")
-    began, whole = time.monotonic(), 60 * slower.minutes(disc)
+    began, whole, at = time.monotonic(), 60 * slower.minutes(disc), asks[0]
 
     def tell():
         left = max(0.0, whole - (time.monotonic() - began))
-        out.progress(min(0.95, 1 - left / whole), "with the laser on low", remaining_s=round(left))
+        out.progress(min(0.95, 1 - left / whole), f"asked for {at:g}x, with the laser on low", remaining_s=round(left))
+
+    def ask(x):
+        nonlocal at
+        at = x
+        out.event("asking", x=x)
 
     def show(made):
         nonlocal whole
         out.end_progress()
-        out.event("asked", made=made)
-        out.say(f"Asked for {made['asked_x']:g}x, " + (f"it went at {made['real_x']:.1f}x" if made["real_x"] else
-                                                      "it did not get anywhere"))
-        if slower.does_it(made) and made["asked_x"] != asks[-1]:        # then the next one has its turn
-            whole = time.monotonic() - began + slower.seconds(disc, asks[asks.index(made["asked_x"]) + 1])
-    found = slower.look(session, disc, show, tell)
+        text = f"Asked for {made['asked_x']:g}x, {slower.went(made)}"
+        out.event("asked", made=made, text=text)
+        out.say(text)
+        for x in asks[asks.index(made["asked_x"]) + 1:]:        # one that goes along takes longer over the next one
+            likely = x if slower.does_it(made) else slower.slowest(disc)
+            whole = time.monotonic() - began + slower.seconds(disc, likely)
+    found = slower.look(session, disc, mb * warmth.MB, ask, show, tell)
     slower.remember(drive.name, disc, found)
     record = new_record("slower", drive.name, disc, 0, **found, verdict=slower.verdict(found))
     out.say("{title}. {reason}".format(**record["verdict"]))
@@ -350,10 +358,10 @@ def ask_for_less(out, drive, session, disc):
     return record, disc
 
 
-def ask_for_less_first(out, drive, session, disc):
+def ask_for_less_first(out, drive, session, disc, mb=0):
     """The same as a step of something else, which goes on if this goes wrong. Returns the disc."""
     try:
-        return ask_for_less(out, drive, session, disc)[1]
+        return ask_for_less(out, drive, session, disc, mb)[1]
     except DriveError as e:
         out.end_progress()
         out.say(f"Whether the drive burns slower than it says could not be found out: {e}. It goes on without that.")

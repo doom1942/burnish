@@ -64,6 +64,8 @@ If you start such a scan yourself at the recommended speed, Auto learns from it 
 Each scan is put next to another one of the same kind of disc. That's the last one from another burn, unless you pick a
 different one. Its line is in both graphs, and Burnish tells you which of the two has fewer errors:
 
+![The Disc quality screen with a DVD-RW. A white line above the bars shows that the burn before it had more errors, up to 3.4 GB. Next to the graphs it says how the disc was burned, and that it is better](images/next-to-another.png)
+
 | | |
 |---|---|
 | **Better**, **Worse** | At least 15% fewer or more errors of one sort, and the other sort didn't go the other way |
@@ -73,8 +75,9 @@ different one. Its line is in both graphs, and Burnish tells you which of the tw
 If both discs go bad from some place on, Burnish tells you where. That's usually the disc and not the burn. Another speed
 won't help, but putting less on it will. What comes before that place and what comes after it are compared on their own.
 
-If one of the scans was read faster than the other, or in another drive, that changes the counts all by itself. Burnish
-says so, and only believes in a difference of 30%.
+If one of the scans was read faster than the other, or in another drive, that changes the counts all by itself. I read
+one of my DVD-RWs twice. It scored 477 at 4x, and 605 at 2x. So Burnish warns you, and only believes in a difference of
+30%.
 
 It's still just one disc next to another one. If you want to know whether a setting helps,
 [let Burnish test it](tuning.md#do-they-help).

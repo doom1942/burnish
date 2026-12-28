@@ -28,7 +28,7 @@ import statistics
 import time
 import urllib.parse
 
-from . import VERSION, crowd, explore, github, learn, mmc, rank, report, signs, switches, trials, warmth
+from . import VERSION, crowd, explore, github, learn, mmc, rank, report, signs, slower, switches, trials, warmth
 from .crowd import FORMAT, HOME, keep, settings
 from .drive import DriveError
 
@@ -111,10 +111,14 @@ def _of_drive(path):
     data = {"burnish": VERSION, "test": "drive", "date": about["date"], "drive": kept["drive"],
             **{k: about[k] for k in ("made_by", "buffer_kb", "burns", "pages")}, "features": about["own_features"],
             "switches": ",".join(about["has"]), "signs": found}
+    slow = slower.to_share(kept)
+    if slow:
+        data["slower"] = slow
     maker = f", made by {data['made_by']}" if data["made_by"] else ""
     said = ["What the drive can do", f"Drive: {data['drive']}{maker}", f"Settings: {len(data['pages'])} pages"]
     if found:
         said.append("Burn switches: " + learn.listed([switches.FEATURES[name].name for name in found.values()]))
+    said += [f"{slower.KIND} {code}: {slower.title_of(s['slowest'], s['works'])}" for code, s in slow.items()]
     return data, "\n".join(said)
 
 
@@ -492,9 +496,16 @@ def _check_drive(d):
         _whole(number, "a page", 0, 62)
         _whole(size, "a page", 0, 255)
         _expect(isinstance(mask, str) and re.fullmatch(r"([0-9a-f]{2})*", mask) and len(mask) <= 2 * size, "a page")
+    _expect(isinstance(d.get("slower", {}), dict) and len(d.get("slower", {})) <= 32, "slower")
+    for code, one in d.get("slower", {}).items():
+        _text(code, "a code", 24)
+        _expect(isinstance(one, dict) and set(one) == {"slowest", "asked", "works"}, "slower")
+        _number(one["slowest"], "slowest", 1, 24)
+        asked, works = set(_list(one["asked"], "asked", 1, len(slower.ASKS))), set(_list(one["works"], "works", 0, 9))
+        _expect(works <= asked <= set(slower.ASKS), "asked")
 
 
-MAY_HAVE = {"tune": {"trials"}}
+MAY_HAVE = {"tune": {"trials"}, "drive": {"slower"}}
 RULES = {"tune": (_check_test_burn, {"sectors", "failed", "ways", "stripes"}),
          "disc": (_check_disc, {"sectors", "room", "failed", "ways", "stripes", "parts", "score", "verified", "warm_up",
                                 "auto"}),
@@ -609,6 +620,13 @@ def _latest(said):
     return list({r.get("by"): r for r in said}.values())
 
 
+def _how_slow(said):
+    """Whether drives of one kind burn a DVD-RW slower than they list, as most of them have shown it."""
+    votes = {x: [x in one["works"] for one in said if x in one["asked"]] for x in slower.ASKS}
+    return {"slowest": said[-1]["slowest"], "works": [x for x, v in votes.items() if 2 * sum(v) > len(v)],
+            "drives": len(said)}
+
+
 def _what_it_is(said):
     """What drives of one kind have said about themselves."""
     latest = _latest(said)
@@ -623,10 +641,15 @@ def _what_it_is(said):
             agreed[key] = {"is": name, "drives": names.count(name)}
     agreed = {key: sign for key, sign in agreed.items() if all(             # no two of them can be the same thing
         sign["drives"] > other["drives"] for at, other in agreed.items() if at != key and other["is"] == sign["is"])}
+    slow = {}
+    for r in latest:
+        for code, one in r.get("slower", {}).items():
+            slow.setdefault(code, []).append(one)
     has = [key for key in newest["switches"].split(",") if key]
     pages = {number: (bytes(size), bytes.fromhex(mask).ljust(size, b"\0")) for number, size, mask in newest["pages"]}
     return {**{k: newest[k] for k in ("made_by", "buffer_kb", "burns", "features", "pages")},
             "asked": len(latest), "switches": has, "signs": agreed,
+            "slower": {code: _how_slow(found) for code, found in sorted(slow.items())},
             "not_known": [explore.in_words(s) for s in explore.not_known(pages, switches.named(has))]}
 
 

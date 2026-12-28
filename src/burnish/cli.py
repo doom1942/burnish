@@ -21,6 +21,7 @@ from . import (
     pitglyph,
     pitshare,
     scan,
+    slower,
     strategies,
     switches,
     warmth,
@@ -258,6 +259,9 @@ def build_parser():
     c = command("slower", pitforge.cmd_slower,
                 "find out whether the drive burns a DVD-RW slower than it says, with the laser on low")
     c.add_argument("--erase", action="store_true", help="erase the DVD-RW first if there is something on it")
+    c.add_argument("--mb", type=int, default=0,
+                   help=f"how long to watch each speed for (default {slower.SECTORS // warmth.MB}, because some drives "
+                        "change speed on the way)")
 
     c = command("warmth", pitforge.cmd_warmth,
                 "find out whether this drive burns better once it is warm (DVD-RW, DVD+RW, about 3 hours)")

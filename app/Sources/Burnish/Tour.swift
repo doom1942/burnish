@@ -227,9 +227,10 @@ enum Tour {
         }
         await picture("8k your drive, with a DVD-RW in it", folder)
         model.askForLess(erasing: true)
-        _ = await wait(seconds: 60) { !(model.results[.drive]?.asked.isEmpty ?? true) || model.running == nil }
-        await picture("8k1 asking for less", folder, wait: 0.1)
-        var failures = await finish("asking for less")
+        _ = await wait(seconds: 60) { model.results[.drive]?.asking != nil || model.running == nil }
+        await picture("8k1 asking for less", folder, wait: 2)
+        var failures = model.results[.drive]?.askedSoFar == "It is asked for 1x." ? [] : ["it does not say which speed it asks for"]
+        failures += await finish("asking for less")
         _ = await wait(seconds: 30) { model.plan.disc != nil && !model.plan.isLooking && !model.isAskingDrive }
         await picture("8k2 it goes along with that", folder)
         let shown = model.results[.drive] ?? Results()

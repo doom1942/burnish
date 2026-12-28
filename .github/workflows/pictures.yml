@@ -1,7 +1,7 @@
 # Copyright 2026 Lance D'Souza
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
-# Temporary: pictures of the app for the documents. This branch is deleted afterwards.
+# Temporary: the self-check of the app, with its pictures. This branch is deleted afterwards.
 name: pictures
 on:
   push:
@@ -11,34 +11,47 @@ permissions:
 jobs:
   pictures:
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: make && make build/macscsi-fake
       - run: |
-          sed -i '' 's/"given \\(result.test)"/"given \\(result.test) \\(result.date)"/' app/Sources/Burnish/Tour.swift
-          grep -n '"given ' app/Sources/Burnish/Tour.swift
+          python3 - <<'P'
+          path = "app/Sources/Burnish/DiscTour.swift"
+          s = open(path).read()
+          line = '        await Tour.picture("1c asking for less", folder, wait: 2)\n'
+          assert s.count(line) == 1
+          s = s.replace(line, line + '        _ = await Tour.wait(seconds: 300) { !(model.results[.tune]?.asked.isEmpty ?? true) || model.running == nil }\n'
+                        '        await Tour.picture("1d asking for the next", folder, wait: 3)\n')
+          open(path, "w").write(s)
+          P
       - run: set -o pipefail; make app 2>&1 | tail -60
+      - continue-on-error: true
+        run: app/test.sh build/Burnish.app
       - run: |
+          mkdir -p build/keep
+          for f in build/tour/8k*.png build/tour-disc/1c*.png build/tour-disc/1d*.png; do [ -e "$f" ] && cp "$f" "build/keep/self $(basename "$f")"; done
+          ls build/keep
+      - continue-on-error: true
+        run: |
           root=$PWD
-          mkdir -p build/tour/files
-          python3 tests/made_up.py build/tour/results
-          mkfile -n 1g build/tour/disc
-          echo hello >build/tour/files/hello.txt
-          defaults write -g AppleLocale en_GB
-          defaults write -g AppleLanguages '("en-GB")'
-          python3 tests/inbox.py 8425 build/tour/sent &
-          inbox=$!
-          curl --silent --retry 50 --retry-delay 1 --retry-connrefused --max-time 60 --output /dev/null http://127.0.0.1:8425/user
-          BURNISH_GITHUB=http://127.0.0.1:8425 BURNISH_KEYCHAIN=$root/build/tour/keychain MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=2298496 FAKE_DISC=dvd+r FAKE_DISC_FILE=$root/build/tour/blank BURNISH_TOUR=$root/build/tour \
-            BURNISH_TOUR_FILES=$root/build/tour/files BURNISH_TOUR_IMAGE=$root/build/tour/files/hello.txt \
-            BURNISH_DATABASE=file://$root/tests/replies/database.json "build/Burnish.app/Contents/MacOS/Burnish" 2>&1 | tail -20 || true
-          kill $inbox; ls build/tour
+          rm -rf build/tour-disc
+          mkdir -p build/tour-disc/files
+          film="build/tour-disc/Holiday film.iso"
+          for n in 1 2 3 4; do head -c 155000000 /dev/urandom >"build/tour-disc/files/Film $n.mov"; done
+          hdiutil makehybrid -quiet -udf -iso -joliet -default-volume-name HOLIDAY -o "$film" build/tour-disc/files
+          MACSCSI=$root/build/macscsi-fake FAKE_PACE=60 FAKE_BLOCKS=524288 FAKE_DISC=dvd FAKE_NEXT=dvd+r FAKE_LASER=turns,smart \
+              FAKE_SIGNS=hos FAKE_LASER_PACE=5 FAKE_LOW_PACE=1 FAKE_SPEEDS=4,3 FAKE_SLOWER=1 FAKE_DISC_FILE=$root/build/tour-disc/disc \
+              BURNISH_TOUR=$root/build/tour-disc BURNISH_TOUR_OF=disc \
+              BURNISH_TOUR_IMAGE="$root/$film" BURNISH_DATABASE=file://$root/tests/replies/database.json "build/Burnish.app/Contents/MacOS/Burnish"
+      - run: |
+          for f in build/tour-disc/1c*.png build/tour-disc/1d*.png build/tour-disc/4*.png build/tour-disc/6*.png; do [ -e "$f" ] && cp "$f" "build/keep/two $(basename "$f")"; done
+          ls build/keep
       - if: always()
         run: |
-          for f in build/tour/given*; do
+          for f in build/keep/*.png; do
             [ -e "$f" ] || continue
             sips -Z 1280 "$f" --out build/one.png >/dev/null
             echo "PICTURE $(basename "$f")"; base64 -b 4000 -i build/one.png; echo "END"

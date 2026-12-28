@@ -88,7 +88,7 @@ If you know ImgBurn, DiscSpeed or KProbe, you'll find your way around:
 
 All of it runs from the [command line](docs/command-line.md) too.
 
-<img src="docs/images/disc-quality.png" width="49%" alt="The Disc quality screen: graphs of PI errors, PI failures and read speed, the disc, and a grade"> <img src="docs/images/test-burn.png" width="49%" alt="The Test burn screen: stripes on the disc at four speeds, a graph of the error score of each, and the recipe that comes of it">
+<img src="docs/images/disc-quality.png" width="49%" alt="The Disc quality screen: graphs of PI errors and PI failures, with a white line for the disc before this one. Next to them are the disc, a grade, how it was burned, and that it is better"> <img src="docs/images/test-burn.png" width="49%" alt="The Test burn screen: stripes on the disc at four speeds, a graph of the error score of each, and the recipe that comes of it">
 
 *The pictures are of made-up discs in a simulated drive.*
 

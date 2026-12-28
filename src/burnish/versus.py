@@ -49,9 +49,13 @@ def how(record):
     """How a disc was burned, in a few words: "4x, SmartBurn off and switch B on, quickly erased"."""
     speed = record.get("speed") or {}
     parts = [(start, None, x) for start, x in speed.get("parts") or [[0, speed.get("requested_x")]]]
+    said, up = burn.in_words(parts) or "the drive's own speed", speed.get("sped_up")
+    if up:                              # it did not keep to that
+        said = (f"{said} for the first {mmc.size_text(up['sector'])} and then {up['x']:.0f}x" if up["sector"] else
+                f"{up['x']:.0f}x in place of {said}")
     was = record.get("was") or ("quickly erased" if record.get("erased") else None)
     settings = [text.replace("the drive was ", "") for text in record.get("settings") or ()]
-    return ", ".join(filter(None, (burn.in_words(parts) or "the drive's own speed", *settings, was)))
+    return ", ".join(filter(None, (said, *settings, was)))
 
 
 def _kind(record):

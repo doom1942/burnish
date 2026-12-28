@@ -208,10 +208,13 @@ class TestTogether(unittest.TestCase):
         data["drives"].append({
             "drive": DRIVE.rsplit(" ", 1)[0] + " ZZ99", "connections": [], "counts": None, "works": {}, "warm_up": None,
             "checks": 0, "made_by": "Lite-On", "burns": [], "buffer_kb": 384, "switches": ["a"],
-            "signs": {"a": {"is": "hypertuning", "drives": 3}}, "not_known": []})
+            "signs": {"a": {"is": "hypertuning", "drives": 3}}, "not_known": [],
+            "slower": {"OPTODISCW004": {"slowest": 3.0, "works": [2.0, 1.0], "drives": 1},
+                       "OTHER1": {"slowest": 2.0, "works": [], "drives": 4}}})
         text = database.tables(data, "2026-12-23")
         self.assertIn(f"| {DRIVE} | 3x with HyperTuning on | 82 | 1 |", text)
-        self.assertIn("| Lite-On |  | 384 KB | HyperTuning (a, 3 drives) |", text)
+        self.assertIn("| Lite-On |  | 384 KB | HyperTuning (a, 3 drives) | "
+                      "`OPTODISCW004` at 2x and 1x, `OTHER1` not below 2x |  |", text)
         self.assertIn("Nobody has shared a disc yet", database.tables(shared.combine([]), "2026-12-23"))
         even = shared.combine([tune({8: 50, 6: 50, 4: 50})])
         self.assertIn(f"| {DRIVE} | 8x (nothing to compare) | ", database.tables(even, "2026-12-23"))

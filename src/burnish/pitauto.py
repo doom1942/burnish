@@ -95,7 +95,7 @@ def _find_out(args, out, drive, session, disc, cold, todo):
         tried, on, disc = try_switches(out, drive, session, disc, made["warm"], size)
     if any(step == "slower" for step, _minutes in todo):
         out.event("step", key="slower")
-        disc = ask_for_less_first(out, drive, session, disc)
+        disc = ask_for_less_first(out, drive, session, disc, args.mb)
         if disc.get("unlisted_x"):              # those are tried as well then, which takes longer
             now = dict(auto.set_up_steps(disc))
             _announce(out, disc, [(step, now[step] if step in ("test", "count") else m) for step, m in todo])

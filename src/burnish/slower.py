@@ -7,26 +7,32 @@ A drive has a list of speeds for each kind of disc, and a way to set its laser f
 speed, it takes the closest one that it has, and does not say so. At least, that is what drives are known to do. Nobody
 knows it of a drive before trying. So this asks for less than there is on the list, goes through a burn with the laser
 on low, and measures how fast that was. A speed that works is remembered for that kind of disc, and is on offer like
-any other from then on.
+any other from then on. It asks for 2x and for 1x whatever comes of the other one, because a drive could have just one
+of them.
+
+Some drives change speed on the way. The ASUS that this was first tried with goes from 3x to 4x after 270 MB. So each
+of these burns is long enough to get past such a place, and a speed that the drive leaves again does not count.
 
 Slower is not better by itself, because discs are made for certain speeds. For a DVD-RW made for 4x, the standard has
 2x and 4x. It has 1x only for the first ones. So Auto leaves a new speed alone until a test burn has tried it.
 
-Measuring takes half a minute, but then the disc has to be closed. What is on a DVD-RW and what closes it have to reach
-35 mm from the middle, which is where the first gigabyte ends. So a drive that takes that seriously with its laser on
-low as well is busy for some minutes more.
+Afterwards the disc has to be closed. What is on a DVD-RW and what closes it have to reach 35 mm from the middle, which
+is where the first gigabyte ends. So a drive that takes that seriously with its laser on low as well is busy for some
+minutes more, however short the burn was.
 """
 
 import contextlib
+import statistics
 
 from . import crowd, learn, mmc, signs, writer
-from .drive import INTERRUPTED
+from .drive import INTERRUPTED, DriveError
 
 ASKS = (2.0, 1.0)           # x, in this order
-SECTORS = 48 * 512          # of each try
+SECTORS = 400 * 512         # of each try
+SMALLEST = 32               # MB, because it can take a moment until the speed settles
 LEAST = 1043 * 512          # that have something on them once the disc is closed
-NEAR = 1.25                 # how close it has to come to what it was asked for
 AROUND = 40                 # seconds until it starts
+KIND = "DVD-RW"             # the only one that this works with
 
 
 def _name(disc):
@@ -42,7 +48,7 @@ def slowest(disc):
 def to_ask(disc):
     """The speeds that are worth asking for."""
     least = slowest(disc)
-    return [x for x in ASKS if least and x < least / NEAR]
+    return [x for x in ASKS if least and x < least / writer.TOO_FAST]
 
 
 def problem_with(disc, once_erased=False):
@@ -67,7 +73,7 @@ def seconds(disc, x):
 
 def minutes(disc):
     """How long all of it takes at most, unless the drive does go along with it."""
-    return round(seconds(disc, slowest(disc) or 4) / 60, 1)
+    return round(max(1, len(to_ask(disc))) * seconds(disc, slowest(disc) or 4) / 60, 1)
 
 
 def outlook(drive_name, disc):
@@ -76,50 +82,76 @@ def outlook(drive_name, disc):
     problem = problem_with(disc, once_erased=True)
     return {"problem": problem} if problem else {
         "problem": None, "minutes": minutes(disc), "erases": problem_with(disc) is not None,
-        "known": _name(disc) in known(drive_name)}
+        "known": is_known(drive_name, disc)}
 
 
-def look(session, disc, on_try=lambda made: None, on_time=lambda: None):
-    """Ask for each of those speeds in turn, until the drive does not go along with one. Nothing is burned. Returns what
-    is worth keeping of it."""
-    tries, asks = [], to_ask(disc)
-    for x in asks:
-        made = writer.run(session, disc, SECTORS, lambda _sector, count: bytes(count * mmc.SECTOR),
-                          round(x * writer.one_x(disc["kind"])), writer.Way(simulate=True),
-                          on_batch=lambda _burn, _new: on_time(), on_wait=lambda _share: on_time())
-        if made.stopped == INTERRUPTED:
-            raise KeyboardInterrupt
-        real = writer.stats_of(made, disc["kind"]).get("average", {}).get("x")
-        tries.append({"asked_x": x, "real_x": real, "problem": made.stopped})
+def look(session, disc, sectors=0, on_ask=lambda x: None, on_try=lambda made: None, on_time=lambda: None):
+    """Ask for each of those speeds in turn, for a burn of so many sectors. Nothing is burned. Returns what is worth
+    keeping of it. A drive that gives up at one speed may still take the next."""
+    tries = []
+    for x in to_ask(disc):
+        on_ask(x)
+        try:
+            if tries and tries[-1]["problem"]:
+                writer.look_afresh(session)
+            made = writer.run(session, disc, sectors or SECTORS, lambda _sector, count: bytes(count * mmc.SECTOR),
+                              round(x * writer.one_x(disc["kind"])), writer.Way(simulate=True),
+                              on_batch=lambda _burn, _new: on_time(), on_wait=lambda _share: on_time())
+        except DriveError as e:
+            if not tries:
+                raise
+            tries.append({"asked_x": x, "real_x": None, "problem": str(e)})
+        else:
+            if made.stopped == INTERRUPTED:
+                raise KeyboardInterrupt
+            tries.append(_measured(x, made, disc["kind"]))
         on_try(tries[-1])
-        if not does_it(tries[-1]):
-            break
-    return {"slowest_x": slowest(disc), "tries": tries, "works": [t["asked_x"] for t in tries if does_it(t)],
-            "not_asked": asks[len(tries):]}
+    return {"slowest_x": slowest(disc), "tries": tries, "works": [t["asked_x"] for t in tries if does_it(t)]}
+
+
+def _measured(x, burn, kind):
+    """How fast that was. If the drive began with the speed that it was asked for and then left it, `real_x` is how fast
+    it was before that, `until` is the sector, and `then_x` how fast it was from there on."""
+    made = {"asked_x": x, "real_x": writer.stats_of(burn, kind).get("average", {}).get("x"), "problem": burn.stopped}
+    since, then_x = writer.sped_up(burn, kind, x) or (0, None)
+    if since:
+        before = [real for at, real in writer.speeds_of(burn, kind, writer.PIECE // 8) if at < since]
+        made.update(real_x=round(statistics.median(before), 2), until=since, then_x=then_x)
+    return made
 
 
 def does_it(made):
-    """Whether the drive went along with it. These speeds are slow enough to keep up all over the disc."""
-    return bool(made["real_x"]) and not made["problem"] and made["real_x"] <= NEAR * made["asked_x"]
+    """Whether the drive went along with it, all the way. These speeds are slow enough to keep up all over the disc."""
+    return bool(made["real_x"]) and not made["problem"] and not made.get("then_x") and \
+        made["real_x"] <= writer.TOO_FAST * made["asked_x"]
+
+
+def went(made):
+    """How fast that was, in words."""
+    if made["problem"] or not made["real_x"]:
+        return "it gave up"
+    said = f"it went at {made['real_x']:.1f}x"
+    if made.get("then_x"):
+        said += f" for the first {mmc.size_text(made['until'])}, and then at {made['then_x']:.1f}x"
+    return said
 
 
 def verdict(found):
     """What came of it, in words."""
-    asked = [t for t in found["tries"] if t["real_x"] and not t["problem"]]
-    if not asked:
+    if not any(t["real_x"] and not t["problem"] for t in found["tries"]):
         why = found["tries"][-1]["problem"] or "it did not say how fast it was"
         return {"title": "The drive did not go along with it", "reason": f"It gave up: {why}."}
-    went = learn.listed([f"asked for {t['asked_x']:g}x it went at {t['real_x']:.1f}x" for t in asked])
-    went = went[0].upper() + went[1:]
-    if found["works"]:
-        these = "those are" if len(found["works"]) > 1 else "that is"
-        return {"title": f"It also does {learn.listed([f'{x:g}x' for x in found['works']])}",
-                "reason": f"{went}, and {found['slowest_x']:g}x is the slowest speed that it lists. So {these} on "
-                          "offer for this kind of disc from now on. Only a test burn shows whether slower is better."}
-    return {"title": f"{found['slowest_x']:g}x is as slow as it gets",
-            "reason": went + (f", so there was no point in asking for {found['not_asked'][0]:g}x"
-                              if found["not_asked"] else "")
-            + ". How fast it can burn each kind of disc is written into the drive, and no program can add to that."}
+    said = " ".join(f"Asked for {t['asked_x']:g}x, {went(t)}." for t in found["tries"])
+    if any(t.get("then_x") for t in found["tries"]):
+        said += " A speed only counts if the drive keeps to it."
+    works = [f"{x:g}x" for x in found["works"]]
+    if works:
+        said += (f" {learn.listed(works)} {'are' if works[1:] else 'is'} not on the drive's own list, which ends at "
+                 f"{found['slowest_x']:g}x, but from now on you can pick {'them' if works[1:] else 'it'} for this kind "
+                 "of disc. Only a test burn shows whether slower is better.")
+    else:
+        said += (" How fast it can burn each kind of disc is written into the drive, and no program can add to that.")
+    return {"title": title_of(found["slowest_x"], found["works"]), "reason": said}
 
 
 # --------------------------------------------------------------------------
@@ -135,10 +167,22 @@ def known(drive_name, where=None):
     return kept if isinstance(kept, dict) else {}
 
 
+def _answered(found):
+    """The speeds that it was asked for without giving up."""
+    return {t["asked_x"] for t in found["tries"] if not t["problem"]}
+
+
+def is_known(drive_name, disc):
+    """Whether this drive has answered for all of these speeds with such a disc. Version 0.14.0 left out 1x if it turned
+    down 2x."""
+    found = known(drive_name).get(_name(disc))
+    return bool(found) and _answered(found) >= set(to_ask(disc))
+
+
 def is_open(drive_name, disc):
-    """Whether this can be tried with this disc, and has not been."""
+    """Whether this can be tried with this disc, and neither this drive nor another one like it has been."""
     about = outlook(drive_name, disc)
-    return not about["problem"] and not about["known"]
+    return not about["problem"] and not about["known"] and _name(disc) not in of_others(drive_name)
 
 
 def add(drive_name, disc, where=None):
@@ -146,7 +190,9 @@ def add(drive_name, disc, where=None):
     own = writer.listed_speeds(disc)
     if own and not disc.get("unlisted_x"):
         mine = known(drive_name, where).get(_name(disc))
-        new = [x for x in to_ask(disc) if x in (mine["works"] if mine else _of_others(drive_name, disc))]
+        works = mine["works"] if mine else {*of_others(drive_name).get(_name(disc), {}).get("works", ()),
+                                            *_burned_at(drive_name, disc)}
+        new = [x for x in to_ask(disc) if x in works]
         if new:
             disc["unlisted_x"] = new
             disc["write_speeds_kbps"] = [*disc["write_speeds_kbps"],
@@ -154,8 +200,26 @@ def add(drive_name, disc, where=None):
     return disc
 
 
-def _of_others(drive_name, disc):
-    """The speeds that others have burned this kind of disc at, with the same drive and firmware."""
+def to_share(kept):
+    """What of it goes into the shared database, {maker's code: {"slowest", "asked", "works"}}. `kept` is what
+    signs.notes() has."""
+    return {name.partition(" ")[2]: {"slowest": found["slowest_x"], "asked": sorted(_answered(found), reverse=True),
+                                     "works": found["works"]}
+            for name, found in (kept.get("slower") or {}).items() if name.startswith(KIND + " ") and _answered(found)}
+
+
+def of_others(drive_name):
+    """What came of it with other drives of the same model and firmware, {kind of disc: {"slowest", "works", "drives"}}.
+    Empty for people who have not signed in."""
+    with contextlib.suppress(LookupError, TypeError, AttributeError):
+        for row in (crowd.load() or {}).get("drives", ()):
+            if row["drive"] == drive_name:
+                return {f"{KIND} {code}": about for code, about in (row.get("slower") or {}).items()}
+    return {}
+
+
+def _burned_at(drive_name, disc):
+    """The speeds that others have burned this kind of disc at, with the same model and firmware."""
     used, kind = set(), (drive_name, mmc.short_name(disc["type"]), disc.get("manufacturer_code"))
     with contextlib.suppress(LookupError, TypeError, ValueError):
         for one in (crowd.load() or {}).get("kinds", ()) if kind[2] else ():
@@ -164,7 +228,15 @@ def _of_others(drive_name, disc):
     return used
 
 
+def title_of(slowest_x, works):
+    return (f"It also does {learn.listed([f'{x:g}x' for x in works])}" if works else
+            f"{slowest_x:g}x is as slow as it gets")
+
+
 def in_words(drive_name, where=None):
     """All of that for the page about the drive, or None if nothing has been tried."""
-    said = [(name, verdict(found)) for name, found in known(drive_name, where).items()]
-    return " ".join(f"{name}: {v['title']}. {v['reason']}" for name, v in said[-2:]) or None
+    mine = known(drive_name, where)
+    said = [f"{name}: {v['title']}. {v['reason']}" for name, v in ((n, verdict(f)) for n, f in mine.items())]
+    theirs = [f"{name}, says somebody else with this drive: {title_of(about['slowest'], about['works'])}."
+              for name, about in of_others(drive_name).items() if name not in mine]
+    return " ".join([*theirs[-2:], *said[-2:]]) or None
