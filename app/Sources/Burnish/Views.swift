@@ -577,7 +577,7 @@ private struct NextTo: View {
                     }
                 }
                 .help(name(versus["with"]))
-                Text(title).font(.system(size: 17, weight: .semibold))
+                Text(title).font(.system(size: 17, weight: .semibold)).padding(.top, 5)
                 ForEach(Array(versus.rows.array.enumerated()), id: \.offset) { _, row in
                     Text(row.text.string ?? "").fixedSize(horizontal: false, vertical: true)
                 }
