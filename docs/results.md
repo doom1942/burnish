@@ -70,9 +70,8 @@ different one. Its line is in both graphs, and Burnish tells you which of the tw
 | **About the same** | Less than that. If you burn the same thing twice, you don't get the same disc twice |
 | **Better in one way, worse in another** | Say, fewer PI errors and more PI failures |
 
-If both discs get a lot worse from some place on, Burnish tells you where, and compares what comes before it and what
-comes after it on their own. That's usually the disc and not the burn. Another speed won't help, but putting less on it
-will.
+If both discs go bad from some place on, Burnish tells you where. That's usually the disc and not the burn. Another speed
+won't help, but putting less on it will. What comes before that place and what comes after it are compared on their own.
 
 If one of the scans was read faster than the other, or in another drive, that changes the counts all by itself. Burnish
 says so, and only believes in a difference of 30%.
