@@ -36,7 +36,7 @@ whether you should copy it while you still can.
 No two drives burn alike, so Burnish starts by finding out what yours is like.
 
 - **With a DVD-RW or DVD+RW**, it tries every speed, counts the errors, and checks whether the drive does
-  better once it's warm. That's about 50 minutes on its own, once, and you get the disc back.
+  better once it's warm. That's about an hour on its own, once, and you get the disc back.
 - **Does your drive have SmartBurn, HyperTuning and the like?** Drives made by Lite-On do, and Lite-On never
   said much about them. If you've heard of them, it's probably from ImgBurn. Burnish asks the drive which
   ones it has. Then it burns the same disc again and again with those on and off, and tells you which of

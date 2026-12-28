@@ -373,10 +373,10 @@ extension AppModel {
                 + "the disc stays blank. \(timeLeft(5 * (1 - shown.share)))"
             page.face.burned = 0
         case .slower?:
-            let minutes: Double = plan.disc?.slower.minutes.double ?? 3
+            let minutes: Double = plan.disc?.slower.minutes.double ?? 5
+            let left: Double = shown.now.remaining_s.double.map { $0 / 60 } ?? minutes
             page.title = shown.stage == "erase" ? "Erasing the disc first" : "Asking for slower speeds"
-            page.text = "The drive goes through a few short burns with its laser on low, so nothing is burned. "
-                + timeLeft(minutes * (1 - shown.share))
+            page.text = "The drive goes through a burn with its laser on low, so nothing is burned. \(timeLeft(left))"
             page.face.burned = 0
         case .tool(let tab)?:
             let names = ["erase": "Erasing the disc", "close": "Closing the disc"]

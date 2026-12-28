@@ -477,10 +477,14 @@ itself as well, the speed that the checks allow is the limit.
 ### Slower than the drive says
 
 A drive says which speeds it has for the disc in it, in GET PERFORMANCE. `burn.pick_speed()` only ever asks for one of those.
-`slower.look()` also asks for 2x and 1x, if the slowest one on the list is faster than that. For the slowest one, and then for
-each of them, it sends 48 MB with the test write bit on, which keeps the laser on low, and takes the time once the drive's buffer
-is full. A speed works if it comes out at most a quarter faster than asked, and at least a fifth slower than the slowest one on the
-list. The second is for drives that start below the speed they say.
+`slower.look()` also asks for 2x, if the slowest one on the list is faster than that. It sends 48 MB with the test write bit on,
+which keeps the laser on low, and takes the time once the drive's buffer is full. If that comes out at most a quarter faster than
+asked, the speed works, and 1x is next. That's half a minute of work, but then the drive goes through closing the disc. What closes a
+DVD-RW has to reach 35 mm from the middle, [about 1 GB out](https://lists.alioth.debian.org/pipermail/debburn-devel/2011-March/000839.html),
+and I don't know yet which drives go through all of that with the laser on low. So Burnish allows for five minutes.
+
+A drive stays in its test mode until it hears otherwise, and may then only pretend to erase a disc. `writer.for_real()` ends it, after
+each simulated burn and before anything gets erased.
 
 What came of it is kept with what's known about the drive, for each maker's code. From then on, `slower.add()` puts the speeds that
 work on the list, as `unlisted_x`, before anything else looks at it. It does the same with those at which somebody else has burned
@@ -637,7 +641,7 @@ this and doesn't analyse anything itself. Every object has an `event`:
 | `region` | `region` | `region`: its number, how often it can still be changed as `left`, and whether it is `enforced` |
 | `try` | the drive has set its laser with one of its hidden switches on | `n`, `count`, and `made`: the `switches` that were on, `laser_s`, how long that took, and the `speeds` that the drive offered |
 | `signs` | all of them have been tried | `record` and `paths` of what that showed |
-| `asked` | the drive has gone through a burn at a speed that it was asked for, with the laser on low | `n`, `count`, and `made`: `asked_x`, `real_x`, and the `problem` if it broke off |
+| `asked` | the drive has gone through a burn at a speed that it was asked for, with the laser on low | `made`: `asked_x`, `real_x`, and the `problem` if it broke off |
 | `slower` | all of those have been tried | `record`, with `slowest_x`, the slowest speed that the drive lists, the ones below it that it `works` with, and `verdict` |
 | `sectors` | `sector` | `first`, `count`, `size` and `last`, the `lines` to show for the first one, and the `file` that it belongs to |
 | `image` | `image` | `image`: its name, size, label and number of files, `items` with the size of each thing it is made of, and `note` if something about it is odd |

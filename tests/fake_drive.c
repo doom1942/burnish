@@ -477,8 +477,10 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         return 0;
     case 0x35:                                            /* flush. Written in one go, that also finishes the disc */
         if (!plus_r && profile() != 0x1A && burn.reserved && burn.next >= burn.reserved) {
+            double least = disc_is("cd") ? 0 : 0.233 * disc_room();         /* a DVD is always closed 35 mm out */
+            double more = least > burn.reserved ? (least - burn.reserved) * 2.048 / write_kbps : 0;
             finish_disc();
-            keep_busy(c[1] & 2, 11);
+            keep_busy(c[1] & 2, 11 + more);
         }
         if (burn.next && (in_steps() || (plus_r && fault("gaps")))) burn.next += burn.next % 32 ? 0 : 16;
         return 0;
@@ -520,7 +522,7 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (fault("breaks") && lba >= disc_room() / 4) return check_condition(sense, 3, 0x0C, 0);
         if (lba == 0) take_time(20);                      /* it works out how to set the laser */
         if (does('o') && lba && lba % 1024 == 0) { stops++; take_time(2); }     /* and looks at what it has burned */
-        take_time_by_clock(NULL, count * 2.048 / (write_kbps * (0.6 + 0.4 * lba / disc_room())));
+        take_time_by_clock(NULL, count * 2.048 / (write_kbps * (write_kbps <= 2770 ? 1 : 0.6 + 0.4 * lba / disc_room())));
         burn.next = lba + count;
         if (pretend) cold = 0;
         if (pretend || lba < 0) return 0;                 /* before the start is the gap */

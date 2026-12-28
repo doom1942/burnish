@@ -55,7 +55,7 @@ With a DVD-RW or DVD+RW, Burnish can sort out a few things before you burn anyth
    helped, it's on for this.
 5. It erases the disc again.
 
-That's about 50 minutes, or an hour and a half if your drive has those settings. What it learns about speeds
+That's about an hour, or an hour and a half if your drive has those settings. What it learns about speeds
 and settings is only about this kind of disc. What it learns about warming up goes for all of them.
 
 ### Slower than it says
@@ -64,11 +64,11 @@ A drive has a list of speeds for each kind of disc. For my DVD-RWs, mine says 4x
 far as anyone knows, that list is part of the firmware. If a program asks for 2x, the drive takes the closest speed it
 has, and doesn't tell you.
 
-But nobody knows that about your drive until somebody has tried. So Burnish asks for 2x and 1x, goes through a short
-burn at each with the laser on low, and times it. That takes about three minutes, and nothing gets burned. It's a step
+But nobody knows that about your drive until somebody has tried. So Burnish asks for 2x, goes through a short burn with
+the laser on low, and times it. If the drive goes along with that, it asks for 1x too. Nothing gets burned. It's a step
 of getting to know your drive, and you can also do it on its own: put in a DVD-RW, go to **Your drive** and press
-**Find out with this disc**. If the drive goes along with it, that speed is on offer for this kind of disc from then
-on, wherever you choose one.
+**Find out with this disc**. It takes about five minutes, most of which the drive spends on closing a disc that it hasn't
+burned. A speed that works is on offer for this kind of disc from then on, wherever you choose one.
 
 **Slower isn't better by itself.** A DVD-RW made for 4x is meant to be burned at 2x or 4x. 1x was only for the very
 first ones. So Auto leaves a new speed alone until a test burn has tried it.
