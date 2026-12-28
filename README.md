@@ -1,6 +1,6 @@
 # What people have found with Burnish
 
-10 results so far, the last one from 2026-12-28. This is where
+11 results so far, the last one from 2026-12-28. This is where
 [Burnish](https://github.com/doom1942/burnish) looks when you burn a kind of disc for the first time. It reads
 [burnish.json](burnish.json), and the tables below say the same for people.
 
@@ -37,7 +37,7 @@ have the same drive, [see if you get the same](https://github.com/doom1942/burni
 
 | Drive | Made by | Burns | Buffer | Burn switches | Slower than it lists | Settings nobody has explained |
 |---|---|---|---|---|---|---|
-| ASUS SDRW-08D2S-U BA01 | Lite-On | CD-R, CD-RW, DVD-R, DVD-RW, DVD-R DL, DVD+R, DVD+RW, DVD+R DL |  | SmartBurn off, Switch A, Switch B, Switch C |  |  |
+| ASUS SDRW-08D2S-U BA01 | Lite-On | CD-R, CD-RW, DVD-R, DVD-RW, DVD-R DL, DVD+R, DVD+RW, DVD+R DL | 384 KB | SmartBurn off, Switch A, Switch B, Switch C | `OPTODISCW004` not below 3x |  |
 
 Some drives have settings that their maker never explained. The last column says where they are. If you work out
 what one of them does, [please tell me](https://github.com/doom1942/burnish/issues/new/choose), and Burnish can learn to use it.
