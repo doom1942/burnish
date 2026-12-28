@@ -1,6 +1,6 @@
 # What people have found with Burnish
 
-1 result so far, the last one from 2026-12-23. This is where
+9 results so far, the last one from 2026-12-28. This is where
 [Burnish](https://github.com/doom1942/burnish) looks when you burn a kind of disc for the first time. It reads
 [burnish.json](burnish.json), and the tables below say the same for people.
 
@@ -17,19 +17,27 @@ have the same drive, [see if you get the same](https://github.com/doom1942/burni
 
 | Disc | Maker's code | Drive | The best way | Error score | People who got the same | Used | Right | And then |
 |---|---|---|---|---|---|---|---|---|
-| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x (no clear winner) | 314 | nobody else has tried it yet | 0 |  | 4x (+13%) |
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 4x (no clear winner) | 449 | nobody else has tried it yet | 0 |  | 3x with SmartBurn off and switch B on (+9%), 4x with SmartBurn off and switch B on (+12%), 4x with switch A on (+12%) |
 
 ## How burns came out
 
-Nobody has shared a burn yet.
+| Disc | Maker's code | Drive | Speed | Error score | Burns |
+|---|---|---|---|---|---|
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 3x with SmartBurn off and switch B on | 477 | 1 |
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 4x with SmartBurn off and switch B on | 573 | 1 |
+| DVD-RW | `OPTODISCW004` | ASUS SDRW-08D2S-U BA01 | 4x with switch A on | 649 | 1 |
 
 ## Drives
 
-Nobody has shared a drive check yet.
+| Drive | Connection | Error counts by | Error counts | Read speed | Speed control | Seek time | Cache | Spin-up | Warming up | Checks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ASUS SDRW-08D2S-U BA01 | USB 1c6b:a223 | Lite-On / MediaTek | yes | yes | yes | yes | yes | yes |  | 3 |
 
 ## What the drives say about themselves
 
-Nobody has shared this yet.
+| Drive | Made by | Burns | Buffer | Burn switches | Settings nobody has explained |
+|---|---|---|---|---|---|
+| ASUS SDRW-08D2S-U BA01 | Lite-On | CD-R, CD-RW, DVD-R, DVD-RW, DVD-R DL, DVD+R, DVD+RW, DVD+R DL |  | SmartBurn off, Switch A, Switch B, Switch C |  |
 
 Some drives have settings that their maker never explained. The last column says where they are. If you work out
 what one of them does, [please tell me](https://github.com/doom1942/burnish/issues/new/choose), and Burnish can learn to use it.
