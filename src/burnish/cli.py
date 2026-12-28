@@ -129,9 +129,12 @@ def build_parser():
     c = command("spin", pitglyph.cmd_spin, "spin-up and spin-down time")
     c.add_argument("--json", action="store_true")
 
-    c = command("compare", pitglyph.cmd_compare, "overlay two to four saved quality scans", device=False, saves=True)
-    c.add_argument("scans", nargs="+", help="saved .json, .csv or .html files")
+    c = command("compare", pitglyph.cmd_compare, "lay up to four saved quality scans over each other, and say whether "
+                "the last one is any better", device=False, saves=True)
+    c.add_argument("scans", nargs="+", help="saved .json, .csv or .html files. With only one, it is compared with the "
+                   "last one before it of that kind of disc")
     c.add_argument("--out", help="where to write the page")
+    c.add_argument("--no-page", action="store_true", help="only say whether it is better")
     c = command("show", pitglyph.cmd_show, "summarise a saved result", device=False)
     c.add_argument("result")
     c = command("report", pitglyph.cmd_report, "rebuild the page of a saved result", device=False)

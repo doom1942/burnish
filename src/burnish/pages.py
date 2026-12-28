@@ -276,12 +276,17 @@ def disc_map(picture):
 # --------------------------------------------------------------------------
 # pages
 
+def _burned(made):
+    return f"{made['date'].replace('T', ' ')}: {made['how']}" if made else None
+
+
 def _about(record):
     disc, speed = record.get("disc") or {}, record.get("speed") or {}
     return [("Drive", record["drive"]), ("Disc", disc.get("type")),
             ("Manufacturer code", disc.get("manufacturer_code")), ("Book type", disc.get("book_type")),
             ("Size", f"{disc['blocks'] * mmc.SECTOR / 1e9:.2f} GB" if disc.get("blocks") else None),
-            ("Speed", speed.get("text")), ("Error counts from", record.get("driver")),
+            ("Speed", speed.get("text")), ("Burned", _burned(record.get("burned"))),
+            ("Error counts from", record.get("driver")),
             ("Read with", record.get("reader")), ("Date", record["date"].replace("T", " "))]
 
 
@@ -790,8 +795,9 @@ def _seconds_plot(rows):
             f'<span class="soft">each dot is one try</span></header>{"".join(out)}</svg></div>')
 
 
-def compare_page(loaded):
-    """Overlay two to four quality scans. loaded: [(name, record, scan), ...]"""
+def compare_page(loaded, outcome=""):
+    """Overlay two to four quality scans. loaded: [(name, record, scan), ...]. `outcome` is whether the
+    second one is any better than the first, in words."""
     kinds = {scan.kind.key for _n, _r, scan in loaded}
     if len(kinds) > 1:
         raise DriveError("these scans are of different kinds of disc, so their counts cannot be compared")
@@ -840,11 +846,12 @@ def compare_page(loaded):
              ("Worst place", *(f"sector {worst_sector(s):,}" for _n, _r, s in loaded)),
              ("Disc", *(f"{r['disc']['type']}, {r['disc'].get('manufacturer_code') or 'no code'}"
                         for _n, r, _s in loaded)),
+             ("Burned", *(_burned(r.get("burned")) or "" for _n, r, _s in loaded)),
              ("Drive", *(r["drive"] for _n, r, _s in loaded)),
              ("Speed", *(r["speed"]["text"] for _n, r, _s in loaded)),
              ("Date", *(r["date"].replace("T", " ") for _n, r, _s in loaded))]
     same = len({(r["drive"], r["speed"]["requested_x"], r["speed"]["mode"]) for _n, r, _s in loaded}) == 1
-    lead = "Differences are measured from the first scan." + (
+    lead = outcome or "Differences are measured from the first scan." + (
         "" if same else " These scans used different drives or speeds, which changes the counts on its own.")
     return _page("Scan comparison", lead, f'<div class="names">{names}</div>{charts}<section><h2>Side by side</h2>'
                  f'{_grid_table(["", *(n for n, _r, _s in loaded)], rows)}</section>')

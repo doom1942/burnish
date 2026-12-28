@@ -25,6 +25,7 @@ from . import (
     signs,
     strategies,
     switches,
+    versus,
     warmth,
     writer,
 )
@@ -174,9 +175,21 @@ def cmd_quality(args, out):
         return run_quality(args, out, drive, session, readable_disc(details), label=label)
 
 
-def run_quality(args, out, drive, session, disc, after=None, label=None):
+def _next_to(out, record, found, path, other=None):
+    """Say how a scan compares with another one of this kind of disc, if there is one."""
+    beside = versus.beside(record, found, path, other)
+    if beside:
+        out.event("versus", **beside)
+        with_it = beside["with"]
+        out.say(f"Next to the scan of {with_it['day']}" + (f" ({with_it['how']})" if with_it["how"] else "")
+                + f": {versus.in_words(beside)}")
+    return beside
+
+
+def run_quality(args, out, drive, session, disc, after=None, label=None, burned=None):
     """A quality scan on a drive that is open. `after` takes the record once it is saved,
-    if this is part of something bigger. `label` is what the disc is called."""
+    if this is part of something bigger. `label` is what the disc is called, and `burned` is what
+    versus.said() says about its burn, if that has only just been done."""
     kind = scan.KINDS.get(disc["kind"])
     if not kind:
         raise DriveError(f"quality scans do not cover {disc['type']}")
@@ -254,6 +267,9 @@ def run_quality(args, out, drive, session, disc, after=None, label=None):
     if not result.stopped:
         record["advice"] = auto.advice(stats, record["score"])
     record["speed"]["text"] = _speed_text(x, args.cav, accepted, stats["speed_x"])
+    made = None if burned else versus.burn_of(record, None, versus.burns(args.out_dir))
+    if burned or made:
+        record["burned"] = burned or versus.said(made)
     paths = report.save_scan(report.base_name(args.out_dir, "quality"), record, result)
     if result.stopped:
         out.say(f"Partial scan: {result.stopped}")
@@ -271,8 +287,15 @@ def run_quality(args, out, drive, session, disc, after=None, label=None):
     _say_files(out, record)
     out.say(f"Grade: {grade['grade']}. {grade['reason']}"
             + (f" Covers {grade['covers']}." if grade.get("covers") else ""))
+    if made:
+        out.say(f"Burned on {versus.day(made['date'])}: {made['how']}.")
+        if versus.teach(args.out_dir, made, record, result, paths):
+            out.say("Auto goes by this scan from now on, too.")
     if after:
         after(record, paths)
+    if not result.stopped:
+        with contextlib.suppress(DriveError):
+            _next_to(out, record, result, paths["json"])
     finish(out, record, paths)
     return 0
 
@@ -645,8 +668,22 @@ def _open_result(path, out):
 
 
 def cmd_compare(args, out):
-    if not 2 <= len(args.scans) <= 4:
-        raise DriveError("compare takes two to four scans")
+    """Up to four scans next to each other. With one or two it also says whether the last one is any better."""
+    if len(args.scans) > 4:
+        raise DriveError("compare takes up to four scans")
+    beside = None
+    if len(args.scans) < 3:
+        record, data = _open_result(args.scans[-1], out)
+        if record["test"] != "quality":
+            raise DriveError(f"{args.scans[-1]} is not a quality scan")
+        beside = _next_to(out, record, data, args.scans[-1], args.scans[0] if len(args.scans) == 2 else None)
+        if not beside and len(args.scans) == 1:
+            raise DriveError("there is no other scan of that kind of disc yet to compare it with")
+        if args.no_page:
+            out.event("done")
+            return 0
+        if len(args.scans) == 1:
+            args.scans.insert(0, beside["with"]["file"])
     loaded = []
     for path in args.scans:
         record, data = _open_result(path, out)
@@ -657,7 +694,7 @@ def cmd_compare(args, out):
         loaded.append((f"{code}, {record['date'][:10]}" if code else name, record, data))
     if len({name for name, _r, _s in loaded}) < len(loaded):    # same disc, same day: number them
         loaded = [(f"{i}. {name}", r, s) for i, (name, r, s) in enumerate(loaded, 1)]
-    page = pages.compare_page(loaded)
+    page = pages.compare_page(loaded, versus.in_words(beside) if beside else "")
     path = args.out or report.base_name(args.out_dir, "compare") + ".html"
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
@@ -675,6 +712,9 @@ def cmd_show(args, out):
     record, data = _open_result(args.result, out)
     test, end = record["test"], record["end"]
     kind = scan.KINDS.get(record["disc"].get("kind") or "dvd")
+    if test == "quality" and not record.get("burned"):          # from before 0.14.0
+        made = versus.burn_of(record, args.result, versus.burns(os.path.dirname(os.path.abspath(args.result))))
+        record.update({"burned": versus.said(made)} if made else {})
     if test == "check":
         out.event("start", record=record)
         for name, works, detail in record["rows"]:
@@ -721,6 +761,9 @@ def cmd_show(args, out):
         out.hint(f"{record['date']}  {record['drive']}\n{record['summary']}")
     base = os.path.splitext(args.result)[0]
     paths = {k: f"{base}.{k}" for k in ("html", "csv", "json") if os.path.exists(f"{base}.{k}")}
+    if test == "quality" and not data.stopped and "json" in paths:
+        with contextlib.suppress(DriveError):
+            _next_to(out, record, data, paths["json"])
     out.event("done", record=record, paths={k: os.path.abspath(p) for k, p in paths.items()})
     return 0
 
