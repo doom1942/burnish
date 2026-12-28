@@ -78,7 +78,7 @@ on a simulated one that answers the way drives are supposed to. **R** means it h
 | Recipes, and burns that check themselves | | S | |
 | Warming up | S | R | |
 | Hidden switches | | R | |
-| Slower than the drive says | | S | |
+| Slower than the drive says | | R | |
 | Settings of a drive, DVD region | | S | |
 
 ### ASUS SDRW-08D2S-U
@@ -97,8 +97,8 @@ This is the one I have. It's a slim USB drive made by Lite-On (`1c6b:a223`, firm
 - [The switch test](tuning.md#do-they-help) with that kind of disc: none of the four made a clear difference. But burns
   at 4x can differ a lot from each other after 270 MB, where this drive goes from 3x to 4x. So some of the difference
   between cold and warm above may have been luck, too. At 3x it keeps to that speed from start to finish.
-- It says it burns those DVD-RWs at 4x and 3x. Whether it [goes along with less](tuning.md#slower-than-it-says) is the
-  next thing I'll try.
+- It says it burns those DVD-RWs at 4x and 3x, and it means it. [Asked for 2x and for 1x](tuning.md#slower-than-it-says),
+  it went at 3x both times.
 - Burnish hasn't burned a DVD+R on it yet. A script of mine that came before PitBurn has, with the same commands,
   and it came out as a DVD-ROM. The script also did a test burn on a DVD-RW, counted errors on a disc that wasn't
   finished yet, and flipped the burn switches.

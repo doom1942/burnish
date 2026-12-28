@@ -504,7 +504,8 @@ enum Tour {
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
         try? capture.run()
-        capture.waitUntilExit()
+        for _ in 0..<200 where capture.isRunning { try? await Task.sleep(nanoseconds: 50_000_000) }
+        if capture.isRunning { capture.terminate() }        // a Mac in the cloud can get stuck there for good
         // Without permission to record the screen, draw the window again instead
         if !FileManager.default.fileExists(atPath: file.path) { try? AppModel.picture(of: window)?.write(to: file) }
     }

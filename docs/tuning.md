@@ -68,7 +68,7 @@ But nobody knows that about your drive until somebody has tried. So Burnish asks
 a burn with the laser on low each time, and watches how fast it is. Nothing gets burned. It asks for 1x even if the drive
 turns down 2x, because it could have just one of them. It's a step of getting to know your drive, and you can also do it
 on its own: put in a DVD-RW, go to **Your drive** and press **Find out with this disc**. It takes about ten minutes, most
-of which the drive spends on closing a disc that it hasn't burned.
+of which the drive spends on closing a disc that it hasn't burned. Mine turned down both, and went at 3x each time.
 
 If a speed works, you can pick it for this kind of disc from then on, wherever you choose one. And if you've
 [signed in](database.md), so can everyone else who has your drive. It works with any drive that burns DVD-RWs, but each
