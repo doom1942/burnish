@@ -123,6 +123,16 @@ class TestSlower(WithClock, Discs):
         self.new_disc("dvd-r")
         self.assertEqual(self.speeds()[-1], 2.0, "it was only tried with another kind of disc")
 
+    def test_the_drive_is_still_the_same_one(self):
+        """What it says about itself is shared once, and a burn is no reason to do that again."""
+        self.be_signed_in()
+        self.fill()
+        self.assertEqual(self.cli("settings")[0], 0)
+        about = signs.notes(DRIVE)["about"]
+        self.assertEqual(self.cli("slower", "--erase")[0], 0)
+        self.assertEqual(signs.notes(DRIVE)["about"], about)
+        self.assertEqual([number for number, _size, mask in about["pages"] if mask], [0x30])
+
     def test_a_disc_with_something_on_it(self):
         self.fill()
         self.assertTrue(self.about()["slower"]["erases"])
