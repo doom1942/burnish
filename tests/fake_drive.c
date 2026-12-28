@@ -77,6 +77,8 @@
  * if that is more than one reading. On a real SDRW-08D2S-U it is mostly 17.
  * FAKE_PACE makes the drive take time, as a multiple of real speed: 1 is real
  * time, 60 is a minute of disc per second. Unset means instant.
+ * FAKE_LOW_PACE is the same for burns with the laser on low. At 1, they are as fast as the drive says that they are,
+ * however busy the computer is.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -224,6 +226,14 @@ static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+static void burn_on_low(double seconds) {
+    static double due;
+    const char *pace = getenv("FAKE_LOW_PACE");
+    if (!pace || getenv("FAKE_CLOCK")) { take_time_by_clock(NULL, seconds); return; }
+    double at = now();
+    due = (due < at - 0.5 ? at : due) + seconds / atof(pace);
+    if (due > at) usleep((useconds_t)((due - at) * 1e6));
 }
 static void keep_busy(int by_itself, double seconds) {
     const char *pace = getenv("FAKE_PACE");
@@ -522,7 +532,9 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         if (fault("breaks") && lba >= disc_room() / 4) return check_condition(sense, 3, 0x0C, 0);
         if (lba == 0) take_time(20);                      /* it works out how to set the laser */
         if (does('o') && lba && lba % 1024 == 0) { stops++; take_time(2); }     /* and looks at what it has burned */
-        take_time_by_clock(NULL, count * 2.048 / (write_kbps * (write_kbps <= 2770 ? 1 : 0.6 + 0.4 * lba / disc_room())));
+        double speed = write_kbps * (write_kbps <= 2770 ? 1 : 0.6 + 0.4 * lba / disc_room());
+        if (pretend) burn_on_low(count * 2.048 / speed);
+        else take_time_by_clock(NULL, count * 2.048 / speed);
         burn.next = lba + count;
         if (pretend) cold = 0;
         if (pretend || lba < 0) return 0;                 /* before the start is the gap */
