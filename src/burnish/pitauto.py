@@ -85,11 +85,15 @@ def _find_out(args, out, drive, session, disc, cold, todo):
         out.say(f"Burn {n + 1}, {'with the drive as it was' if step == 'cold' else 'with the drive warm'}: error score "
                 f"{made[step]['score']:.0f}")
         out.event("tried", key=step, score=made[step]["score"])
-    start = auto.cost_of_a_cold_start(*(made[step]["score"] if step in made else None for step in ("cold", "warm")))
+    start = auto.cost_of_a_cold_start(made.get("cold"), made.get("warm"))
     if start:
         out.say(start["text"])
     tried, on = None, 0
     if tries:
+        if trials.steadier(disc, made["warm"], burn.pick_speed(disc, 0)[1]):    # then it does not count for this
+            once = auto.minutes_for_one(disc)
+            todo = [(step, round(m + once, 1) if step == "trials" else m) for step, m in todo]
+            _announce(out, disc, todo)
         out.event("step", key="trials")
         out.say("Now the same again with the switches of the drive on, in different combinations")
         tried, on, disc = try_switches(out, drive, session, disc, made["warm"], size)

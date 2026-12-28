@@ -3,6 +3,19 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.14.2 (28 December 2026)
+
+**Finding out whether SmartBurn, HyperTuning and the like help gets more accurate, if your drive changes speed on the way.**
+
+- **That test has run on my drive for the first time.** None of the four settings made a clear difference. But it showed why that's
+  hard to tell. At 4x, my drive starts at 3x and goes on at 4x after 270 MB. Up to there, all eight burns were much alike. After it,
+  the worst had twice the errors of the best, whatever was switched on.
+- **So Burnish compares them at a speed where the drive doesn't do that.** On my drive that's 3x. It takes one more burn, which is
+  about five minutes. If you've done this before with a drive like mine, it's worth doing again.
+  [How it works](docs/tuning.md#do-they-help)
+- **Cold or warm?** The same goes for finding out whether your drive burns better once it's warm. What it burned after such a change
+  of speed doesn't count any more.
+
 ## 0.14.1 (28 December 2026)
 
 **Burnish now asks your drive for 1x whatever it says to 2x. And if a burn gets faster than you asked for, it tells you.**

@@ -420,7 +420,8 @@ burn. So everything that goes by test burns goes by these too.
 
 **Getting to know a drive** burns 730 MB twice, first with the drive as it is, and then again right away. If the drive burned
 something less than 30 minutes ago, once will do, because then it isn't cold. Then come [the switches](#trying-the-switches),
-[slower speeds](#slower-than-the-drive-says) and a test burn. What a cold start costs is kept with its result.
+[slower speeds](#slower-than-the-drive-says) and a test burn. What a cold start costs is kept with its result. If the drive changes
+speed on the way, only what it burned before that counts there.
 
 What Auto says about a disc is `verdict()`. It compares two discs in 25 places that both of them have.
 
@@ -456,6 +457,13 @@ four. Every switch is on in half of them. Any two are both on, both off, or only
 a factorial design. All eight burns say something about each switch, so it takes half as many as trying them one at a time, and it shows
 if two only do something together. The order is the one in which a drive that slowly changes on the way makes the least difference. The
 first burn has nothing on, and while it gets to know a drive that's the one that it has just made with the drive warm.
+
+Everything else has to be the same in these burns, and my drive makes that hard. Asked for 4x, it burns at 3x up to 270 MB, stops for
+three seconds and goes on at 4x. In the first test on it, the errors before that place differed by 12% from burn to burn, and after it by
+25%, with the same factor all the way to the end. No switch did as much. So `writer.change_of()` compares the speed in the three places
+before and after each spot, 32 MB each, and looks for a change of more than 20%. A drive that gets faster little by little doesn't count.
+If there is one, `trials.steadier()` takes the fastest speed on offer that's no faster than the drive was before that, and the burn with
+nothing on is made again.
 
 For `learn.Model`, each of these burns is one stripe, and a steady one: two burns in the same place differ by about 6%, where two stripes
 of a test burn differ by 15 to 20%. It takes that 6% from my drive and corrects it by what it sees. With several switches on, their

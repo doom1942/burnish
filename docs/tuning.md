@@ -75,8 +75,9 @@ If a speed works, you can pick it for this kind of disc from then on, wherever y
 of them gives its own answer.
 
 **Can Burnish make a drive stay that slow?** No. It can only ask, and the drive has the last word. Some change speed on
-the way: if I ask mine for 4x, it does the first 270 MB at 3x. So Burnish watches each speed for 400 MB, and doesn't count
-one that the drive leaves again. If a real burn goes faster than you asked for, Burnish tells you, and from where on.
+the way: if I ask mine for 4x, it does the first 270 MB at 3x. If I ask it for 3x, it stays there to the end. So Burnish
+watches each speed for 400 MB, and doesn't count one that the drive leaves again. If a real burn goes faster than you
+asked for, Burnish tells you, and from where on.
 
 **Slower isn't better by itself.** A DVD-RW made for 4x is meant to be burned at 2x or 4x. 1x was only for the very
 first ones. So Auto leaves a new speed alone until a test burn has tried it. A full DVD takes about an hour at 1x.
@@ -108,6 +109,10 @@ times if your drive has three or four of them, each time with other ones on. Eve
 those burns. So each burn says something about all of them, and it shows if two of them only help together. If
 something seems to help, there's one more burn with just that, to make sure.
 
+Some drives start a fast burn slowly and change speed further out. Mine does that at 4x, and from there on its burns can
+differ a lot, whatever is switched on. If yours does the same, Burnish compares the switches at the next speed down,
+where the drive doesn't do that. It takes one more burn.
+
 Then you get told about each of them: fewer errors, more errors, or no clear difference. Whatever clearly helps is
 on from then on for that kind of disc, in Auto and as the "best known" in Burn by hand. For other kinds of disc it's
 only a hint, so Auto tries it on the second one and compares that with the first.
@@ -121,6 +126,12 @@ only a hint, so Auto tries it on the second one and compares that with the first
   It was 573 before. I don't know yet which of the two did it.
 - I'd burned that kind of DVD-RW 20 times before, with every combination of HyperTuning, Online HyperTuning and
   OverSpeed, and couldn't tell the difference. SmartBurn was on for all of those.
+- Then Burnish tested all four on it, with eight burns at 4x. None of them made a clear difference. So that better burn
+  was probably luck.
+- The same test showed where the luck comes in. At 4x, my drive does the first 270 MB at 3x, stops for a moment and goes
+  on at 4x. Up to there, the eight burns were much alike. After it, the worst had twice the errors of the best, all the
+  way to the end, and the switches don't explain that. At 3x it never changes speed, which may be why the burn at 3x came
+  out best. It's also why Burnish now compares the switches at 3x on a drive like mine.
 
 Every scan of a disc that you've burned with Burnish says [how it was burned](results.md#how-it-was-burned) and puts it
 next to the last one, so you can keep score yourself, too.

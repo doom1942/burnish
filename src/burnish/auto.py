@@ -32,6 +32,7 @@ import math
 import os
 import random
 import re
+import statistics
 import time
 
 from . import careful, crowd, forge, learn, mmc, signs, slower, switches, trials, warmth, writer
@@ -629,10 +630,19 @@ def set_up_steps(disc, cold=True, available=0, asks=False):
 
 
 def cost_of_a_cold_start(cold, warm):
-    """What two burns say about that, or None if there are not two."""
+    """What two burns say about that, or None if there are not two. If the drive changed its speed on the way, what
+    comes after that can differ a lot by itself (trials.py). Then only what comes before it counts, and it takes a
+    bigger difference."""
     if not cold or not warm:
         return None
-    margin = learn.sure_factor(1, warmth.USUAL_COUNTS) * warmth.USUAL * 2 ** 0.5
+    until, usual = min((b["changed"]["at"] for b in (cold, warm) if b.get("changed")), default=1), warmth.USUAL
+    scores = [[p["score"] for p in b["places"] if p["at"] < until] for b in (cold, warm)]
+    cold, warm = cold["score"], warm["score"]
+    if until < 1:
+        usual *= 2
+        if min(map(len, scores)) >= 3:
+            cold, warm = (round(statistics.fmean(places), 1) for places in scores)
+    margin = learn.sure_factor(1, warmth.USUAL_COUNTS) * usual * 2 ** 0.5
     more = cold / warm
     helps = more > math.exp(margin)
     text = (f"Right after it was started, this drive left {learn.percent(more)} than once it was warm. So from now on "

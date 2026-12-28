@@ -45,6 +45,7 @@ USUAL_BUFFER = 2 << 20      # bytes, for a drive that does not say how much it c
 SHORTEST_CD = 300           # sectors
 TOO_FAST = 1.25             # times the speed that it was asked for, and it is another one
 FASTEST = 60                # x. No drive burns anything that fast, apart from the simulated one
+STEP = 1.2                  # times as fast as just before is a change of speed, and not one that comes little by little
 
 
 # --------------------------------------------------------------------------
@@ -502,9 +503,10 @@ def wait_for_disc(session, limit=1800, every=1):
 PIECE = 32 * 512                # sectors, for the speed at a place: long enough that a pause does not hide it
 
 
-def speeds_of(burn, kind, piece=PIECE):
+def speeds_of(burn, kind, piece=0):
     """How fast it went from place to place, as [(sector, x)], each over so many sectors. The last one can be only half
     as long."""
+    piece = piece or PIECE
     found, at, sectors, seconds, last = [], None, 0, 0.0, len(burn.steps) - 1
     for i, (start, count, took, _level) in enumerate(burn.steps):
         at = start if at is None else at
@@ -528,6 +530,19 @@ def sped_up(burn, kind, x):
         since = min((at for at, real in speeds_of(burn, kind, PIECE // 8)
                      if real > TOO_FAST * x and at > fast[0][0] - PIECE), default=fast[0][0])
     return since, round(statistics.median(real for _at, real in fast), 2)
+
+
+def change_of(burn, kind):
+    """If the drive went on at a faster speed somewhere, all at once: {"at": the sector, "from": how fast it was just
+    before that, in x, "to": and just after it}. Otherwise None. A drive like that stops there for a moment, and how
+    the disc comes out from there on can be another matter each time (trials.py)."""
+    places = [(at, x) for at, x in speeds_of(burn, kind) if x < FASTEST]
+    speeds = [x for _at, x in places]
+    for n in range(3, len(places) - 2):                 # medians, because it can happen in the middle of one of them
+        before, after = statistics.median(speeds[n - 3:n]), statistics.median(speeds[n:n + 3])
+        if after > STEP * max(before, statistics.median(speeds[:n])):       # and not just back to where it was
+            return {"at": places[n][0], "from": before, "to": after}
+    return None
 
 
 def stats_of(burn, kind):
