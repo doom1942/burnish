@@ -139,6 +139,7 @@ enum DiscTour {
         _ = await Tour.wait(seconds: 180) { model.running == nil }
         failures += await see("This one is fine")
         await Tour.picture("a2 its errors", folder)
+        failures += await nextToAnother(folder)
         model.compare(with: image)
         _ = await Tour.wait(seconds: 180) { model.running == nil }
         failures += await see("It is the same")
@@ -154,6 +155,23 @@ enum DiscTour {
         if FileManager.default.fileExists(atPath: AppModel.copies.path) { failures.append("the copy was left behind") }
         await Tour.picture("a5 the next disc", folder)
         return failures + (await switchesAgain(folder))
+    }
+
+    /// Whether a disc came out better than another one of that kind.
+    private static func nextToAnother(_ folder: URL) async -> [String] {
+        var failures: [String] = []
+        model.show(.quality)
+        await Tour.picture("a2a next to another scan", folder)
+        let versus = model.results[.quality]?.versus ?? JSON(nil)
+        if !versus.title.exists || !versus["with"].how.exists { failures.append("the scan is not compared with another one") }
+        if let other = versus.others.array.last?.file.string {
+            model.compareScan(with: other)
+            let changed = await Tour.wait(seconds: 30) { model.results[.quality]?.versus["with"].file.string == other }
+            if !changed { failures.append("picking another scan to compare with changes nothing") }
+        }
+        model.tab = .auto
+        model.turn(toAdvanced: false)
+        return failures
     }
 
     private static func list(_ folder: URL) async -> [String] {

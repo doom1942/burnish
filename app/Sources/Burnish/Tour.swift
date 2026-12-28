@@ -245,6 +245,8 @@ enum Tour {
         failures += await finish("the burn")
         await picture("7e burn, the scan after it", folder)
         if model.tab != .quality || model.results[.quality]?.report == nil { failures.append("the new disc was not scanned") }
+        let scan = model.results[.quality] ?? Results()
+        if !scan.record.burned.how.exists { failures.append("the scan does not say how the disc was burned") }
         if model.results[.compare]?.record.verdict.title.string != "Identical" { failures.append("the new disc is not the same") }
         let burned = model.results[.burn] ?? Results()
         if burned.report == nil || burned.record.stopped.exists { failures.append("burn: \(burned.problem ?? "not finished")") }

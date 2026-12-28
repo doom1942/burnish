@@ -46,17 +46,21 @@ from .picture import (
 
 
 def _speed_text(requested, cav, accepted, measured=None):
-    mode = "CAV" if cav else "CLV"
+    """How fast a disc was to be read, and how fast it was."""
     if not requested:
         text = "the drive's own choice"
     elif accepted:
-        text = f"{requested:g}x {mode} requested"
+        text = f"{requested:g}x asked for" + (" at a steady rate of turning" if cav else "")
     else:
         text = f"the drive's own choice (it refused {requested:g}x)"
     if measured:
-        text += f", measured {measured['start']:g}x to {measured['end']:g}x"
-        if accepted and requested and not 0.6 * requested <= measured["average"] <= 1.25 * requested:
+        start, end, average = (measured[k] for k in ("start", "end", "average"))
+        text += f", measured {start:g}x to {end:g}x"
+        if accepted and requested and not 0.6 * requested <= average <= 1.25 * requested:
             text += ". The drive did not keep to the speed asked for"
+        elif start and not cav and end > 1.5 * start:
+            text += (". The drive turns at a steady rate while it reads, so it is slower near the middle and faster at the "
+                     "edge")
     return text
 
 

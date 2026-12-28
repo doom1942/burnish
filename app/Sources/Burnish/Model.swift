@@ -195,6 +195,7 @@ struct Results {
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
     var stretches: [JSON] = []          // the same, as the tool said it
     var curve: [Int: Double] = [:]      // the error score in each of 48 equal parts of a scan
+    var versus = JSON(nil)              // this scan next to another one, and which others there are
     var plan = JSON(nil)                // what Auto is going to do
     var todo = ""                       // the step that it is at when it gets to know a drive
     var tried: [String: Double] = [:]   // what the burns in the first of those steps came to
@@ -282,6 +283,8 @@ struct Results {
             trials = event
         case "signs":
             signs = event.record
+        case "versus":
+            versus = event
         case "strategies":
             strategies = event
         case "checked":
@@ -789,6 +792,15 @@ final class AppModel: ObservableObject {
                 self.say(event.message.string?.sentence ?? "")
             }
             if event.event.string == "done" { self.reloadSaved() }      // its grade may have been corrected
+        }
+    }
+
+    /// Puts the scan that is shown next to another one.
+    func compareScan(with other: String) {
+        guard let mine = results[.quality]?.versus.file.string else { return }
+        quietly(["compare", "--no-page", other, mine]) { [weak self] event in
+            guard event.event.string == "versus", self?.results[.quality]?.versus.file.string == mine else { return }
+            self?.results[.quality]?.versus = event
         }
     }
 

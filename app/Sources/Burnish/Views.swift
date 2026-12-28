@@ -436,6 +436,13 @@ struct QualityView: View {
                     ScannedDisc(shown: shown)
                 }
                 numbers(shown)
+                if let how = shown.record.burned.how.string {
+                    Rows(title: "How it was burned") {
+                        Text(how.sentence)
+                        Text(day(shown.record.burned.date)).foregroundStyle(.secondary)
+                    }
+                }
+                NextTo(versus: shown.versus)
             }
             FilesOnBadSpots(found: shown.record.files)
             if shown.record.jitter.exists {
@@ -528,6 +535,8 @@ struct QualityView: View {
                     ForEach(speeds, id: \.self) { Text("\($0)x").tag($0) }
                 }
                 .labelsHidden()
+                .help("Counts can only be compared if both discs were read at the same speed. Most drives turn at a steady "
+                      + "rate while they read, so they start slower than this and are faster at the edge")
             }
             GridRow {
                 Text("Scan").foregroundStyle(.secondary)
@@ -542,6 +551,46 @@ struct QualityView: View {
             }
         }
         .disabled(model.running != nil)
+    }
+}
+
+/// "28 December 2026, 01:03"
+private func day(_ date: JSON) -> String {
+    let given = DateFormatter()
+    given.locale = Locale(identifier: "en_US_POSIX")
+    given.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+    guard let text = date.string, let when = given.date(from: text) else { return date.string ?? "" }
+    return when.formatted(date: .long, time: .shortened)
+}
+
+/// Whether a disc came out better than another one, which can be picked.
+private struct NextTo: View {
+    @EnvironmentObject private var model: AppModel
+    let versus: JSON
+
+    var body: some View {
+        if let title = versus.title.string {
+            Rows(title: "Next to another scan") {
+                Menu(name(versus["with"])) {
+                    ForEach(Array(versus.others.array.enumerated()), id: \.offset) { _, other in
+                        Button(name(other)) { if let file = other.file.string { model.compareScan(with: file) } }
+                    }
+                }
+                .help(name(versus["with"]))
+                Text(title).font(.system(size: 17, weight: .semibold))
+                ForEach(Array(versus.rows.array.enumerated()), id: \.offset) { _, row in
+                    Text(row.text.string ?? "").fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach([versus.limit.string, versus.note.string].compactMap { $0 }, id: \.self) { text in
+                    Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// What tells a scan apart from others of the same kind of disc: when it was, and how the disc was burned.
+    private func name(_ scan: JSON) -> String {
+        [day(scan.date), scan.how.string ?? scan.name.string].compactMap { $0 }.joined(separator: ": ")
     }
 }
 
@@ -586,12 +635,13 @@ struct QualityGraphs: View {
             if let speed = shown.speed[column] { lines.append("read at \(speed.short)x") }
             return lines
         }
-        Plot(names: [.init(text: firstName, colour: Ink.first)], note: note(first, shown.now.first_max, shown.record.stats["first"]),
-             marks: [.bars(shown.first, Ink.first)], floor: 40, limit: first.uses.string == "avg" ? nil : first.limit.double ?? 280,
+        Plot(names: names(firstName, Ink.first), note: note(first, shown.now.first_max, shown.record.stats["first"]),
+             marks: [.bars(shown.first, Ink.first), .line(other("first"), Ink.other)], floor: 40,
+             limit: first.uses.string == "avg" ? nil : first.limit.double ?? 280,
              lost: shown.lost, ticks: sizes, readout: readout)
-        Plot(names: [.init(text: secondName, colour: Ink.second)], note: note(second, shown.now.second_max, shown.record.stats["second"]),
-             marks: [.bars(shown.second, Ink.second)], floor: (second.limit.double ?? 4) + 1, limit: second.limit.double ?? 4,
-             lost: shown.lost, ticks: sizes, readout: readout)
+        Plot(names: names(secondName, Ink.second), note: note(second, shown.now.second_max, shown.record.stats["second"]),
+             marks: [.bars(shown.second, Ink.second), .line(other("second"), Ink.other)], floor: (second.limit.double ?? 4) + 1,
+             limit: second.limit.double ?? 4, lost: shown.lost, ticks: sizes, readout: readout)
             .frame(maxHeight: 190)
         Plot(names: [.init(text: "Read speed", colour: Ink.speed)], note: speedNote(shown),
              marks: [.line(shown.speed, Ink.speed)], floor: 8, unit: "x", ticks: sizes, readout: readout)
@@ -609,6 +659,18 @@ struct QualityGraphs: View {
             }
             .frame(maxHeight: 140)
         }
+    }
+
+    private func names(_ name: String, _ colour: Color) -> [Plot.Name] {
+        [.init(text: name, colour: colour)] + (shown.versus.exists ? [.init(text: "the other scan", colour: Ink.other)] : [])
+    }
+
+    /// The scan that this one is compared with, as a line.
+    private func other(_ measure: String) -> [Int: Double] {
+        Plot.line(through: shown.versus[measure].array.compactMap { point in
+            guard let column = point[0].double, let value = point[1].double else { return nil }
+            return (share: (column + 0.5) / Double(Plot.columns), value: value)
+        })
     }
 
     private func note(_ measure: JSON, _ live: JSON, _ final: JSON) -> String {
