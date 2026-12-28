@@ -75,7 +75,7 @@ def so_far(drive_name, available):
                  " ".join(f"{disc}: {about['verdict']['title']}." for disc, about in list(learned.items())[-3:]),
                  f"This takes a DVD-RW or a DVD+RW, about {takes}, and the disc can be used again."),
            _step("slower", "Whether it burns slower than it says", slower.in_words(drive_name),
-                 "This takes a DVD-RW and about five minutes. The laser stays on low, so nothing is burned.")]
+                 "This takes a DVD-RW and about ten minutes. The laser stays on low, so nothing is burned.")]
     warm = crowd.warm_up(drive_name)
     out.append(_step("warm", "Whether it has to be warm first",
                      "{title}. {reason}".format(**warm["verdict"]) if warm else "",

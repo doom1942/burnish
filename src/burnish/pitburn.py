@@ -572,6 +572,12 @@ def _burn(args, out, drive, session, what, copy):
                          "text": _write_speed_text(parts, stats)})
     if len(parts) > 1:
         record["speed"]["parts"] = [[start, x] for start, _kbps, x in parts]
+    elif parts[0][2]:
+        up = writer.sped_up(result, disc["kind"], parts[0][2])
+        if up:
+            record["speed"]["sped_up"] = {
+                "sector": up[0], "x": up[1], "text": f"The drive did not keep to {parts[0][2]:g}x: "
+                + (f"from {gb(up[0])} on, " if up[0] else "") + f"it went at {up[1]:.1f}x"}
     if check:
         record["careful"] = {"checks": check.found, "notes": check.notes, "summary": check.summary()}
     if result.broke and parts[-1][2] and disc["kind"] == "dvd":         # so that no other disc is lost to it
@@ -688,6 +694,8 @@ def _burn_summary(record):
     text += duration(sum(stats[k] or 0 for k in ("ready_s", "write_s", "close_s")))
     if "average" in stats:
         text += f", at {stats['average']['x']:g}x on average"
+    if record["speed"].get("sped_up"):
+        text += f". {record['speed']['sped_up']['text']}"
     if disc.get("book_type") and not record["simulated"] and disc.get("profile") in writer.PLUS_R:
         text += f". The disc calls itself a {disc['book_type']}"
     if record.get("careful"):

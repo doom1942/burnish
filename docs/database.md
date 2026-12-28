@@ -16,6 +16,8 @@ by itself.
 - **Your drive** knows [which of its hidden switches is HyperTuning](tuning.md#which-is-which) if somebody
   has already found out with one like it.
 - Your drive gets warmed up by itself if a test of the same drive showed that it helps.
+- If somebody has found out that your drive [burns slower than it says](tuning.md#slower-than-it-says), you can pick those
+  speeds right away.
 
 **Disc database** in the advanced view shows all of it.
 
@@ -73,7 +75,7 @@ sounds like a lot, but all it can do is write in the issues of this project. You
 | Test burn | The speeds and switches it compared. For each stripe, where it was, its error score and its real speed. If it tried [each switch of the drive](tuning.md#do-they-help) first, the error scores of those burns |
 | Warm-up test | The speed, the times, and the error scores of each burn |
 | Drive check | How the drive is connected, the version of macOS, Intel or Apple Silicon, and what works |
-| Your drive | Who made it, what it burns, how much it buffers, which settings it has, and which hidden switch turned out to be what |
+| Your drive | Who made it, what it burns, how much it buffers, which settings it has, which hidden switch turned out to be what, and whether it burns a DVD-RW [slower than it says](tuning.md#slower-than-it-says) |
 
 It never sends what you burned, the names of discs or files, or the drive's serial number. Burns of CDs aren't
 shared yet.

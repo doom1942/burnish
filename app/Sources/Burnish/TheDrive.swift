@@ -118,10 +118,11 @@ extension AppModel {
         if mayReplace("Erase this DVD-RW to find out?", button: "Erase and Find Out") { askForLess(erasing: true) }
     }
 
-    /// Asks it for one speed after the other that is slower than those on its list, with the laser on low.
+    /// Asks it for one speed after the other that is slower than those on its list, with the laser on low. The self-check
+    /// does not have the time to watch each of them for as long.
     func askForLess(erasing: Bool) {
-        launch(.drive, ["slower", driveID, "--unmount"] + (erasing ? ["--erase"] : []), saying: "Asking the drive for slower speeds",
-               for: .slower)
+        let more = (erasing ? ["--erase"] : []) + (Core.tour == nil ? [] : ["--mb", "48"])
+        launch(.drive, ["slower", driveID, "--unmount"] + more, saying: "Asking the drive for slower speeds", for: .slower)
     }
 
     // MARK: settings that it keeps
@@ -370,7 +371,8 @@ private struct KnownSoFar: View {
         if model.isAskingForLess {
             HStack(spacing: 12) {
                 ProgressView(value: min(max(shown.share, 0), 1)).frame(maxWidth: 120)
-                Text(model.stopping ? "Stopping" : wentAt(shown)).foregroundStyle(.secondary)
+                Text(model.stopping ? "Stopping" : shown.stage == "erase" ? "Erasing the disc first" : shown.askedSoFar)
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 3)
         } else {
@@ -380,14 +382,6 @@ private struct KnownSoFar: View {
                 Button(erases ? "Erase the disc and find out…" : "Find out with this disc") { model.askForLess() }.padding(.top, 3)
             }
         }
-    }
-
-    private func wentAt(_ shown: Results) -> String {
-        if shown.stage == "erase" { return "Erasing the disc first" }
-        guard let last = shown.asked.last, let asked = last.asked_x.double, let real = last.real_x.double else {
-            return "With the laser on low"
-        }
-        return "Asked for \(asked.short)x, it went at \(((real * 10).rounded() / 10).short)x"
     }
 }
 

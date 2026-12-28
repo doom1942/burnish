@@ -299,9 +299,11 @@ def tables(data, day):
          "" if not d["warm_up"] else "helps" if d["warm_up"]["helps"] else "does not help", d["checks"])
         for d in data["drives"]))
     told = [d for d in data["drives"] if "switches" in d]
-    settings = _table(("Drive", "Made by", "Burns", "Buffer", "Burn switches", "Settings nobody has explained"), (
+    settings = _table(("Drive", "Made by", "Burns", "Buffer", "Burn switches", "Slower than it lists",
+                       "Settings nobody has explained"), (
         (d["drive"], d["made_by"], ", ".join(d["burns"]), f"{d['buffer_kb']:,} KB" if d["buffer_kb"] else "",
-         ", ".join(_switch(key, d["signs"].get(key)) for key in d["switches"]), ", ".join(d["not_known"]))
+         ", ".join(_switch(key, d["signs"].get(key)) for key in d["switches"]),
+         ", ".join(_slower(code, found) for code, found in d.get("slower", {}).items()), ", ".join(d["not_known"]))
         for d in told))
     return f"""# What people have found with Burnish
 
@@ -337,6 +339,12 @@ have the same drive, [see if you get the same]({shared.HOME}/blob/main/docs/data
 Some drives have settings that their maker never explained. The last column says where they are. If you work out
 what one of them does, [please tell me]({shared.HOME}/issues/new/choose), and Burnish can learn to use it.
 """
+
+
+def _slower(code, found):
+    """Whether a drive burns this DVD-RW slower than it lists."""
+    works = " and ".join(f"{x:g}x" for x in found["works"])
+    return f"{_code(code)} at {works}" if works else f"{_code(code)} not below {found['slowest']:g}x"
 
 
 def _switch(key, sign):

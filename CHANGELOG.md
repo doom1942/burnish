@@ -3,6 +3,23 @@
 Versions follow [semantic versioning](https://semver.org). Until 1.0, anything may
 still change.
 
+## 0.14.1 (28 December 2026)
+
+**Burnish now asks your drive for 1x whatever it says to 2x. And if a burn gets faster than you asked for, it tells you.**
+
+- **1x without 2x.** Burnish used to give up on 1x if the drive turned down 2x. But a drive could have just one of them, so now it
+  asks for both. If yours has turned down 2x before, the button under **Your drive** is back.
+- **Does it stay that slow?** Some drives change speed on the way. Mine starts a 4x burn at 3x and only speeds up after 270 MB. So
+  Burnish watches each speed for 400 MB, and doesn't count one that the drive leaves again. That takes about ten minutes in place
+  of five. [How it works](docs/tuning.md#slower-than-it-says)
+- **"The drive did not keep to 1x."** Burnish can ask for a speed, but it can't make a drive stay there. If a burn goes faster than
+  you asked for, you now see that, and from where on. A scan of that disc says so too.
+- **Once somebody knows, everybody does.** Which slow speeds a drive goes along with is shared like everything else. If someone with
+  your drive has found that out for your kind of DVD-RW, you can pick those speeds right away.
+- **I was wrong about 3x.** I had written that burning slower did nothing for the DVD-RW in my drive. I'd compared two scans that
+  were read at different speeds. Read at the same speed, the 3x burn is [the best one so far](docs/drives.md#asus-sdrw-08d2s-u).
+- On the command line, `slower --mb 100` watches each speed for 100 MB.
+
 ## 0.14.0 (28 December 2026)
 
 **Did that come out any better? Every scan now tells you how the disc was burned, and whether it has fewer errors than the last

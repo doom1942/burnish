@@ -191,7 +191,8 @@ struct Results {
     var trial = JSON(nil)               // the burn that it is at while it tries what each switch does to the errors
     var trials = JSON(nil)              // and what came of all of those
     var signs = JSON(nil)               // and what came of that, if it was only the first step of something else
-    var asked: [JSON] = []              // the slow speeds that a drive was asked for, and how fast it went then
+    var asked: [String] = []            // the slow speeds that a drive was asked for, and how fast it went then
+    var asking: Double?                 // and the one that it is asked for now
     var slower = JSON(nil)              // and whether it goes along with any that it does not list
     var strategies = JSON(nil)          // those that a drive has made itself
     var scores: [Int: Double] = [:]     // what a burn that checks itself has found
@@ -220,6 +221,12 @@ struct Results {
     var end: Int { record.end.int ?? 2_295_104 }
     /// MB/s at 1x for this kind of disc.
     var oneX: Double { start.mb_s_1x.double ?? 1.385 }
+    /// "Asked for 2x, it went at 3.0x. Now it is asked for 1x."
+    var askedSoFar: String {
+        var said = asked.map { $0 + "." }
+        if let x = asking { said.append((said.isEmpty ? "It is" : "Now it is") + " asked for \(x.short)x.") }
+        return said.joined(separator: " ")
+    }
 
     mutating func take(_ event: JSON) {
         switch event.event.string {
@@ -285,8 +292,11 @@ struct Results {
             trials = event
         case "signs":
             signs = event.record
+        case "asking":
+            asking = event.x.double
         case "asked":
-            asked.append(event.made)
+            if let text = event.text.string { asked.append(text) }
+            asking = nil
         case "slower":
             slower = event.record
         case "versus":
