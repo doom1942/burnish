@@ -3,7 +3,7 @@
 ## The easy way
 
 1. **Got a DVD-RW or DVD+RW? Put that in first** and press **Start**. Burnish uses it to
-   [get to know your drive](tuning.md#getting-to-know-a-drive). It takes 50 to 90 minutes, you only do it
+   [get to know your drive](tuning.md#getting-to-know-a-drive). It takes an hour or an hour and a half, you only do it
    once, and the disc is empty again when it's done.
 2. **Put in a blank disc** and drop something on the window: a film, a disc image, files, folders.
 3. Press **Burn** and go and do something else.

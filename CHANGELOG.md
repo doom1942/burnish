@@ -16,10 +16,10 @@ one. And if your drive won't burn slowly enough for you, Burnish asks it nicely.
 - **Two scans at different speeds?** Reading faster changes the counts all by itself. Burnish says so, and then only believes in
   big differences. Leave the scan speed on Recommended, and you don't have to think about it.
 - **A scan you start yourself counts too.** Auto learns from it, just as from the one after a burn.
-- **Slower than it says.** Say 3x is the slowest speed that your drive offers for a DVD-RW. Burnish can now ask it for 2x and 1x,
-  with the laser on low, so nothing gets burned. If the drive plays along, you can choose that speed from then on. It takes three
-  minutes, and it's part of getting to know your drive and a button under **Your drive**. I can't promise that any drive does it,
-  and slower isn't always better. [Why](docs/tuning.md#slower-than-it-says)
+- **Slower than it says.** Say 3x is the slowest speed that your drive offers for a DVD-RW. Burnish can now ask it for 2x, and then
+  for 1x, with the laser on low, so nothing gets burned. If the drive plays along, you can choose that speed from then on. It takes
+  about five minutes, and it's part of getting to know your drive and a button under **Your drive**. I can't promise that any drive
+  does it, and slower isn't always better. [Why](docs/tuning.md#slower-than-it-says)
 - **Why does a scan at 2x go up to 3x?** Drives turn the disc at a steady rate, so they get faster towards the edge. The scan says
   that now, next to its speed.
 - **Fixed: erasing a disc after a test run.** A drive keeps its laser on low after a test run, until somebody tells it otherwise.

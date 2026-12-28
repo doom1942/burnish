@@ -124,7 +124,9 @@ def look(session, drive):
             "own_features": [f["feature"] for f in details["features"] if f["feature"] >= mmc.OWN_FEATURES],
             "switches": set_now.describe(signs.known(drive.name)), "not_known": not_known(found, set_now.available),
             "not_published": makers.not_published(drive.vendor),
-            "pages": [[number, len(now), can.rstrip(b"\0").hex()] for number, (now, can) in found.items()]}
+            # What can change on the pages that all drives have is no news, and some say how it is set now instead
+            "pages": [[number, len(now), "" if number in STANDARD else can.rstrip(b"\0").hex()]
+                      for number, (now, can) in found.items()]}
 
 
 # --------------------------------------------------------------------------
