@@ -4,8 +4,8 @@
 # Licensed under the Apache License, Version 2.0. See LICENSE.
 # SPDX-License-Identifier: Apache-2.0
 """The simulated drive lists 6x, 4x and 2x for a DVD-RW, or what FAKE_SPEEDS says. With FAKE_SLOWER it goes along with
-less than that. Its clock is not that of the computer, so these numbers are nearly always the same. A busy one makes
-them a little lower."""
+less than that. Its clock is not that of the computer, so these numbers are always the same."""
+import contextlib
 import json
 import os
 import statistics
@@ -16,7 +16,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_auto import Discs  # noqa: E402
-from test_drive import DRIVE, WithClock  # noqa: E402
+from test_drive import DRIVE, Clock, WithClock  # noqa: E402
 
 from burnish import (  # noqa: E402
     auto,
@@ -159,12 +159,22 @@ class TestJudging(unittest.TestCase):
             self.assertEqual([x for x, _kbps in auto.Choice(there, [tested]).speeds], [4, 3, 2])
 
 
+class DrivesClock(Clock):
+    """Only what the drive is busy with takes any time. So the speeds come out exactly, however slow the computer is."""
+
+    def monotonic(self):
+        with contextlib.suppress(OSError, ValueError), open(self.path, encoding="ascii") as f:
+            return float(f.read())
+        return 0.0
+
+
 class TestSlower(WithClock, Discs):
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.multiple(slower, ASKS=(2.0, 1.0), SECTORS=2048)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.multiple(slower, ASKS=(2.0, 1.0), SECTORS=2048),
+                        mock.patch.object(writer, "time", DrivesClock(self.clock()))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def about(self):
         return self.events("info")[1][-1]
