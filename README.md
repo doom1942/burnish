@@ -35,9 +35,9 @@ have the same drive, [see if you get the same](https://github.com/doom1942/burni
 
 ## What the drives say about themselves
 
-| Drive | Made by | Burns | Buffer | Burn switches | Settings nobody has explained |
-|---|---|---|---|---|---|
-| ASUS SDRW-08D2S-U BA01 | Lite-On | CD-R, CD-RW, DVD-R, DVD-RW, DVD-R DL, DVD+R, DVD+RW, DVD+R DL |  | SmartBurn off, Switch A, Switch B, Switch C |  |
+| Drive | Made by | Burns | Buffer | Burn switches | Slower than it lists | Settings nobody has explained |
+|---|---|---|---|---|---|---|
+| ASUS SDRW-08D2S-U BA01 | Lite-On | CD-R, CD-RW, DVD-R, DVD-RW, DVD-R DL, DVD+R, DVD+RW, DVD+R DL |  | SmartBurn off, Switch A, Switch B, Switch C |  |  |
 
 Some drives have settings that their maker never explained. The last column says where they are. If you work out
 what one of them does, [please tell me](https://github.com/doom1942/burnish/issues/new/choose), and Burnish can learn to use it.
