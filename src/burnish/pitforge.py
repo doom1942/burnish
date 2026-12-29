@@ -307,6 +307,10 @@ def try_switches(out, drive, session, disc, first=None, size=None):
 
 def cmd_slower(args, out):
     """Ask the drive for less than the speeds that it lists for a DVD-RW, and see whether it goes along with that."""
+    if args.write_test is not None:
+        if args.preview or args.mb:
+            raise DriveError("leave out --preview and --mb for a real write test")
+        confirm(args, "writes a real test track to the DVD-RW, which may burn faster than requested")
     if args.preview and (args.erase or args.mb):
         raise DriveError("leave out --erase and --mb for a speed preview")
     drive, session = take(args, out)
@@ -314,6 +318,8 @@ def cmd_slower(args, out):
         out.event("opening", drive=drive.name)
         disc = disc_to_write(session)
         out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}")
+        if args.write_test is not None:
+            return _real_speed_test(args, out, drive, session, disc)
         if args.preview:
             return _preview(out, drive, session, disc)
         problem = slower.problem_with(disc, once_erased=True)
@@ -329,6 +335,36 @@ def cmd_slower(args, out):
     pitdrive.tell(out, drive, about)
     out.event("done", record=record, paths={})
     return 0
+
+
+def _real_speed_test(args, out, drive, session, disc):
+    """Only this explicit mode of slower may write a real track. Leave it in the drive for a quality scan."""
+    if disc["profile"] not in (writer.DVD_RW, writer.DVD_RW_FORMATTED):
+        raise DriveError("a real speed test is only for a DVD-RW")
+    if disc["profile"] != writer.DVD_RW or disc.get("disc_status") != "blank":
+        if not args.erase:
+            raise DriveError("this DVD-RW needs erasing first. Add --erase to replace its contents")
+        disc = erase(out, session, False)
+    if not slower.slowest(disc):
+        raise DriveError("the drive did not list its write speeds for this DVD-RW")
+    x = args.write_test
+    out.say(f"Writing a real test track at a requested {x}x. It may run faster. Leave the disc in until closed.")
+    out.burning = True
+    try:
+        made = slower.write_test(session, disc, x, out.say, lambda share: out.progress(share, "writing test data"))
+    finally:
+        out.burning = False
+        out.end_progress()
+    out.say(f"Real write, requested {x}x, {slower.went(made)}.")
+    if "typical_x" in made:
+        out.say(f"Median {made['typical_x']:.2f}x, last sample {made['last_x']:.2f}x.")
+    if x in slower.to_ask(disc):
+        slower.keep_write_test(drive.name, disc, made)
+    held = slower.does_it(made)
+    out.say(f"{x}x confirmed over the test track." if held else f"The drive did not confirm a steady {x}x.")
+    record = new_record("speed_write", drive.name, disc, slower.SECTORS, made=made, held=held)
+    out.event("done", record=record, paths={})
+    return 0 if held else 2
 
 
 def _preview(out, drive, session, disc):

@@ -76,6 +76,7 @@
  * FAKE_SPEEDS are the speeds that it lists, such as 4,3, in place of 6x, 4x and 2x.
  * FAKE_SLOWER are those that it does not list, but goes along with, such as 2,1. Asked for any other, it takes the next
  * slower one that it has. FAKE_SPEEDS_UP is after how many MB it leaves such a speed for the slowest one on its list.
+ * FAKE_TRACK accepts 2x only on a request covering just the reserved track.
  * FAKE_MATCHED lets it burn at 2x only with an exact request at the same read and write speed.
  * FAKE_STEP is where it goes on at a fast speed, and how fast it is before that, as on a real SDRW-08D2S-U: 270,3. Without
  * it, it gets faster little by little.
@@ -541,7 +542,8 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
     case 0xB6:                                            /* SET STREAMING */
         if (cap >= 28) {
             set_write_speed(d[0] & 4 ? 0xFFFF : get32(d + 20));
-            if (getenv("FAKE_MATCHED") && (d[0] & 2) && get32(d + 12) == 2770 && get32(d + 20) == 2770)
+            if ((d[0] & 2) && get32(d + 12) == 2770 && get32(d + 20) == 2770 &&
+                (getenv("FAKE_MATCHED") || (getenv("FAKE_TRACK") && burn.reserved && get32(d + 8) == burn.reserved - 1)))
                 write_kbps = 2770;
         }
         return NOT_MINE;

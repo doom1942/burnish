@@ -14,7 +14,9 @@ from .drive import DriveError
 DVD_X = 1385  # kB/s
 TOLERANCE = 0.15  # do not count 2.4x as 2x or mistake a stalled transfer for 1x
 USUAL = "normal"
-METHODS = (USUAL, "matched exact", "matched", "matched legacy")
+TRACK = "track exact"
+TEST_SECTORS = 400 * 512
+METHODS = (USUAL, "matched exact", TRACK, "matched", "matched legacy")
 
 
 def request(session, method, kbps, last):
@@ -24,7 +26,7 @@ def request(session, method, kbps, last):
     if method not in METHODS:
         raise DriveError("unknown method for setting the write speed")
     read = max(kbps, 8 * DVD_X) if method == USUAL else kbps
-    data = mmc.streaming_limits(read, last, kbps, exact=method == "matched exact")
+    data = mmc.streaming_limits(read, last, kbps, exact=method in ("matched exact", TRACK))
     return session.insist(mmc.set_streaming(), direction="out", data=data).ok
 
 
@@ -46,7 +48,8 @@ def matches(zones, kbps, sectors):
 
 
 def trial(session, method, kbps, room, sectors):
-    accepted = request(session, method, kbps, room - 1)
+    last = min(sectors, room) - 1 if method == TRACK else room - 1
+    accepted = request(session, method, kbps, last)
     zones = curve(session) if accepted else []
     return {"method": method, "accepted": accepted, "zones": zones, "matches": matches(zones, kbps, sectors)}
 
@@ -93,7 +96,7 @@ def preview(session, disc):
             if kbps in listed:
                 trials = [trial(session, USUAL, kbps, room, room)]
             else:
-                trials = try_rates(session, kbps, room, room, all_methods=True)
+                trials = try_rates(session, kbps, room, min(TEST_SECTORS, room), all_methods=True)
             report.append({"asked_x": kbps / DVD_X, "listed": kbps in listed, "trials": trials})
     finally:
         restored = session.insist(mmc.set_streaming(), direction="out", data=mmc.RESTORE_SPEEDS).ok

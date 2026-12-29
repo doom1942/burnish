@@ -284,6 +284,42 @@ class TestSlower(WithClock, Discs):
         self.assertEqual(self.burn("--speed", "slowest", "--after", "none")[0], 0)
         self.assertEqual({h & 15 for h in self.how()}, {2})
 
+    def test_real_test_needs_explicit_permission_and_a_dvd_rw(self):
+        self.fill()
+        before = self.on_disc()
+        self.assertIn("Add --yes", self.cli("slower", "--write-test", "2", "--erase")[2])
+        self.assertIn("Add --erase", self.cli("slower", "--write-test", "1", "--yes")[2])
+        self.assertIn("leave out --preview", self.cli("slower", "--write-test", "1", "--preview", "--yes")[2])
+        self.assertEqual(before, self.on_disc())
+        for kind in ("dvd-r", "dvd+r", "dvd+rw", "cd"):
+            self.new_disc(kind)
+            self.assertIn("only for a DVD-RW", self.cli("slower", "--write-test", "2", "--yes", "--erase")[2])
+            self.assertFalse(os.path.exists(self.disc))
+
+    def test_requested_rate_reaches_a_real_write_even_if_the_drive_predicts_a_clamp(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3")
+        self.fill()
+        code, events = self.events("slower", "--write-test", "2", "--yes", "--erase")
+        self.assertEqual(code, 2)
+        result = events[-1]["record"]
+        self.assertFalse(result["held"])
+        self.assertEqual(result["made"]["method"], "track exact")
+        self.assertAlmostEqual(result["made"]["real_x"], 3.0, delta=0.3)
+        self.assertEqual({h & 15 for h in self.how()}, {3})
+        self.assertEqual(len(self.on_disc()), slower.SECTORS * mmc.SECTOR)
+        self.assertEqual(self.speeds(), [4, 3])
+
+    def test_a_real_test_can_find_a_speed_only_accepted_after_track_reservation(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3", FAKE_TRACK=1)
+        code, events = self.events("slower", "--write-test", "2", "--yes")
+        self.assertEqual(code, 0)
+        self.assertTrue(events[-1]["record"]["held"])
+        self.assertEqual({h & 15 for h in self.how()}, {2})
+        self.new_disc("dvd", FAKE_SPEEDS="4,3", FAKE_TRACK=1)
+        self.assertEqual(self.speeds(), [4, 3, 2])
+        self.assertEqual(self.burn("--speed", "2", "--after", "none")[0], 0)
+        self.assertEqual({h & 15 for h in self.how()}, {2})
+
     def test_refuse_before_erasing(self):
         self.put_in("dvd", FAKE_SPEEDS="4,3")
         self.fill()

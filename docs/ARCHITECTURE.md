@@ -496,6 +496,11 @@ transfer once the buffer is full. The average, median and final measured speeds 
 with no lasting increase or conflicting plan. This keeps 2.4x separate from 2x. Burnish reuses a successful method for
 that drive and disc type. It checks a locally timed speed again before sending real data if the drive reports a plan.
 
+The optional `slower --write-test` uses a real sequential DVD-RW track. It tests the speed controls after
+reservation and laser calibration. One exact request covers only the reserved track. If every reported plan disagrees,
+it still issues an accepted request and measures the resulting transfer. No pauses are inserted to manufacture
+a lower average. A completed measurement supersedes a simulation for that speed and leaves the other speed alone.
+
 Then the drive goes through closing the disc. What closes a DVD-RW has to reach
 35 mm from the middle, [about 1 GB out](https://lists.alioth.debian.org/pipermail/debburn-devel/2011-March/000839.html), and I don't
 know yet which drives go through all of that with the laser on low. So Burnish allows for five minutes each at 3x.

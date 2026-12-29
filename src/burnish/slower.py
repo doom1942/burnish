@@ -28,7 +28,7 @@ from . import crowd, info, learn, mmc, rates, signs, writer
 from .drive import INTERRUPTED, DriveError
 
 ASKS = (2.0, 1.0)           # x, in this order
-SECTORS = 400 * 512         # of each try
+SECTORS = rates.TEST_SECTORS         # of each try
 SMALLEST = 32               # MB, because it can take a moment until the speed settles
 LEAST = 1043 * 512          # that have something on them once the disc is closed
 AROUND = 40                 # seconds until it starts
@@ -123,6 +123,55 @@ def look(session, disc, sectors=0, on_ask=lambda x: None, on_try=lambda made: No
             tries.append({**_measured(x, made, disc["kind"]), "method": method, "plans": plans})
         on_try(tries[-1])
     return {"slowest_x": slowest(disc), "tries": tries, "works": [t["asked_x"] for t in tries if does_it(t)]}
+
+
+def write_test(session, disc, x, say, progress):
+    """A real test on a blank DVD-RW. Send the requested speed even when the listed minimum is higher.
+
+    The drive has reserved the track and set its laser by the time we repeat the request. It may select a
+    different speed with test writing off. The first 400 MiB cover the speed change seen on some slim drives.
+    """
+    if x not in ASKS or disc["profile"] != writer.DVD_RW or disc.get("disc_status") != "blank":
+        raise DriveError("a real speed test needs a blank sequential DVD-RW and a speed of 1x or 2x")
+    room = disc.get("room")
+    if not room or room < SECTORS:
+        raise DriveError("there is not enough known space for the test track")
+    kbps = round(x * rates.DVD_X)
+    checked = []
+
+    def after_calibration():
+        # Probe the reserved range as well as the whole disc. Never slow the supply of data to fake a lower speed.
+        plans = rates.try_rates(session, kbps, room, SECTORS, all_methods=True)
+        accepted = [p for p in plans if p["accepted"]]
+        if not accepted:
+            raise DriveError("the drive refused every speed request")
+        best = next((p for p in accepted if p["matches"]), None)
+        if not best:
+            best = next((p for p in accepted if p["method"] == rates.TRACK), accepted[0])
+        plan = rates.trial(session, best["method"], kbps, room, SECTORS)
+        if not plan["accepted"]:
+            raise DriveError("the drive refused the final speed request")
+        checked.append(plan)
+        say(f"Requested {x:g}x after calibration ({plan['method']}). Drive reports {rates.describe(plan)}.")
+
+    # Use the requested rate directly, independently of remembered results for previous discs.
+    raw = {**disc, "speed_methods": {}, "timed_x": []}
+    result = writer.run(session, raw, SECTORS, lambda _sector, count: bytes(count * mmc.SECTOR), kbps,
+                        before_write=after_calibration, on_batch=lambda made, _new: progress(made.written / SECTORS))
+    if result.stopped == INTERRUPTED:
+        raise KeyboardInterrupt
+    if result.stopped or result.written != SECTORS:
+        raise DriveError(result.stopped or "the test track was not completed")
+    return {**_measured(x, result, "dvd"), "physical": True, "method": checked[0]["method"], "plans": checked}
+
+
+def keep_write_test(drive_name, disc, made):
+    """A completed real test supersedes a simulation at that speed. Keep the other speed's result."""
+    before = known(drive_name).get(_name(disc), {})
+    answers = {t["asked_x"]: t for t in before.get("tries", ())}
+    answers[made["asked_x"]] = made
+    found = {"slowest_x": slowest(disc), "tries": [answers[x] for x in ASKS if x in answers]}
+    remember(drive_name, disc, {**found, "works": _works(found)})
 
 
 def _measured(x, burn, kind):

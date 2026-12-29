@@ -114,8 +114,27 @@ burnish check --unmount                           # what works with it
 `slower --preview` compares the fastest and slowest listed speeds with 2x and 1x. It asks the drive to restore its
 defaults afterwards. It never erases, burns or saves a new speed. A reported plan is only a prediction.
 
-`slower` takes about ten minutes, and doesn't burn anything either. `--erase` is only for a DVD-RW that has something on it, and
+By default, `slower` simulates writing and takes about ten minutes. `--erase` replaces any contents of a DVD-RW and
 `--mb 100` watches each speed for 100 MB in place of 400. [What it's good for](tuning.md#slower-than-it-says).
+
+### Requesting a lower speed during a real burn
+
+**These commands write real data and erase existing contents.** Use a spare DVD-RW. Check `burnish list` first.
+Each command runs a separate test. The second one erases the first.
+
+```sh
+burnish slower --write-test 2 --yes --erase --unmount
+burnish slower --write-test 1 --yes --erase --unmount
+```
+
+Each test requests that exact multiplier, even if the drive lists a higher minimum. After reserving the track
+and setting the laser, Burnish checks the drive's plans again. It can also request the speed just for the range
+being written. It sends 400 MiB at full supply, times the transfer once the buffer fills and closes the disc.
+Closing may add padding and take several minutes. Leave the disc in until the command finishes.
+
+The drive can still run faster. Exit status 2 means the test finished without confirming the requested speed.
+If the timing agrees with the request and there is no conflicting plan, Burnish remembers the speed and how
+to request it. Use `burnish quality` before erasing the result if you want to scan it.
 
 `region --set 2 --yes` changes the DVD region. **A drive lets you do that five times, ever.** After the fifth, it stays
 the way it is, and nothing brings that back. Some drives only do it with a DVD from that region in them.

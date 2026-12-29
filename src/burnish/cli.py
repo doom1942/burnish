@@ -258,7 +258,10 @@ def build_parser():
     c.add_argument("--out-dir", help="where to save the result (default: with those of the app, where burns look)")
     c.add_argument("--yes", action="store_true", help="required: this uses up the disc")
     c = command("slower", pitforge.cmd_slower,
-                "find out whether the drive burns a DVD-RW slower than it says, with the laser on low")
+                "test lower DVD-RW speeds (simulated by default, --write-test writes real data)")
+    c.add_argument("--write-test", type=int, choices=(1, 2),
+                   help="really write a 400 MiB test track on a DVD-RW at the requested x, even if it may run faster")
+    c.add_argument("--yes", action="store_true", help="required for a real --write-test")
     c.add_argument("--preview", action="store_true",
                    help="ask for planned speeds on a blank DVD without simulating, writing or erasing")
     c.add_argument("--erase", action="store_true", help="erase the DVD-RW first if there is something on it")
