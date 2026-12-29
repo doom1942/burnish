@@ -60,6 +60,11 @@ def get_write_speeds(alloc=1032):
     return struct.pack(">BBI2xHBB", 0xAC, 0, 0, (alloc - 8) // 16, 0x03, 0)
 
 
+def get_write_performance(alloc=1032):
+    """GET PERFORMANCE type 0, nominal write performance. Tolerance 10b, Write 1, Except 00b."""
+    return struct.pack(">BBI2xHBB", 0xAC, 0x14, 0, (alloc - 8) // 16, 0, 0)
+
+
 def seek(lba):
     return struct.pack(">BBI4x", 0x2B, 0, lba)
 
@@ -85,10 +90,13 @@ def set_streaming():
     return bytes([0xB6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0])
 
 
-def streaming_limits(kbps, last_lba, write_kbps=None):
+def streaming_limits(kbps, last_lba, write_kbps=None, *, exact=False):
     """Parameter data for SET STREAMING: this many kB in 1000 ms, whole disc.
     Writing gets the same speed as reading, unless it is given its own."""
-    return struct.pack(">7I", 0, 0, last_lba, kbps, 1000, write_kbps or kbps, 1000)
+    return struct.pack(">B3x6I", 2 if exact else 0, 0, last_lba, kbps, 1000, write_kbps or kbps, 1000)
+
+
+RESTORE_SPEEDS = bytes([4]) + bytes(27)     # RDD in the SET STREAMING performance descriptor
 
 
 def set_cd_speed(kbps, cav=False, write_kbps=0xFFFF):
@@ -523,6 +531,21 @@ def parse_write_speeds(data):
     end = min(len(data), struct.unpack(">I", data[:4])[0] + 4)
     speeds = {struct.unpack(">I", data[off + 12:off + 16])[0] for off in range(8, end - 15, 16)}
     return sorted(speeds - {0}, reverse=True)
+
+
+def parse_write_performance(data):
+    """Each zone as (first sector, first kB/s, last sector, last kB/s). Reject incomplete or read replies."""
+    _need(data, 8, "GET PERFORMANCE")
+    end = int.from_bytes(data[:4], "big") + 4
+    if data[4] & 3 != 2 or end < 24 or end > len(data) or (end - 8) % 16:
+        raise ValueError("no complete write performance data")
+    zones = list(struct.iter_unpack(">4I", data[8:end]))
+    expected = 0
+    for first, start, last, finish in zones:
+        if first != expected or last < first or not start or not finish:
+            raise ValueError("inconsistent write performance zones")
+        expected = last + 1
+    return zones
 
 
 def sense_text(sense):

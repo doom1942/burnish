@@ -104,10 +104,10 @@ extension AppModel {
 
     // MARK: slower than it says
 
-    /// Whether the disc in the drive will do for asking it for less than it lists, and nobody has yet with one like that.
+    /// A manual retest can try a new request method even after an earlier test found no lower speeds.
     var canAskForLess: Bool {
         let about = plan.disc?.slower ?? JSON(nil)
-        return running == nil && about.exists && !about.problem.exists && !about.known.bool
+        return running == nil && about.exists && !about.problem.exists
     }
 
     var isAskingForLess: Bool { running == .drive && job == .slower }
@@ -379,7 +379,9 @@ private struct KnownSoFar: View {
             if model.job == .slower, let problem = shown.problem { Text(problem.sentence).foregroundColor(Ink.bad) }
             if model.canAskForLess {
                 let erases = model.plan.disc?.slower.erases.bool ?? false
-                Button(erases ? "Erase the disc and find out…" : "Find out with this disc") { model.askForLess() }.padding(.top, 3)
+                let tested = model.plan.disc?.slower.known.bool ?? false
+                let title = tested ? "Test slower speeds again" : "Find out with this disc"
+                Button(erases ? "Erase the disc and find out…" : title) { model.askForLess() }.padding(.top, 3)
             }
         }
     }

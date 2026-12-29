@@ -46,6 +46,7 @@ With `burn`, everything is up to you:
 burnish burn disc.iso --yes                       # as fast as the disc allows, then a quick scan
 burnish burn "My holiday" --yes                   # a folder. Several files and folders work too
 burnish burn disc.iso --speed 4 --compare --after full --yes
+burnish burn disc.iso --speed slowest --compare --after full --yes
 burnish burn disc.iso --erase --yes               # replace what's on a rewritable disc
 burnish burn disc.iso --copies 3 --compare --yes
 burnish erase --yes                               # a CD-RW or DVD-RW, in about a minute
@@ -61,6 +62,10 @@ burnish writetest                                 # simulated writes, on a blank
 
 [Burning](burning.md) says which images it takes and what each setting is for. `burn` goes flat out unless you tell it
 otherwise, even if earlier burns have found a better speed. `--speed best` goes by those.
+
+`--speed slowest` chooses the lowest speed the drive lists or that Burnish has timed locally for this kind of disc.
+If the drive lists a minimum, Burnish refuses a lower manual DVD speed before erasing the disc unless that speed is
+already on offer. With `--simulate`, a single lower speed is sent as requested so you can measure what happens.
 
 | Option of `burn` | |
 |---|---|
@@ -98,6 +103,7 @@ burnish settings                                  # who made it, what it can do,
 burnish settings --identify                       # which hidden switch is HyperTuning? Takes a blank DVD+R
 burnish settings --blinks a                       # its light blinks twice in a row with switch A on
 burnish settings --set powerec=off                # change one that a Plextor or a Pioneer keeps
+burnish slower --preview                          # check the write plan on a blank DVD
 burnish slower --erase                            # does it burn a DVD-RW slower than it says?
 burnish region                                    # which DVDs it plays
 burnish check --unmount                           # what works with it
@@ -105,7 +111,10 @@ burnish check --unmount                           # what works with it
 
 `--identify` takes about five minutes, and the disc is still blank afterwards. [How it works](tuning.md#which-is-which).
 
-`slower` takes about ten, and doesn't burn anything either. `--erase` is only for a DVD-RW that has something on it, and
+`slower --preview` compares the fastest and slowest listed speeds with 2x and 1x. It asks the drive to restore its
+defaults afterwards. It never erases, burns or saves a new speed. A reported plan is only a prediction.
+
+`slower` takes about ten minutes, and doesn't burn anything either. `--erase` is only for a DVD-RW that has something on it, and
 `--mb 100` watches each speed for 100 MB in place of 400. [What it's good for](tuning.md#slower-than-it-says).
 
 `region --set 2 --yes` changes the DVD region. **A drive lets you do that five times, ever.** After the fifth, it stays

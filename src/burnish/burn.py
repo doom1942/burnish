@@ -20,16 +20,18 @@ from .drive import DriveError, list_drives, release_from_macos
 
 BEST = -1.0             # a speed: what earlier burns found
 AUTO = -2.0             # the same, and trying now and then whether another one is even better
+SLOWEST = -3.0          # the slowest listed or locally timed speed for this disc
 MB = 512                # sectors
 SHORTEST = 64 * MB      # of a part of a burn that is worth its own speed
 
 
 def speed(text):
-    """What can be given as a burn speed: a number, "best", "auto", or a number for each part, such
+    """What can be given as a burn speed: a number, "best", "auto", "slowest", or a number for each part, such
     as 4,6@500,8@2000. That is 4x, 6x from 500 MB on and 8x from 2,000 MB on, and it comes back as
     [(first sector, x)]. These are millions of bytes, as in what people get to see."""
-    if text in ("best", "auto"):
-        return BEST if text == "best" else AUTO
+    named = {"auto": AUTO, "best": BEST, "slowest": SLOWEST}
+    if text in named:
+        return named[text]
     first, *others = text.split(",")
     if not others:
         return float(first)
@@ -45,6 +47,11 @@ def speed(text):
 def pick_speed(disc, x):
     """The speed to ask for, as (kB/s, x): the fastest one on offer that is not over x, or
     simply the fastest if x is 0."""
+    if x == SLOWEST:
+        slowest = writer.slowest_speed(disc)
+        if not slowest:
+            raise DriveError("the drive did not give a minimum write speed for this disc")
+        return slowest[1], slowest[0]
     offered = writer.offered_speeds(disc)
     if not offered:
         return (round(x * writer.one_x(disc["kind"])), x) if x else (0xFFFF, None)
@@ -62,6 +69,22 @@ def parts_of(disc, speed, sectors):
             continue
         out.append((start, kbps, used))
     return out
+
+
+def manual_parts(disc, speed, sectors, simulate=False):
+    """A numeric DVD speed is an upper limit. Never round a manual request up to the drive's minimum."""
+    offered = writer.offered_speeds(disc)
+    if disc["kind"] == "dvd" and offered:
+        least = offered[-1][0]
+        for start, x in speed if isinstance(speed, list) else [(0, speed)]:
+            if start < sectors and 0 < x < least - 0.05:
+                if simulate and not isinstance(speed, list):
+                    return [(0, round(x * writer.one_x("dvd")), x)]
+                advice = "Choose slowest to use it"
+                if disc["profile"] in (writer.DVD_RW, writer.DVD_RW_FORMATTED) and x in (1, 2):
+                    advice += f", or test for {x:g}x with a blank DVD-RW"
+                raise DriveError(f"the slowest available speed for this disc is {least:g}x. {advice}")
+    return parts_of(disc, speed, sectors)
 
 
 def in_words(parts):
@@ -131,6 +154,8 @@ def write_test(session, disc, say, speeds=None, megabytes=64, on_result=None):
     results = []
     for speed in chosen:
         kbps, used = pick_speed(disc, speed)
+        if disc["kind"] == "dvd" and 0 < speed < used - 0.05:
+            kbps, used = round(speed * writer.one_x("dvd")), speed
         say(f"Simulating {megabytes} MB at {speed:g}x")
         burn = writer.run(session, disc, sectors, lambda _sector, count: bytes(count * mmc.SECTOR), kbps,
                           writer.Way(simulate=True))
@@ -144,6 +169,7 @@ def write_test(session, disc, say, speeds=None, megabytes=64, on_result=None):
             on_result(result)
     # A drive that turns at one speed starts at 40% of what it reaches at the edge
     steady = [r["used_x"] for r in results if r["ok"] and r["sustained_x"] and r["sustained_x"] >= 0.4 * r["used_x"]
+              and (not offered or r["used_x"] in offered)
               and (r["lowest_buffer_pct"] is None or r["lowest_buffer_pct"] > 5)]
     return {"disc": disc["type"], "offered_x": offered, "results": results, "recommended_x": max(steady, default=None)}
 

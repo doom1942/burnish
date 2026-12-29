@@ -76,6 +76,7 @@
  * FAKE_SPEEDS are the speeds that it lists, such as 4,3, in place of 6x, 4x and 2x.
  * FAKE_SLOWER are those that it does not list, but goes along with, such as 2,1. Asked for any other, it takes the next
  * slower one that it has. FAKE_SPEEDS_UP is after how many MB it leaves such a speed for the slowest one on its list.
+ * FAKE_MATCHED lets it burn at 2x only with an exact request at the same read and write speed.
  * FAKE_STEP is where it goes on at a fast speed, and how fast it is before that, as on a real SDRW-08D2S-U: 270,3. Without
  * it, it gets faster little by little.
  * FAKE_BUSY makes it turn away every so many writes once, as if its buffer were full.
@@ -537,7 +538,13 @@ static int writer_command(const uint8_t *c, uint8_t *d, size_t cap, uint8_t *r, 
         keep_busy(c[1] & 1, 6);
         return 0;
     case 0xBB: set_write_speed(c[4] << 8 | c[5]); return NOT_MINE;                      /* SET CD SPEED */
-    case 0xB6: if (cap >= 28) set_write_speed(get32(d + 20)); return NOT_MINE;          /* SET STREAMING */
+    case 0xB6:                                            /* SET STREAMING */
+        if (cap >= 28) {
+            set_write_speed(d[0] & 4 ? 0xFFFF : get32(d + 20));
+            if (getenv("FAKE_MATCHED") && (d[0] & 2) && get32(d + 12) == 2770 && get32(d + 20) == 2770)
+                write_kbps = 2770;
+        }
+        return NOT_MINE;
     case 0x53:                                            /* RESERVE TRACK */
         if (get32(c + 5) > disc_room()) return check_condition(sense, 5, 0x21, 0);
         burn.reserved = get32(c + 5); burn.next = 0;
@@ -857,7 +864,7 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         return 0;
     case 0xBB: speed_kbps = c[2] << 8 | c[3]; return 0;   /* SET CD SPEED */
     case 0xB6:                                            /* SET STREAMING */
-        if (cap >= 28) speed_kbps = get32(d + 12);
+        if (cap >= 28) speed_kbps = d[0] & 4 ? 0xFFFF : get32(d + 12);
         return 0;
     case 0x12:                                            /* INQUIRY */
         r[0] = 5; r[1] = 0x80; r[4] = 31;
@@ -945,6 +952,21 @@ static int drive_command(const uint8_t *c, int cdb_len, uint8_t *d, size_t cap, 
         r[8] = 97; r[9] = 24; r[10] = 1; r[12] = 79; r[13] = 59; r[14] = 74;
         len = 28; asked = c[7] << 8 | c[8]; break;
     case 0xAC: {                                          /* GET PERFORMANCE: write speeds */
+        if (c[10] == 0 && c[1] == 0x14) {                /* nominal write performance */
+            uint32_t at[2], split = 0, last = disc_room() - 1;
+            if (speeds_in(getenv("FAKE_STEP"), at, 2) == 2 && at[1] < write_kbps)
+                split = (uint32_t)((uint64_t)at[0] * 512 / 1385);
+            len = asked = 24;
+            r[4] = 2;
+            if (split && split <= last) {
+                put32(r + 12, at[1]); put32(r + 16, split - 1); put32(r + 20, at[1]);
+                put32(r + 24, split);
+                len = asked = 40;
+            }
+            put32(r, (uint32_t)len - 4);
+            put32(r + len - 12, write_kbps); put32(r + len - 8, last); put32(r + len - 4, write_kbps);
+            break;
+        }
         uint32_t list[5] = { 0 };
         int own = own_speeds(list);
         if (does('s')) list[own++] = 11080;

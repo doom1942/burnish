@@ -184,7 +184,8 @@ def build_parser():
     c.add_argument("--files", action="store_true", help="burn a file as it is, even if it is an image")
     c.add_argument("--name", help="what to call a disc made of files")
     c.add_argument("--speed", type=burn.speed, default=0, metavar="X",
-                   help="burn speed in x, best for what earlier burns found, auto to also try whether another one is "
+                   help="burn speed in x, slowest for the lowest listed or locally timed speed, "
+                        "best for what earlier burns found, auto to also try whether another one is "
                         "better, or a recipe such as 4,6@500 for 4x and then 6x from 500 MB (default: the fastest for "
                         "this disc)")
     c.add_argument("--erase", action="store_true", help="replace what is on a rewritable disc")
@@ -258,6 +259,8 @@ def build_parser():
     c.add_argument("--yes", action="store_true", help="required: this uses up the disc")
     c = command("slower", pitforge.cmd_slower,
                 "find out whether the drive burns a DVD-RW slower than it says, with the laser on low")
+    c.add_argument("--preview", action="store_true",
+                   help="ask for planned speeds on a blank DVD without simulating, writing or erasing")
     c.add_argument("--erase", action="store_true", help="erase the DVD-RW first if there is something on it")
     c.add_argument("--mb", type=int, default=0,
                    help=f"how long to watch each speed for (default {slower.SECTORS // warmth.MB}, because some drives "

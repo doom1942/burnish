@@ -58,6 +58,7 @@ If the drive can't be opened, `info` falls back to `dvd+rw-mediainfo` if you hav
 | `src/burnish/explore.py` | Reads every setting that a drive has |
 | `src/burnish/switches.py` | The burn switches: HyperTuning, SmartBurn and the like |
 | `src/burnish/signs.py` | Works out which of those is which |
+| `src/burnish/rates.py` | Requests DVD speeds and reads back the nominal write speeds by sector |
 | `src/burnish/slower.py` | Asks a drive for slower speeds than it lists, and times it |
 | `src/burnish/makers.py` | The settings that a Plextor or a Pioneer keeps |
 | `src/burnish/strategies.py` | The write strategies that some Plextors make |
@@ -485,9 +486,17 @@ itself as well, the speed that the checks allow is the limit.
 ### Slower than the drive says
 
 A drive says which speeds it has for the disc in it, in GET PERFORMANCE. `burn.pick_speed()` only ever asks for one of those.
-`slower.look()` also asks for 2x and for 1x, if the slowest one on the list is faster than that. For each of them it sends 400 MB
-with the test write bit on, which keeps the laser on low, and takes the time once the drive's buffer is full. If that comes out at
-most a quarter faster than asked, the speed works. Then the drive goes through closing the disc. What closes a DVD-RW has to reach
+`slower.look()` also asks for 2x and for 1x, if the slowest one on the list is faster than that. A successful command alone says
+little. `rates.try_rates()` asks for the nominal write plan with GET PERFORMANCE type 0. If the usual SET STREAMING request
+does not work, it also tries matching read and write speeds, with and without Exact, and SET CD SPEED. A plan must cover
+the simulated length and stay within 10% throughout every reported zone. A drive without a usable plan can still be timed.
+
+Burnish repeats the selected request after reserving the track. It sends 400 MB with the test write bit on and times the
+transfer once the buffer is full. The average, median and final measured speeds have to be within 15% of the request,
+with no lasting increase or conflicting plan. This keeps 2.4x separate from 2x. Burnish reuses a successful method for
+that drive and disc type. It checks a locally timed speed again before sending real data if the drive reports a plan.
+
+Then the drive goes through closing the disc. What closes a DVD-RW has to reach
 35 mm from the middle, [about 1 GB out](https://lists.alioth.debian.org/pipermail/debburn-devel/2011-March/000839.html), and I don't
 know yet which drives go through all of that with the laser on low. So Burnish allows for five minutes each at 3x.
 

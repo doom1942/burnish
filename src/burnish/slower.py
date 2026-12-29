@@ -24,7 +24,7 @@ minutes more, however short the burn was.
 import contextlib
 import statistics
 
-from . import crowd, info, learn, mmc, signs, writer
+from . import crowd, info, learn, mmc, rates, signs, writer
 from .drive import INTERRUPTED, DriveError
 
 ASKS = (2.0, 1.0)           # x, in this order
@@ -48,7 +48,7 @@ def slowest(disc):
 def to_ask(disc):
     """The speeds that are worth asking for."""
     least = slowest(disc)
-    return [x for x in ASKS if least and x < least / writer.TOO_FAST]
+    return [x for x in ASKS if least and x * (1 + rates.TOLERANCE) < least]
 
 
 def problem_with(disc, once_erased=False):
@@ -103,8 +103,15 @@ def look(session, disc, sectors=0, on_ask=lambda x: None, on_try=lambda made: No
         try:
             if tries:
                 blank_again(session, on_time)
-            made = writer.run(session, disc, sectors or SECTORS, lambda _sector, count: bytes(count * mmc.SECTOR),
-                              round(x * writer.one_x(disc["kind"])), writer.Way(simulate=True),
+            kbps = round(x * writer.one_x(disc["kind"]))
+            room = disc.get("room")
+            plans = rates.try_rates(session, kbps, room, sectors or SECTORS) if room else []
+            method = next((p["method"] for p in plans if p["matches"] or (p["accepted"] and not p["zones"])),
+                          rates.USUAL)
+            # The write setup can reset the speed. Send the chosen request again after RESERVE TRACK.
+            methods = {} if method == rates.USUAL else {str(kbps): method}
+            made = writer.run(session, {**disc, "speed_methods": methods}, sectors or SECTORS,
+                              lambda _sector, count: bytes(count * mmc.SECTOR), kbps, writer.Way(simulate=True),
                               on_batch=lambda _burn, _new: on_time(), on_wait=lambda _share: on_time())
         except DriveError as e:
             if not tries:
@@ -113,7 +120,7 @@ def look(session, disc, sectors=0, on_ask=lambda x: None, on_try=lambda made: No
         else:
             if made.stopped == INTERRUPTED:
                 raise KeyboardInterrupt
-            tries.append(_measured(x, made, disc["kind"]))
+            tries.append({**_measured(x, made, disc["kind"]), "method": method, "plans": plans})
         on_try(tries[-1])
     return {"slowest_x": slowest(disc), "tries": tries, "works": [t["asked_x"] for t in tries if does_it(t)]}
 
@@ -122,6 +129,10 @@ def _measured(x, burn, kind):
     """How fast that was. If the drive began with the speed that it was asked for and then left it, `real_x` is how fast
     it was before that, `until` is the sector, and `then_x` how fast it was from there on."""
     made = {"asked_x": x, "real_x": writer.stats_of(burn, kind).get("average", {}).get("x"), "problem": burn.stopped}
+    windows = [real for _at, real in writer.speeds_of(burn, kind)]
+    if windows:
+        made["typical_x"] = statistics.median(windows)
+        made["last_x"] = windows[-1]
     since, then_x = writer.sped_up(burn, kind, x) or (0, None)
     if since:
         before = [real for at, real in writer.speeds_of(burn, kind, writer.PIECE // 8) if at < since]
@@ -131,8 +142,13 @@ def _measured(x, burn, kind):
 
 def does_it(made):
     """Whether the drive went along with it, all the way. These speeds are slow enough to keep up all over the disc."""
-    return bool(made["real_x"]) and not made["problem"] and not made.get("then_x") and \
-        made["real_x"] <= writer.TOO_FAST * made["asked_x"]
+    wanted = made["asked_x"]
+    for plan in made.get("plans", ()):
+        if plan["method"] == made["method"] and plan["zones"] and not plan["matches"]:
+            return False  # a slow host can mask a faster drive, or a later zone can be beyond the test
+    return not made["problem"] and not made.get("then_x") and all(
+        value and wanted * (1 - rates.TOLERANCE) <= value <= wanted * (1 + rates.TOLERANCE)
+        for value in (made["real_x"], made.get("typical_x", made["real_x"]), made.get("last_x", made["real_x"])))
 
 
 def went(made):
@@ -159,7 +175,7 @@ def verdict(found):
                  f"{found['slowest_x']:g}x, but from now on you can pick {'them' if works[1:] else 'it'} for this kind "
                  "of disc. Only a test burn shows whether slower is better.")
     else:
-        said += (" How fast it can burn each kind of disc is written into the drive, and no program can add to that.")
+        said += " How slowly it can burn depends on the drive and disc. This test found no lower steady speed."
     return {"title": title_of(found["slowest_x"], found["works"]), "reason": said}
 
 
@@ -173,7 +189,14 @@ def remember(drive_name, disc, found, where=None):
 def known(drive_name, where=None):
     """What has been tried with this drive, {kind of disc: what look() found}."""
     kept = signs.notes(drive_name, where).get("slower")
-    return kept if isinstance(kept, dict) else {}
+    if not isinstance(kept, dict):
+        return {}
+    return {name: {**found, "works": _works(found)} for name, found in kept.items()}
+
+
+def _works(found):
+    """Apply the same test to older results, some of which counted 2.4x as 2x."""
+    return [t["asked_x"] for t in found["tries"] if does_it(t)]
 
 
 def _answered(found):
@@ -199,10 +222,14 @@ def add(drive_name, disc, where=None):
     own = writer.listed_speeds(disc)
     if own and not disc.get("unlisted_x"):
         mine = known(drive_name, where).get(_name(disc))
-        works = mine["works"] if mine else {*of_others(drive_name).get(_name(disc), {}).get("works", ()),
-                                            *_burned_at(drive_name, disc)}
+        works = mine["works"] if mine else {
+            *of_others(drive_name).get(_name(disc), {}).get("works", ()), *_burned_at(drive_name, disc)}
         new = [x for x in to_ask(disc) if x in works]
         if new:
+            if mine:
+                disc["timed_x"] = new
+                disc["speed_methods"] = {str(round(t["asked_x"] * rates.DVD_X)): t["method"] for t in mine["tries"]
+                                         if t["asked_x"] in new and t.get("method") in rates.METHODS[1:]}
             disc["unlisted_x"] = new
             disc["write_speeds_kbps"] = [*disc["write_speeds_kbps"],
                                          *(round(x * writer.one_x(disc["kind"])) for x in new)]
@@ -213,7 +240,7 @@ def to_share(kept):
     """What of it goes into the shared database, {maker's code: {"slowest", "asked", "works"}}. `kept` is what
     signs.notes() has."""
     return {name.partition(" ")[2]: {"slowest": found["slowest_x"], "asked": sorted(_answered(found), reverse=True),
-                                     "works": found["works"]}
+                                     "works": _works(found)}
             for name, found in (kept.get("slower") or {}).items() if name.startswith(KIND + " ") and _answered(found)}
 
 

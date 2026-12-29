@@ -16,6 +16,7 @@ from . import (
     learn,
     mmc,
     pitdrive,
+    rates,
     report,
     signs,
     slower,
@@ -45,6 +46,8 @@ def cmd_tune(args, out):
         if problem:
             raise DriveError(problem)
         _may_use(args, disc)
+        if args.speeds and writer.offered_speeds(disc):
+            burn.manual_parts(disc, min(args.speeds), disc.get("room") or 1)
         _needs_counts(args, drive)
         bits = switches.Switches(session).available if args.try_switches else 0
         if args.try_switches and not bits:
@@ -304,11 +307,15 @@ def try_switches(out, drive, session, disc, first=None, size=None):
 
 def cmd_slower(args, out):
     """Ask the drive for less than the speeds that it lists for a DVD-RW, and see whether it goes along with that."""
+    if args.preview and (args.erase or args.mb):
+        raise DriveError("leave out --erase and --mb for a speed preview")
     drive, session = take(args, out)
     with session, burn.awake():
         out.event("opening", drive=drive.name)
         disc = disc_to_write(session)
         out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}")
+        if args.preview:
+            return _preview(out, drive, session, disc)
         problem = slower.problem_with(disc, once_erased=True)
         if problem:
             raise DriveError(problem)
@@ -321,6 +328,24 @@ def cmd_slower(args, out):
         about = pitdrive.everything(session, drive)
     pitdrive.tell(out, drive, about)
     out.event("done", record=record, paths={})
+    return 0
+
+
+def _preview(out, drive, session, disc):
+    """Get the hardware list without adding any speeds learned by Burnish."""
+    if disc["profile"] not in writer.BURNABLE:
+        raise DriveError("a speed preview needs a blank writable DVD")
+    listed = [kbps for _, kbps in writer.listed_speeds(disc)]
+    report = rates.preview(session, {**disc, "write_speeds_kbps": listed})
+    out.say("Planned write speeds only. No data was written and no speeds were saved.")
+    for row in report["speeds"]:
+        source = "listed" if row["listed"] else "unlisted"
+        for trial in row["trials"]:
+            how = f"{source}, {trial['method']}"
+            out.say(f"Asked for {row['asked_x']:g}x ({how}). Drive reports {rates.describe(trial)}.")
+    if not report["restored"]:
+        out.say("The drive declined to restore its default speeds. Reconnect it before burning.")
+    out.event("done", record=new_record("speed_preview", drive.name, disc, 0, **report), paths={})
     return 0
 
 

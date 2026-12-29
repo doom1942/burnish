@@ -70,6 +70,14 @@ turns down 2x, because it could have just one of them. It's a step of getting to
 on its own: put in a DVD-RW, go to **Your drive** and press **Find out with this disc**. It takes about ten minutes, most
 of which the drive spends on closing a disc that it hasn't burned.
 
+If you have tried this disc before, press **Test slower speeds again**. Burnish now tries asking for matched read
+and write speeds if the normal request does not give the expected write plan. A drive can accept a request and still
+choose another speed, so Burnish times a simulated burn. The command `burnish slower --preview` shows the plans on a
+blank DVD without starting a burn.
+
+Under **Advanced**, choose **Burn by hand** and set **Speed** to **Slowest** for the lowest speed listed by the drive
+or confirmed here on this kind of disc. For a quality comparison, use **Test burn** to write and scan a spare disc.
+
 If a speed works, you can pick it for this kind of disc from then on, wherever you choose one. And if you've
 [signed in](database.md), so can everyone else who has your drive. It works with any drive that burns DVD-RWs, but each
 of them gives its own answer.
