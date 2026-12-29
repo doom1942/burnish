@@ -94,6 +94,7 @@ struct BurnPlan {
     // How
     var habits = Habits.remembered() { didSet { if habits != oldValue { habits.remember() } } }
     static let best = -1.0          // a speed: what test burns found
+    static let slowest = -3.0       // always resolve against the disc about to be written
     static let own = -2.0           // and a recipe of someone's own
     var speed = 0.0                 // zero is the fastest there is
     var warmUp: Double?             // minutes, if not as usual. The self-check has little time
@@ -359,6 +360,7 @@ extension AppModel {
                                                        "--out-dir", Core.folder.path]
         if erasing { arguments.append("--erase") }
         if plan.speed == BurnPlan.best { arguments += ["--speed", "best"] }
+        if plan.speed == BurnPlan.slowest { arguments += ["--speed", "slowest"] }
         if plan.speed == BurnPlan.own, let recipe = Recipe(habits.recipe) { arguments += ["--speed", recipe.argument] }
         if plan.speed > 0 { arguments += ["--speed", String(plan.speed)] }
         arguments += plan.warmsUp ? ["--warm-up-minutes", String(plan.warmUpMinutes)] : ["--no-warm-up"]
@@ -657,6 +659,9 @@ private struct BurnOptions: View {
                     Picker("Speed", selection: $model.plan.speed) {
                         if let best = known.best.name.string { Text("Best known: \(best)").tag(BurnPlan.best) }
                         Text("Fastest").tag(0.0)
+                        if let least = model.plan.target.slowest_x.double {
+                            Text("Slowest (\(least.short)x)").tag(BurnPlan.slowest)
+                        }
                         ForEach(speeds, id: \.self) { Text("\($0.short)x").tag($0) }
                         if model.plan.target.checks_itself.bool { Text("My own recipe").tag(BurnPlan.own) }
                     }

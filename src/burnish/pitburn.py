@@ -303,6 +303,8 @@ def cmd_eject(args, out):
 
 def cmd_burn(args, out):
     confirm(args, "writes to the disc")
+    if args.tool and args.speed == burn.SLOWEST:
+        raise DriveError("slowest needs Burnish to set the drive speed. Leave out --with")
     paths = _drive_and_paths(args)
     with contextlib.closing(_what(args, paths)) as what:
         if what.about["note"]:
@@ -519,7 +521,15 @@ def _burn(args, out, drive, session, what, copy):
         plan = _plan(args, drive, session, disc, sectors)
     theirs = plan.theirs if plan else crowd.found(drive.name, disc)
     speed, bits = (None, plan.bits) if plan else _chosen(args, out, drive, disc)
-    parts = plan.parts() if plan else burn.parts_of(disc, speed, sectors)
+
+    def parts_for(current):
+        if plan:
+            return plan.parts()
+        if args.speed == burn.BEST:
+            return burn.parts_of(current, speed, sectors)
+        return burn.manual_parts(current, speed, sectors, args.simulate)
+
+    parts = parts_for(disc)
     at = ("" if not parts[0][2] else ", one part after the other" if plan and plan.varies else
           f" at up to {parts[0][2]:g}x" if len(parts) == 1 else f": {burn.in_words(parts)}")
     out.say(f"Drive: {drive.name}\nDisc:  {disc_line(disc)}\n"
@@ -553,7 +563,7 @@ def _burn(args, out, drive, session, what, copy):
             disc = disc_to_write(session)          # with a switch on, it can offer other speeds
         if plan:
             plan.look_at(disc)
-        parts = plan.parts() if plan else burn.parts_of(disc, speed, sectors)
+        parts = parts_for(disc)
         make_sure()
         if args.book_type:
             _ask_book_type(args, out, session, drive, disc)

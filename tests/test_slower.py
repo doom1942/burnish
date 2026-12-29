@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import statistics
+import struct
 import sys
 import unittest
 from unittest import mock
@@ -20,10 +21,13 @@ from test_drive import DRIVE, Clock, WithClock  # noqa: E402
 
 from burnish import (  # noqa: E402
     auto,
+    burn,
     crowd,
     forge,
     learn,
+    mmc,
     pitforge,
+    rates,
     shared,
     signs,
     slower,
@@ -57,6 +61,73 @@ def a_burn(*parts):
     return burn
 
 
+class TestPlans(unittest.TestCase):
+    def test_nominal_write_performance(self):
+        self.assertEqual(mmc.get_write_performance(), bytes.fromhex("ac 14 00000000 0000 0040 00 00"))
+        zones = [(0, 4155, 131071, 4155), (131072, 5540, 2297887, 5540)]
+        data = struct.pack(">IB3x", 36, 2) + b"".join(struct.pack(">4I", *zone) for zone in zones)
+        self.assertEqual(mmc.parse_write_performance(data), zones)
+        self.assertEqual(rates.describe({"accepted": True, "zones": zones}), "3x, then 4x from 256 MiB")
+        self.assertFalse(rates.matches(zones, 4155, 1000), "a later change is still a change")
+        self.assertTrue(rates.matches(zones[:1], 4155, 131072))
+        self.assertFalse(rates.matches(zones[:1], 4155, 131073))
+        for bad in (data[:7], data[:-1], data[:4] + b"\0" + data[5:], data[:24] + data[8:24],
+                    data[:12] + bytes(4) + data[16:], data[:3] + b"!" + data[4:]):
+            with self.assertRaises(ValueError):
+                mmc.parse_write_performance(bad)
+
+    def test_preview_restores_the_defaults_on_failure(self):
+        session = mock.Mock()
+        session.insist.side_effect = [mock.Mock(ok=True), DriveError("disconnected"), mock.Mock(ok=True)]
+        with self.assertRaisesRegex(DriveError, "disconnected"):
+            rates.preview(session, disc())
+        self.assertEqual([c.args[0][0] for c in session.insist.call_args_list], [0xB6, 0xAC, 0xB6])
+        self.assertEqual(session.insist.call_args.kwargs["data"], bytes([4]) + bytes(27))
+
+    def test_no_plan_still_allows_a_timed_test(self):
+        session = mock.Mock()
+        session.insist.side_effect = [mock.Mock(ok=True), mock.Mock(ok=False)]
+        tried = rates.try_rates(session, 2770, 2000000, 200000)
+        self.assertEqual(tried, [{"method": "normal", "accepted": True, "zones": [], "matches": False}])
+        self.assertEqual(session.insist.call_args_list[0].kwargs["data"],
+                         struct.pack(">7I", 0, 0, 1999999, 11080, 1000, 2770, 1000))
+
+    def test_manual_requests_and_simulation(self):
+        self.assertEqual(burn.manual_parts(disc(), burn.speed("slowest"), 512), [(0, 4155, 3)])
+        for x in (1, 2):
+            with self.assertRaisesRegex(DriveError, "slowest available speed"):
+                burn.manual_parts(disc(), x, 512)
+            self.assertEqual(burn.manual_parts(disc(), x, 512, simulate=True), [(0, 1385 * x, x)])
+        with self.assertRaisesRegex(DriveError, "minimum write speed"):
+            burn.manual_parts(disc(()), burn.SLOWEST, 512)
+        self.assertEqual(writer.slowest_speed(disc((4, 3, 1), unlisted_x=[1])), (3, 4155))
+        self.assertEqual(writer.STEP, 512)
+
+    def test_decline_a_changed_plan_before_sending_data(self):
+        session = mock.Mock()
+        plan = struct.pack(">IB3x4I", 20, 2, 0, 4155, 2000000, 4155)
+        session.insist.side_effect = [mock.Mock(ok=True), mock.Mock(ok=True, data=plan)]
+        with self.assertRaisesRegex(DriveError, "different write speed"):
+            writer.Writer(session, disc(timed_x=[2])).set_speed(2770)
+        self.assertEqual([c.args[0][0] for c in session.insist.call_args_list], [0xB6, 0xAC])
+
+    def test_one_slow_average_does_not_establish_a_speed(self):
+        made = found((2, 2.0))["tries"][0]
+        self.assertFalse(slower.does_it({**made, "last_x": 2.4}))
+        self.assertFalse(slower.does_it({**made, "typical_x": 3.0}))
+        refused = {"method": "normal", "zones": [(0, 4155, 2000000, 4155)], "matches": False}
+        self.assertFalse(slower.does_it({**made, "plans": [refused], "method": "normal"}))
+        old = {"slower": {"DVD-RW TEST": {**found((2, 2.4)), "works": [2]}}}
+        self.assertEqual(slower.to_share(old)["TEST"]["works"], [])
+
+    def test_writetest_does_not_recommend_a_request_that_was_rounded_up(self):
+        with mock.patch.object(writer, "run", return_value=a_burn((60, 3))) as run:
+            result = burn.write_test(None, disc(), lambda _msg: None, [2])
+        self.assertEqual(run.call_args.args[4], 2770)
+        self.assertEqual(result["results"][0]["sustained_x"], 3.0)
+        self.assertIsNone(result["recommended_x"])
+
+
 class TestJudging(unittest.TestCase):
     def test_what_is_worth_asking_for(self):
         for speeds, asks in ((4, 3), [2, 1]), ((6, 4, 2), [1]), ((4,), [2, 1]), ((2, 1), []), ((), []):
@@ -71,7 +142,8 @@ class TestJudging(unittest.TestCase):
         self.assertIn("does not say how fast", slower.outlook("A DRIVE", disc(()))["problem"])
 
     def test_what_counts_as_going_along(self):
-        for made, works in ((((2, 2.0), (1, 1.0)), [2, 1]), (((2, 3.0), (1, 3.0)), []), (((2, 2.4), (1, 2.0)), [2]),
+        for made, works in ((((2, 2.0), (1, 1.0)), [2, 1]), (((2, 3.0), (1, 3.0)), []), (((2, 2.4), (1, 2.0)), []),
+                            (((2, 2.18), (1, 0.4)), [2]),
                             (((2, 3.0), (1, 1.0)), [1]), (((2, 1.9), (1, None)), [2]), (((2, None),), [])):
             with self.subTest(str(made)):
                 self.assertEqual(found(*made)["works"], works)
@@ -103,12 +175,12 @@ class TestJudging(unittest.TestCase):
         found_it = writer.change_of(changes, "dvd")
         self.assertEqual((found_it["from"], found_it["to"]), (3.0, 4.0))
         self.assertTrue(256 * 512 <= found_it["at"] <= 288 * 512)
-        for name, burn in (("steady", a_burn((700, 3.0))), ("too short to say", a_burn((60, 3.0), (60, 4.0))),
+        for name, made in (("steady", a_burn((700, 3.0))), ("too short to say", a_burn((60, 3.0), (60, 4.0))),
                            ("little by little", a_burn(*((10, 6 + 2 * n / 70) for n in range(70)))),
                            ("held up for a while", a_burn((300, 4.0), (90, 1.5), (300, 4.0))),
                            ("slower", a_burn((300, 4.0), (300, 3.0)))):
             with self.subTest(name):
-                self.assertIsNone(writer.change_of(burn, "dvd"))
+                self.assertIsNone(writer.change_of(made, "dvd"))
         for before, asked, x in ((3.0, 4.0, 3.0), (None, 4.0, 0), (2.0, 4.0, 0), (3.0, 3.0, 0)):
             with self.subTest(before=before, asked=asked):
                 burned = {"changed": {"from": before, "to": 4.0}} if before else {}
@@ -143,8 +215,7 @@ class TestJudging(unittest.TestCase):
                       said((2, 2.0), (1, None)))
         self.assertEqual(said((2, 3.0), (1, 3.0)),
                          "3x is as slow as it gets. Asked for 2x, it went at 3.0x. Asked for 1x, it went at 3.0x. How "
-                         "fast it can burn each kind of disc is written into the drive, and no program can add to "
-                         "that.")
+                         "slowly it can burn depends on the drive and disc. This test found no lower steady speed.")
         self.assertEqual(said((2, None)), "The drive did not go along with it. It gave up: it broke.")
 
     def test_auto_waits_for_a_test_burn(self):
@@ -181,6 +252,83 @@ class TestSlower(WithClock, Discs):
 
     def speeds(self):
         return self.about()["target"]["speeds_x"]
+
+    def test_preview_is_not_a_burn_or_a_saved_result(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3", FAKE_STEP="256,3", FAKE_BLOCKS=2298496)
+        code, events = self.events("slower", "--preview")
+        self.assertEqual(code, 0)
+        record = events[-1]["record"]
+        self.assertTrue(record["restored"])
+        four, three, two, one = record["speeds"]
+        self.assertEqual(rates.describe(four["trials"][0]), "3x, then 4x from 256 MiB")
+        self.assertTrue(three["trials"][0]["matches"])
+        for row in two, one:
+            self.assertEqual(tuple(t["method"] for t in row["trials"]), rates.METHODS)
+            self.assertTrue(all(t["accepted"] and not t["matches"] for t in row["trials"]))
+            self.assertEqual({rates.describe(t) for t in row["trials"]}, {"3x"})
+        self.assertFalse(os.path.exists(self.disc))
+        self.assertEqual(slower.known(DRIVE), {})
+
+    def test_matched_request_is_timed_and_used_on_the_next_burn(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3", FAKE_MATCHED=1)
+        code, events = self.events("slower", "--preview")
+        self.assertEqual(code, 0)
+        self.assertTrue(events[-1]["record"]["speeds"][2]["trials"][1]["matches"])
+        self.assertEqual(self.speeds(), [4, 3])
+        code, events = self.events("slower")
+        self.assertEqual(code, 0)
+        record = events[-1]["record"]
+        self.assertEqual(record["tries"][0]["method"], "matched exact")
+        self.assertEqual(record["works"], [2.0])
+        self.assertEqual(self.about()["target"]["slowest_x"], 2.0)
+        self.assertEqual(self.burn("--speed", "slowest", "--after", "none")[0], 0)
+        self.assertEqual({h & 15 for h in self.how()}, {2})
+
+    def test_real_test_needs_explicit_permission_and_a_dvd_rw(self):
+        self.fill()
+        before = self.on_disc()
+        self.assertIn("Add --yes", self.cli("slower", "--write-test", "2", "--erase")[2])
+        self.assertIn("Add --erase", self.cli("slower", "--write-test", "1", "--yes")[2])
+        self.assertIn("leave out --preview", self.cli("slower", "--write-test", "1", "--preview", "--yes")[2])
+        self.assertEqual(before, self.on_disc())
+        for kind in ("dvd-r", "dvd+r", "dvd+rw", "cd"):
+            self.new_disc(kind)
+            self.assertIn("only for a DVD-RW", self.cli("slower", "--write-test", "2", "--yes", "--erase")[2])
+            self.assertFalse(os.path.exists(self.disc))
+
+    def test_requested_rate_reaches_a_real_write_even_if_the_drive_predicts_a_clamp(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3")
+        self.fill()
+        code, events = self.events("slower", "--write-test", "2", "--yes", "--erase")
+        self.assertEqual(code, 2)
+        result = events[-1]["record"]
+        self.assertFalse(result["held"])
+        self.assertEqual(result["made"]["method"], "track exact")
+        self.assertAlmostEqual(result["made"]["real_x"], 3.0, delta=0.3)
+        self.assertEqual({h & 15 for h in self.how()}, {3})
+        self.assertEqual(len(self.on_disc()), slower.SECTORS * mmc.SECTOR)
+        self.assertEqual(self.speeds(), [4, 3])
+
+    def test_a_real_test_can_find_a_speed_only_accepted_after_track_reservation(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3", FAKE_TRACK=1)
+        code, events = self.events("slower", "--write-test", "2", "--yes")
+        self.assertEqual(code, 0)
+        self.assertTrue(events[-1]["record"]["held"])
+        self.assertEqual({h & 15 for h in self.how()}, {2})
+        self.new_disc("dvd", FAKE_SPEEDS="4,3", FAKE_TRACK=1)
+        self.assertEqual(self.speeds(), [4, 3, 2])
+        self.assertEqual(self.burn("--speed", "2", "--after", "none")[0], 0)
+        self.assertEqual({h & 15 for h in self.how()}, {2})
+
+    def test_refuse_before_erasing(self):
+        self.put_in("dvd", FAKE_SPEEDS="4,3")
+        self.fill()
+        original = self.on_disc()
+        self.assertIn("blank writable DVD", self.cli("slower", "--preview")[2])
+        self.assertIn("leave out --erase", self.cli("slower", "--preview", "--erase")[2])
+        self.assertIn("slowest available speed", self.burn("--speed", "2", "--erase")[2])
+        self.assertIn("slowest available speed", self.cli("tune", "--yes", "--erase", "--speeds", "2,3")[2])
+        self.assertEqual(self.on_disc(), original)
 
     def test_most_drives_keep_to_their_list(self):
         self.assertEqual(self.speeds(), [6.0, 4.0, 2.0])
@@ -277,7 +425,7 @@ class TestSlower(WithClock, Discs):
         self.assertRegex(events[-1]["record"]["verdict"]["reason"],
                          r"^Asked for 2x, it went at (2\.[01]|1\.\d)x for the first 5\d MB, and then at \d\.\dx\. "
                          r"Asked for 1x, it went at (1\.[01]|0\.\d)x for the first 5\d MB, and then at (3\.0|2\.\d)x\. "
-                         r"A speed only counts if the drive keeps to it\. How fast")
+                         r"A speed only counts if the drive keeps to it\. How slowly")
         self.assertEqual(self.speeds(), [4.0, 3.0])
         self.assertRegex(self.cli("settings")[1], r"for the first 5\d MB, and then at")
 
@@ -402,7 +550,7 @@ class TestSlower(WithClock, Discs):
             code, events = self.events(*args)
             self.assertEqual(code, 0)
             return events, [(len(e["switches"]), e["n"], e["count"]) for e in events if e["event"] == "trial"]
-        with mock.patch.object(writer, "PIECE", 128):
+        with mock.patch.multiple(writer, PIECE=128, STEP=32):  # this whole test fits in 4 MiB
             events, tried = made("auto", "--yes")
             self.assertIn("This drive goes from 3x to 4x on the way. From there on, burns can differ a lot by "
                           "themselves. So the switches are compared at 3x, where it does not do that.",

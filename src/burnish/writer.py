@@ -24,7 +24,7 @@ import statistics
 import time
 from typing import NamedTuple, Optional
 
-from . import booktype, mmc
+from . import booktype, mmc, rates
 from .drive import INTERRUPTED, DriveError
 
 CD_R, CD_RW, DVD_R, DVD_RW_FORMATTED, DVD_RW, DVD_R_DL = 0x09, 0x0A, 0x11, 0x13, 0x14, 0x15
@@ -45,7 +45,7 @@ USUAL_BUFFER = 2 << 20      # bytes, for a drive that does not say how much it c
 SHORTEST_CD = 300           # sectors
 TOO_FAST = 1.25             # times the speed that it was asked for, and it is another one
 FASTEST = 60                # x. No drive burns anything that fast, apart from the simulated one
-STEP = 1.2                  # times as fast as just before is a change of speed, and not one that comes little by little
+SPEED_JUMP = 1.2            # times as fast as just before is a change of speed, and not one that comes little by little
 
 
 # --------------------------------------------------------------------------
@@ -53,7 +53,7 @@ STEP = 1.2                  # times as fast as just before is a change of speed,
 
 def one_x(kind):
     """What drives call 1x in a write speed, in kB/s."""
-    return {"cd": 176.4, "bd": 4495.5}.get(kind, 1385)
+    return {"cd": 176.4, "bd": 4495.5}.get(kind, rates.DVD_X)
 
 
 def offered_speeds(disc):
@@ -67,6 +67,13 @@ def listed_speeds(disc):
     return [s for s in offered_speeds(disc) if s[0] not in disc.get("unlisted_x", ())]
 
 
+def slowest_speed(disc):
+    """Use a listed speed or one that was timed on this drive and kind of disc."""
+    own = [s for s in offered_speeds(disc) if s[0] not in disc.get("unlisted_x", ())
+           or s[0] in disc.get("timed_x", ())]
+    return own[-1] if own else None
+
+
 def target(disc):
     """What can be burned on a disc, going by what info.gather() found. "problem" is why
     nothing can, or None."""
@@ -78,6 +85,9 @@ def target(disc):
               "simulates": profile in IN_ONE_GO | ERASABLE, "two_layers": profile == DVD_PLUS_R_DL,
               "sets_book_type": booktype.can_be_set(profile), "checks_itself": profile in WITHOUT_GAPS,
               "is_open": is_open(disc)}
+    least = slowest_speed(disc)
+    if least:
+        result["slowest_x"] = least[0]
     if disc["kind"] == "bd" and profile != 0x40:
         result["problem"] = "Burnish cannot burn Blu-ray discs yet"
     elif profile not in BURNABLE:
@@ -174,6 +184,7 @@ class Way(NamedTuple):
 class Writer:
     def __init__(self, session, disc, way=Way()):       # noqa: B008 - it cannot be changed
         self.session, self.disc, self.profile, self.way = session, disc, disc["profile"], way
+        self.reserved = None
         self.formatting = False     # a DVD+RW is being prepared while it is written
         self.laser_seconds = None   # how long the drive took to set its laser, the last time that it was asked to
 
@@ -227,8 +238,15 @@ class Writer:
             session.do(cdb, "telling the drive what is coming", direction="out", data=data)
         elif profile in IN_ONE_GO:
             session.do(mmc.reserve_track(sectors), "reserving room on the disc", direction="none")
-            self.set_speed(kbps)
+            self.reserved = sectors
+            timed = profile == DVD_RW and kbps / rates.DVD_X in self.disc.get("timed_x", ())
+            if timed:
+                self._usual_speed(kbps)  # the same set-up as the real test, before calibration
+            else:
+                self.set_speed(kbps)
             self.calibrate()
+            if timed:
+                self.set_speed(kbps)  # some drives reconsider the speed when setting the laser
         else:
             if profile == DVD_PLUS_RW:
                 self._format()
@@ -250,8 +268,26 @@ class Writer:
 
     def set_speed(self, kbps):
         """Ask for a speed. Drives need not keep to it, so results show what was measured."""
-        last = max(self.disc.get("room") or 0, 1) - 1
+        method = self.disc.get("speed_methods", {}).get(str(kbps))
+        if self.profile == DVD_RW and (method or kbps / rates.DVD_X in self.disc.get("timed_x", ())):
+            last = max(self.disc.get("room") or 0, 1) - 1
+            if method == rates.TRACK and self.reserved:
+                last = self.reserved - 1
+            accepted = rates.request(self.session, method or rates.USUAL, kbps, last)
+            if not accepted and not method:
+                accepted = self.session.insist(mmc.set_cd_speed(0xFFFF, write_kbps=kbps), direction="none").ok
+            if not accepted:
+                raise DriveError("the drive refused the slow write speed that worked in the test")
+            if not self.way.simulate:
+                zones = rates.curve(self.session)
+                if zones and not rates.matches(zones, kbps, min(self.reserved or 1, rates.TEST_SECTORS)):
+                    raise DriveError("the drive now reports a different write speed. Run the slower speed test again")
+            return True
+        return self._usual_speed(kbps)
+
+    def _usual_speed(self, kbps):
         if self.profile not in CDS:
+            last = max(self.disc.get("room") or 0, 1) - 1
             r = self.session.insist(mmc.set_streaming(), direction="out",
                                     data=mmc.streaming_limits(max(kbps, 11080), last, kbps))
             if r.ok:
@@ -412,15 +448,18 @@ class Writer:
 
 
 def run(session, disc, sectors, source, kbps, way=Way(), stage=lambda name: None,       # noqa: B008
-        on_batch=None, on_wait=None, stops=(), at_stop=None):
+        on_batch=None, on_wait=None, stops=(), at_stop=None, before_write=None):
     """The whole of a burn on a disc that is ready for it. What goes wrong is in the
     result, unless it was before the disc was touched. `stops` is sectors to pause before,
-    for at_stop(writer, burn). Only the discs that leave no gap can do that."""
+    for at_stop(writer, burn). Only the discs that leave no gap can do that. before_write runs once between laser
+    calibration and the first data, for an explicit write speed test."""
     writer, burn = Writer(session, disc, way), Burn()
     stage("prepare")
     writer.prepare(sectors, kbps)
     began = None
     try:
+        if before_write:
+            before_write()
         for until in (*stops, sectors):
             writer.write(until, source, burn, lambda: stage("write"), on_batch)
             if until < sectors:
@@ -540,7 +579,7 @@ def change_of(burn, kind):
     speeds = [x for _at, x in places]
     for n in range(3, len(places) - 2):                 # medians, because it can happen in the middle of one of them
         before, after = statistics.median(speeds[n - 3:n]), statistics.median(speeds[n:n + 3])
-        if after > STEP * max(before, statistics.median(speeds[:n])):       # and not just back to where it was
+        if after > SPEED_JUMP * max(before, statistics.median(speeds[:n])):  # and not just back to where it was
             return {"at": places[n][0], "from": before, "to": after}
     return None
 
