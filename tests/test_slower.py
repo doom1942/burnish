@@ -389,7 +389,7 @@ class TestSlower(WithClock, Discs):
         self.assertRegex(events[-1]["record"]["verdict"]["reason"],
                          r"^Asked for 2x, it went at (2\.[01]|1\.\d)x for the first 5\d MB, and then at \d\.\dx\. "
                          r"Asked for 1x, it went at (1\.[01]|0\.\d)x for the first 5\d MB, and then at (3\.0|2\.\d)x\. "
-                         r"A speed only counts if the drive keeps to it\. How fast")
+                         r"A speed only counts if the drive keeps to it\. How slowly")
         self.assertEqual(self.speeds(), [4.0, 3.0])
         self.assertRegex(self.cli("settings")[1], r"for the first 5\d MB, and then at")
 
